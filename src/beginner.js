@@ -1,17 +1,15 @@
 // Beginner mode: Tinkercad-style shapes, drag on the workplane, handles, groups.
 import * as THREE from "three";
 import { store, findBody, IDENTITY, primName, nextSeq } from "./store.js";
-import { el, fmt, round, PALETTE, clone, parseLength, uid } from "./util.js";
+import { el, fmt, round, clone, parseLength, uid } from "./util.js";
 import { showLen, parseLen } from "./units.js";
 import { ICON, shapeTile } from "./icons.js";
-import { LIB, textureThumb } from "./texture.js";
-import { FACEPAT } from "./facepat.js";
-import { fontSelect } from "./fonts.js";
-import { dragAngle, turnAbout, arcPoints, nearestArc, snapSwitch } from "./rotationui.js"; // jumpstart-3d: rotation access
+import { dragAngle, turnAbout, arcPoints, nearestArc } from "./rotationui.js";
 import {
   M4, arr, makePrimBody, frameOnFace, deleteBodies, duplicateBodies, groupBodies, ungroupBody, transformBodies, setBodyProps, PRIM_DEFAULTS, nextName,
 } from "./ops.js";
 import { mountBeginnerRibbon } from "./beginner-ribbon.jsx";
+import { mountBeginnerInspector } from "./beginner-inspector.jsx";
 
 const SHAPES = [
   ["box", "#e4572e"], ["cylinder", "#f3a712"], ["sphere", "#2b7bb9"], ["cone", "#29a35a"], ["pyramid", "#d9a400"],
@@ -945,103 +943,9 @@ export function initBeginner(app) {
   }
 
   // ---------------------------------------------------------------- inspector
-  let inspKey = "";
-  // Tab / Shift+Tab between the number boxes (Width → Depth → Height → X → Y → Z): the value
-  // is applied first, and the next box stays focused even though the panel redraws
-  let tabTo = null;
-  inspector.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || !(e.target instanceof HTMLInputElement) || !e.target.classList.contains("num") || e.target.id === "insp-name") return;
-    const boxes = [...inspector.querySelectorAll("input.num")].filter((x) => x.id && x.id !== "insp-name" && !x.disabled && x.offsetParent);
-    const i = boxes.indexOf(e.target);
-    if (i < 0) return;
-    e.preventDefault();
-    const next = boxes[(i + (e.shiftKey ? -1 : 1) + boxes.length) % boxes.length];
-    tabTo = { id: next.id, t: performance.now() };
-    e.target.dispatchEvent(new Event("change"));
-    const now = document.getElementById(tabTo.id);
-    if (now) { now.focus(); now.select(); }
-  }, true);
-  // a click anywhere means the student moved on
-  window.addEventListener("pointerdown", () => { tabTo = null; }, true);
-  inspector.addEventListener("input", (e) => { if (e.target instanceof HTMLInputElement) e.target.dataset.dirty = "1"; });
-  function renderInspector(force) {
-    const sel = app.selected();
-    if (!sel.length || app.mode !== "beginner") { inspector.hidden = true; inspKey = ""; return; }
-    const key = JSON.stringify(sel.map((b) => [b.id, b.node.t === "prim" ? b.node.p : null, b.hole, b.color, b.name, b.m, !!b.locked, b.textures || null, b.node.mods || null, !!app.scene.views.get(b.id)?.data]));
-    if (!force && key === inspKey && !inspector.hidden) return;
-    const ae = document.activeElement && inspector.contains(document.activeElement) ? document.activeElement : null;
-    let focusId = ae ? ae.id : null;
-    // whatever is half-typed in the focused box survives the redraw
-    const typing = ae && ae.dataset && ae.dataset.dirty ? { id: ae.id, value: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
-    // just tabbed to another box: keep going there even if this redraw happens later
-    if (tabTo && performance.now() - tabTo.t < 4000) focusId = tabTo.id;
-    inspKey = key;
-    inspector.hidden = false;
-    inspector.innerHTML = "";
-    const one = sel.length === 1 ? sel[0] : null;
-    const title = one ? el("input", { class: "num", id: "insp-name", value: one.name, style: { fontFamily: "var(--f-ui)", fontWeight: 600 }, "aria-label": "Shape name" }) : el("h4", {}, `${sel.length} shapes`);
-    if (one) {
-      title.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") title.blur(); });
-      title.addEventListener("change", () => setBodyProps([one.id], { name: title.value.trim() || one.name }, "Rename"));
-    }
-    inspector.append(el("header", {}, title, el("button", { class: "xbtn", "aria-label": "Deselect", title: "Deselect", html: ICON.close, onclick: () => app.select([]) })));
-    const body = el("div", { class: "body" });
-    inspector.append(body);
-    if (sel.some((b) => b.locked)) {
-      body.append(el("div", { class: "lockbar" }, el("span", { html: ICON.lock }), el("span", {}, sel.length > 1 ? "Some of these shapes are locked." : "Locked: it can't be moved, resized or deleted."),
-        el("button", { class: "btn", id: "insp-unlock", onclick: () => toggleLock() }, "Unlock")));
-      if (sel.every((b) => b.locked)) return;
-    }
-    const allHole = sel.every((b) => b.hole), noHole = sel.every((b) => !b.hole);
-    const shColor = (sel.find((b) => !b.hole) || sel[0]).color;
-    body.append(el("div", { class: "solidhole" },
-      el("button", { "aria-pressed": noHole, onclick: () => setHole(false) }, el("span", { class: "chip", style: { background: shColor } }), "Solid"),
-      el("button", { "aria-pressed": allHole, onclick: () => setHole(true) }, el("span", { class: "chip hole" }), "Hole")));
-    if (!allHole) {
-      const colors = el("div", { class: "colors" });
-      for (const c of PALETTE) colors.append(el("button", { style: { background: c }, "aria-label": "Color " + c, "aria-pressed": sel.every((b) => b.color === c), onclick: () => setBodyProps(app.sel, { color: c, hole: false }, "Color") }));
-      body.append(colors);
-    }
-    const plainPrim = one && one.node.t === "prim" && !(one.node.mods || []).some((m) => m.t === "scale");
-    if (plainPrim) primControls(body, one);
-    else if (one) sizeControls(body, one);
-    if (one) transformControls(body, one);
-    if (one && !one.hole) textureControls(body, one);
-    if (one && !one.hole) facePatControls(body, one);
-    if (one && !one.hole) shapeFeatControls(body, one);
-    if (one && one.node.t === "group") body.append(el("button", { class: "btn", onclick: () => ungroup() }, "Ungroup"));
-    if (sel.length > 1) body.append(el("button", { class: "btn primary", onclick: () => group() }, `Group ${sel.length} shapes`));
-    const feats = one ? (one.node.mods || []).filter((m) => !["scale", "facepat", "shell", "fillet", "chamfer"].includes(m.t)).length : 0;
-    if (feats) body.append(el("div", { class: "hint", style: { padding: 0 } }, `Has ${feats} more feature${feats > 1 ? "s" : ""} from Advanced mode (holes, cuts…).`));
-    if (focusId) {
-      const f = document.getElementById(focusId);
-      if (f) {
-        f.focus();
-        if (typing && typing.id === focusId) {
-          f.value = typing.value; f.dataset.dirty = "1";
-          try { f.setSelectionRange(typing.a, typing.b); } catch (e) {}
-          // a value put back by script doesn't fire "change" on blur by itself
-          f.addEventListener("blur", () => f.dispatchEvent(new Event("change")), { once: true });
-        }
-        else if (tabTo && tabTo.id === focusId && f.select) f.select();
-      }
-    }
-  }
-  // typed size for any body: scales it about its bottom center
-  function sizeControls(body, b) {
-    const v = app.scene.views.get(b.id);
-    if (!v || !v.data) return;
-    const bb = v.data.kbbox || v.data.bbox;
-    const size = [0, 1, 2].map((i) => bb.max[i] - bb.min[i]);
-    const r3 = el("div", { class: "row3" });
-    ["Width", "Depth", "Height"].forEach((lab, i) => {
-      r3.append(el("label", {}, lab, app.numField({ value: +size[i].toFixed(3), id: "insp-s" + i, min: 0.01, step: 1, onCommit: (val) => {
-        const k = [1, 1, 1]; k[i] = val / (size[i] || 1);
-        scaleBody(b.id, k, bb);
-      } })));
-    });
-    body.append(el("div", { class: "subhead" }, "Size"), r3);
-  }
+  const renderInspector = mountBeginnerInspector(inspector, app, {
+    scaleBody, updatePrim, turnBy, rotate90, setHole, group, ungroup,
+  });
   function scaleBody(id, k, bb) {
     const a = [(bb.min[0] + bb.max[0]) / 2, (bb.min[1] + bb.max[1]) / 2, bb.min[2]];
     const o = a.map((x, i) => x - k[i] * x);
@@ -1053,129 +957,8 @@ export function initBeginner(app) {
       else b.node.mods.push({ id: "f" + Math.random().toString(36).slice(2, 9), seq: nextSeq(doc), t: "scale", k: k.map((v) => +v.toPrecision(10)), o: o.map((v) => +v.toPrecision(10)) });
     }, "Resize");
   }
-  function textureControls(body, b) {
-    const list = b.textures || [];
-    body.append(el("div", { class: "subhead" }, "Texture"));
-    for (const t of list) {
-      const name = (LIB.find((x) => x.key === t.tex) || { name: t.tex }).name;
-      body.append(el("div", { class: "texrow" },
-        el("img", { src: textureThumb(t.tex, 48), alt: "", width: 24, height: 24 }),
-        el("span", {}, `${name} · ${t.faces === "all" ? "whole shape" : t.faces.length + " face" + (t.faces.length > 1 ? "s" : "")}`),
-        el("button", { class: "btn", onclick: () => app.advanced.texture({ body: b.id, tex: t.id }) }, "Edit"),
-        el("button", { class: "xbtn", "aria-label": "Remove texture", title: "Remove texture", html: ICON.close, onclick: () => store.update((doc) => { const x = findBody(doc, b.id); x.textures = (x.textures || []).filter((y) => y.id !== t.id); }, "Remove texture") })));
-    }
-    body.append(el("button", { class: "btn", id: "insp-texture", onclick: () => app.advanced.texture() }, list.length ? "Add another texture" : "Add texture…"));
-  }
-  // patterns raised on or cut into a face (hexagons, diamond plate, screen mesh...): edit or remove
-  function facePatControls(body, b) {
-    const list = (b.node.mods || []).filter((m) => m.t === "facepat");
-    body.append(el("div", { class: "subhead" }, "Face patterns"));
-    for (const m of list) {
-      body.append(el("div", { class: "texrow" },
-        el("span", {}, `${(FACEPAT[m.kind] || { name: "Pattern" }).name} · ${m.mode === "cut" ? "cut in" : "raised"} ${m.depth} mm`),
-        el("button", { class: "btn", onclick: () => app.advanced.facePattern({ body: b.id, mod: m.id }) }, "Edit"),
-        el("button", { class: "xbtn", "aria-label": "Remove pattern", title: "Remove pattern", html: ICON.close, onclick: () => store.update((doc) => { const x = findBody(doc, b.id); x.node.mods = (x.node.mods || []).filter((y) => y.id !== m.id); }, "Remove pattern") })));
-    }
-    body.append(el("button", { class: "btn", id: "insp-facepat", onclick: () => app.advanced.facePattern() }, list.length ? "Add another pattern" : "Add a face pattern…"));
-  }
-  // fillets, chamfers and shells (hollow) on this shape: edit or remove
-  function shapeFeatControls(body, b) {
-    const list = (b.node.mods || []).filter((m) => m.t === "shell" || m.t === "fillet" || m.t === "chamfer");
-    body.append(el("div", { class: "subhead" }, "Rounding and hollow"));
-    for (const m of list) {
-      const sets = m.sets && m.sets.length ? m.sets : [{ edges: m.edges || [], r: m.t === "fillet" ? m.r : m.d }];
-      const nE = sets.reduce((a, x) => a + (x.edges || []).length, 0);
-      const label = m.t === "shell" ? ((m.faces || []).length ? `Shell · ${m.th} mm wall, ${(m.faces || []).length} opening${m.faces.length > 1 ? "s" : ""}` : `Hollow · ${m.th} mm wall`)
-        : `${m.t === "fillet" ? "Fillet" : "Chamfer"} · ${sets[0].r} mm, ${nE} edge${nE === 1 ? "" : "s"}`;
-      body.append(el("div", { class: "texrow" },
-        el("span", {}, label),
-        el("button", { class: "btn", onclick: () => app.advanced.editFeature(b.id, m.id) }, "Edit"),
-        el("button", { class: "xbtn", "aria-label": "Remove", title: "Remove", html: ICON.close, onclick: () => store.update((doc) => { const x = findBody(doc, b.id); x.node.mods = (x.node.mods || []).filter((y) => y.id !== m.id); }, "Remove " + (m.t === "shell" ? "shell" : m.t)) })));
-    }
-    body.append(el("div", { style: { display: "flex", gap: "6px" } },
-      el("button", { class: "btn", id: "insp-fillet", onclick: () => app.advanced.fillet() }, "Round edges…"),
-      el("button", { class: "btn", id: "insp-shell", onclick: () => app.advanced.shell({ type: "hollow" }) }, "Make hollow…")));
-  }
   function updatePrim(id, patch, label = "Edit shape") {
     store.update((doc) => { const b = findBody(doc, id); Object.assign(b.node.p, patch); if (b.node.kind === "torus") b.node.p.d = b.node.p.w; }, label);
-  }
-  function primControls(body, b) {
-    const p = b.node.p, kind = b.node.kind;
-    const slider = (label, key, min, max, step, scale = 1, id) => {
-      const val = (p[key] ?? 0) * scale;
-      const range = el("input", { type: "range", min, max, step, value: val, id: id + "-r", "aria-label": label });
-      const num = app.numField({ value: val, id, min: -Infinity, max: Infinity, step, onCommit: (v) => updatePrim(b.id, { [key]: v / scale }, label) });
-      range.addEventListener("input", () => { num.value = fmt(+range.value, 3); });
-      range.addEventListener("change", () => updatePrim(b.id, { [key]: +range.value / scale }, label));
-      body.append(el("div", { class: "row" }, el("label", { for: id }, label), el("div", { class: "slider" }, range, num)));
-    };
-    if (kind === "text") {
-      // Tinkercad-style text shape
-      const txt = el("input", { class: "num", id: "insp-text", value: p.text || "", style: { fontFamily: "var(--f-ui)" }, "aria-label": "Text" });
-      txt.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") txt.blur(); });
-      txt.addEventListener("change", () => { if (txt.value.trim()) updatePrim(b.id, { text: txt.value }, "Edit text"); });
-      body.append(el("div", { class: "subhead" }, "Text"), txt);
-      const fs = fontSelect("insp-font", p.font || "sans");
-      fs.onchange = () => updatePrim(b.id, { font: fs.value }, "Font");
-      body.append(fs);
-      const r3 = el("div", { class: "row3" });
-      r3.append(el("label", {}, "Letter size", app.numField({ value: p.size, id: "insp-size", min: 0.5, step: 1, onCommit: (v) => updatePrim(b.id, { size: v }, "Resize") })));
-      r3.append(el("label", {}, "Height", app.numField({ value: p.h, id: "insp-h", min: 0.1, step: 1, onCommit: (v) => updatePrim(b.id, { h: v }, "Resize") })));
-      r3.append(el("span"));
-      body.append(r3);
-      // bend the text along an arc (circular text)
-      slider("Curve °", "curve", -340, 340, 5, 1, "insp-curve");
-      body.append(el("div", { class: "hint", style: { padding: 0 } }, "Curve bends the letters along an arc. Use a negative number to bend the other way."));
-      // put the text onto another shape's surface (flat, round or ball-shaped)
-      body.append(el("button", { class: "btn primary", id: "insp-wrap", style: { width: "100%", marginTop: "6px" }, title: "Click a face of another shape: the letters follow its surface, even round ones",
-        onclick: () => app.advanced.emboss({ str: p.text || "TEXT", font: p.font || "sans", size: p.size || 10, depth: Math.max(0.4, Math.min(p.h || 1, 2)), mode: "emboss", removeId: b.id }) }, "Wrap onto a shape…"));
-      return;
-    }
-    const minDim = Math.min(p.w, p.d, p.h);
-    if (["box", "wedge", "cylinder", "prism"].includes(kind)) {
-      slider("Radius", "r", 0, +(minDim / 2 * 0.96).toFixed(2), 0.1, 1, "insp-r");
-      slider("Bevel", "c", 0, +(minDim / 2 * 0.96).toFixed(2), 0.1, 1, "insp-c");
-    }
-    if (kind === "cone") slider("Top", "top", 0, p.w, 0.5, p.w, "insp-top");
-    if (kind === "pyramid" || kind === "prism") slider("Sides", "sides", 3, kind === "prism" ? 24 : 12, 1, 1, "insp-sides");
-    if (kind === "tube") slider("Wall", "wall", 0.2, +(Math.min(p.w, p.d) / 2 - 0.1).toFixed(2), 0.1, 1, "insp-wall");
-    if (kind === "torus") slider("Tube", "tube", 0.5, +(p.w / 2 - 0.1).toFixed(2), 0.5, 1, "insp-tube");
-    if (kind === "star") { slider("Points", "points", 3, 16, 1, 1, "insp-points"); slider("Inner %", "inner", 15, 90, 1, 100, "insp-inner"); }
-    if (kind === "spring") { slider("Turns", "turns", 1, 30, 0.5, 1, "insp-turns"); slider("Wire", "wire", 0.4, +(Math.min(p.w, p.d) / 4).toFixed(2), 0.1, 1, "insp-wire"); }
-    body.append(el("div", { class: "subhead" }, "Size"));
-    const sizeRow = el("div", { class: "row3" });
-    const dims = kind === "torus" ? [["Diameter", "w"]] : [["Width", "w"], ["Depth", "d"], ["Height", "h"]];
-    for (const [lab, key] of dims) {
-      const f = app.numField({ value: p[key], id: "insp-" + key, min: 0.01, step: Math.max(app.gridStep(), 0.1), onCommit: (v) => updatePrim(b.id, { [key]: v }, "Resize") });
-      sizeRow.append(el("label", {}, lab, f));
-    }
-    body.append(sizeRow);
-  }
-  function transformControls(body, b) {
-    const box = app.scene.bodyTightBox(b.id);
-    if (!box) return;
-    body.append(el("div", { class: "subhead" }, "Position"));
-    const row = el("div", { class: "row3" });
-    const c = box.getCenter(new THREE.Vector3());
-    const vals = [c.x, c.y, box.min.z];
-    ["X", "Y", "Z (bottom)"].forEach((lab, i) => {
-      const f = app.numField({ value: vals[i], id: "insp-pos" + i, step: Math.max(app.gridStep(), 0.1), onCommit: (v) => {
-        const d = [0, 0, 0]; d[i] = v - vals[i];
-        transformBodies([b.id], new THREE.Matrix4().makeTranslation(...d), "Move");
-      } });
-      row.append(el("label", {}, lab, f));
-    });
-    body.append(row);
-    body.append(el("div", { class: "subhead" }, "Rotate 90°"));
-    const rr = el("div", { class: "seg" });
-    for (const ax of ["x", "y", "z"]) rr.append(el("button", { onclick: () => rotate90(b.id, ax) }, "↻ " + ax.toUpperCase()));
-    rr.classList.add("rot-btn");
-    body.append(rr);
-    // jumpstart-3d: rotation access. Typed turns: a change of angle (not the shape's current angle) around the middle of its box
-    body.append(el("div", { class: "subhead" }, "Turn by (°)"));
-    const tr = el("div", { class: "row3" });
-    ["X", "Y", "Z"].forEach((lab, i) => tr.append(el("label", {}, lab, app.numField({ value: 0, id: "insp-turn" + i, angle: true, step: 15, onCommit: (v) => turnBy(b.id, "xyz"[i], v) }))));
-    body.append(tr, el("div", { class: "subhead" }, "Dragging an arc"), snapSwitch());
   }
   function turnBy(id, ax, deg) {
     const box = app.scene.bodyTightBox(id);
@@ -1252,6 +1035,7 @@ export function initBeginner(app) {
     // Fusion-style: drag right = window (whole body inside), drag left = crossing
     screenRect,
     rubberDown(e, add, start, base, onPick) { drag = { kind: "rubber", start: start || vp.local(e), add, base: base || app.sel.slice(), fusion: true, onPick }; },
+    refreshInspector: renderInspector,
     refresh(kind) {
       if (kind === "mode" || !ribbon.querySelector(".bribbon")) renderRibbon();
       updateRibbon();

@@ -1,5 +1,10 @@
 // Requests only: deliberately contains no model plans or feature recipes.
+import { SENSOR_ENCLOSURE } from "./sensor-enclosure.mjs";
+import { OFFSET_LID_FILLET } from "./offset-lid-fillet.mjs";
+
 export const AGENT_TASKS = Object.freeze([
+  SENSOR_ENCLOSURE,
+  OFFSET_LID_FILLET,
   {
     id: "coaster-revision",
     request: "Starting with the existing tutorial coaster, change it to 110 mm diameter with nine evenly spaced drainage channels. Keep each channel 4 mm wide and 3 mm deep and preserve the existing floor thickness. Keep the channels symmetric and open at both ends. Preview before applying, inspect the resulting geometry, save and reopen it, export STL, exercise retry and stale-edit protection, and undo back to the original coaster.",

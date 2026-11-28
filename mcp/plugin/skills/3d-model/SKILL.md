@@ -1,6 +1,6 @@
 ---
 name: 3d-model
-description: Creates and revises editable CAD parts, measured drawer layouts, Gridfinity bins, baseplates and custom inserts, household objects, and imported-part assemblies in JumpStart through local MCP. Use for drawer organization, magnet pockets, measured cutouts, trays, brackets, enclosures, snap-fit clips, modular clip crates, hooks, phone holders and cases, spacers, knobs, geared machines, fit checks, imported STL resizing, dimensioned SVG or PDF drawings, and tutorial models. Avoid generic 3D illustration, rendering, website design, and standalone product comparisons.
+description: Creates editable CAD parts, Gridfinity and drawer layouts, and assemblies through JumpStart MCP. Use for modeling from a description, photo, or measurement, including enclosures, brackets, trays, snap fits, hooks, gears, phone holders, and fitted inserts. Also routes existing-part changes to edit-3d-model and supports fit checks, dimensioned drawings, and tutorial models. Avoid generic 3D illustration, rendering, website design, and standalone product comparisons.
 metadata:
   version: "1.26.0"
 ---
@@ -18,6 +18,10 @@ Use the installed `jumpstart` MCP with a running local editor. Model coordinates
 Read only the references needed for the request. Do not preload every recipe or
 copy the entire tool catalog into working notes.
 
+For a change to an existing part, follow [edit-3d-model](../edit-3d-model/SKILL.md),
+including when the request starts here or shifts from creation to revision.
+For a check-only request, use the inspection or fit reference below.
+
 | Request | Read before modeling |
 | --- | --- |
 | Magnet pockets in Gridfinity bins, inserts or matching baseplates | [Gridfinity magnets](references/gridfinity-magnets.md) |
@@ -28,11 +32,10 @@ copy the entire tool catalog into working notes.
 | Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md); [Geared machines](references/geared-machines.md) |
 | Phone holders, cradles and cases, board mounts, imported assemblies | [Mounts and assemblies](references/mounts-and-assemblies.md) |
 | A dimensioned drawing to model from, or a drawing (SVG, PDF) of the model | [Dimensioned drawings](references/dimensioned-drawings.md) |
-| Existing native part, feature or interface edits | [Edit existing parts](references/edit-existing-parts.md) |
-| STL/3MF/STEP imports and resizing | [Imported parts](references/imported-parts.md) |
+| STL/3MF/STEP imports as model or reference geometry | [Imported parts](references/imported-parts.md) |
 | A shaped insert or sleeve fitted into an existing imported holder | [Fitted adapters](references/fitted-adapters.md) |
 | A named or pictured JumpStart tutorial | [Tutorial models](references/tutorial-models.md) |
-| Clearances, mating parts, pair checks, fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
+| Clearances, mating parts, fitted enclosures, pair checks, fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
 | Snap-fit clips, lids, detents, or a modular clip crate or box | [Snap-fit joints](references/snap-fit-joints.md); [Modular clip crates](references/modular-clip-crates.md) |
 | Sliding lids that catch a flange, including lids that retain the original foil | [Sliding lids](references/sliding-lids.md) |
 | Printed parts, the default printer profile, print pose, screw, nut and insert holes | [Print setup and hardware](references/print-and-hardware.md) |
@@ -47,11 +50,8 @@ copy the entire tool catalog into working notes.
 2. Start with `jumpstart_get_document` and compact capabilities using
    `jumpstart_get_capabilities({includeSchemas:false})`; `planVocabulary` lists type ids (holes and fillets are `modifier` operations).
    Read only the fields the task needs with `schemaPaths`, e.g. `["plan.operations.knurl"]`; generators list only their type in `tools/list`. Use current tool schemas rather than guessing fields or relying on a copied catalog.
-   Resolve the target from `selectedBodyIds`, the request and document; proceed with a single clear target and ask only if ambiguous.
-   After an apply the selection holds the applied bodies, not a user choice.
-3. For edits, use the target’s `editing` context to choose parameters, a supported native feature edit or a new operation. Read [Edit existing parts](references/edit-existing-parts.md) for local edits and preservation contracts. Read selected `bodyIds` with `includeGeometry:true`. Turn off
-   `includeSelectors`, `includeFeatureTree`, or `includeSketches` when not needed.
-   Check whether a typed boolean can edit the current body before requesting a source file.
+3. Read only the existing reference bodies relevant to the new model. Use
+   `bodyIds` and omit selectors, feature trees or sketches when they are unnecessary.
    Use MCP geometry for dimensions; use available localhost screenshots for visual context, particularly mating sides, slope, and camera orientation.
 
 ## Specify
@@ -78,7 +78,6 @@ copy the entire tool catalog into working notes.
    changing the saved document. Use a new-document preview only when a fresh
    document or replacement is requested or authorized.
 3. Inspect complete preview views, dimensions, acceptance results and `changes`; the section image cuts X mid-part unless `section` names the critical cut.
-   For edits, check both the requested delta and preserved source definitions.
    Use `jumpstart_inspect_geometry` with the `previewId` to independently measure geometry and require `meshValidation.valid: true` for every created or changed body before apply. For phone cradles, also confirm one connected support mesh.
 4. Correct the plan and preview again when measurements or orientation disagree.
    Stop on critical validation failures or unsupported operations. Failed or

@@ -1,0 +1,20 @@
+version: 1
+status: not-run
+cases:
+  - prompt: "Use $edit-3d-model to widen the existing sensor enclosure for a 72 × 48 mm PCB."
+    expected: invoke
+    mode: explicit
+  - prompt: "Zaobli túto hranu veka na 3 mm."
+    expected: invoke
+    mode: implicit
+  - prompt: "Build an enclosure for a 60 × 40 mm PCB from this dimensioned brief."
+    expected: do-not-invoke
+    neighbor: 3d-model
+    mode: implicit
+  - prompt: "Measure the clearance between the case and its lid."
+    expected: do-not-invoke
+    neighbor: 3d-model
+    mode: implicit
+  - prompt: "Make it bigger."
+    expected: clarify-target
+    mode: ambiguous

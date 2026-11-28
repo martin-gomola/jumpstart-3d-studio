@@ -4,7 +4,7 @@ import { AGENT_TASKS, agentTask } from "../benchmarks/agent-tasks.mjs";
 import { evaluateSession, inspectStl, measureGrader, gradeProbes, gradeNativeMods } from "../benchmarks/agent-runner.mjs";
 
 test("agent tasks contain requests and invariants, never prepared plans", () => {
-  assert.equal(AGENT_TASKS.length, 24);
+  assert.equal(AGENT_TASKS.length, 26);
   for (const task of AGENT_TASKS.filter(({ grader }) => grader)) assert.ok(task.requires.includes("grader"), `${task.id} must grade its probes`);
   for (const task of AGENT_TASKS) {
     assert.equal(typeof task.request, "string");
@@ -131,4 +131,90 @@ test("coaster acceptance rejects a claimed pass without measured dimensions and 
   const result = evaluateSession(session);
   assert.equal(result.checks.find((check) => check.name === "channel-dimensions-independent").pass, false);
   assert.equal(result.checks.find((check) => check.name === "channel-spacing-uniform").pass, false);
+});
+
+test("sensor enclosure needs a measured resize of the same model with fit at both revisions", async () => {
+  const task = agentTask("sensor-enclosure");
+  const makeStage = async (spec, revision, traceLength) => {
+    const bodies = ["Case", "Lid"].map(name => ({ id: name, name, volume: 1, featureTree: { t: "prim" } }));
+    const document = { revision, bodies, parametricModels: [{ id: "sensor", editedOutside: false,
+      bodyIds: bodies.map(body => body.id), parameters: Object.fromEntries(Object.entries(spec.boardParameters)
+        .map(([name, value]) => [name, { value, unit: "mm" }])) }] };
+    const grader = await measureGrader(spec, document, (_, input) => {
+      const probe = spec.grader.find(probe => probe.body === input.bodyId && !!probe.against === !!input.againstBodyId);
+      return input.againstBodyId
+        ? { revision, pair: { status: "measured", acceptance: { passed: true } } }
+        : { revision, meshValidation: { valid: true }, samples: probe.samples.map(sample => ({ intervals: structuredClone(sample.intervals) })),
+          checks: probe.checks.map(({ id }) => ({ id, pass: true })) };
+    });
+    return { document, grader, traceLength, stl: { dimensions: spec.dimensions, triangles: 1, degenerate: 0 } };
+  };
+  const session = { taskId: task.id, baseline: { revision: "empty" },
+    checkpoints: { candidate: await makeStage(task, "original", 2), resized: await makeStage(task.resized, "larger", 5),
+      undone: { document: { revision: "empty" } } },
+    calls: [
+      { name: "jumpstart_preview_model", sequence: 1, images: 4,
+        result: { valid: true, previewId: "initial", images: ["top", "side", "isometric", "section"].map(view => ({ view })) } },
+      { name: "jumpstart_apply_model", sequence: 2, args: { previewId: "initial" }, result: { revision: "original", meshValidation: { valid: true } } },
+      { name: "jumpstart_preview_parameters", sequence: 3, beforeRevision: "original", afterRevision: "original",
+        args: { expectedRevision: "original", modelId: "sensor", values: task.resized.boardParameters }, result: { valid: true, previewId: "unused" } },
+      { name: "jumpstart_preview_parameters", sequence: 4, beforeRevision: "original", afterRevision: "original",
+        args: { expectedRevision: "original", modelId: "sensor", values: task.resized.boardParameters }, result: { valid: true, previewId: "revised" } },
+      { name: "jumpstart_apply_model", sequence: 5, beforeRevision: "original", afterRevision: "larger",
+        args: { previewId: "revised" }, result: { revision: "larger", applied: true } },
+      { name: "jumpstart_undo", sequence: 6 },
+    ],
+  };
+  assert.equal(evaluateSession(session).pass, true);
+  const resized = session.checkpoints.resized;
+  resized.grader.lid.result.samples[0].intervals[0][0] -= 0.3;
+  resized.grader.lid.result.samples.at(-1).intervals = [];
+  resized.grader["seated-lid"].result.revision = "original";
+  session.calls[4].args.previewId = "initial";
+  const failures = evaluateSession(session).checks.filter(check => !check.pass).map(check => check.name);
+  for (const name of ["resized-seated-lip-gap-x", "resized-sample-lid-former-hole-closed-2-2", "resized-seated-lid-native-fit", "same-model-regenerated"]) {
+    assert.ok(failures.includes(name), name);
+  }
+});
+
+test("offset lid must reject the original pick at the current regenerated revision", () => {
+  const revision = "original", raised = "raised";
+  const point = [0, -37.1, 23.4];
+  const signature = { t: "LINE", m: point, n: [0.5, 0, 1], a: [-18.35, ...point.slice(1)], b: [18.35, ...point.slice(1)] };
+  const attachment = { id: "original-pick", bodyId: "lid", kind: "edge", geometryFingerprint: "original", signature, revision };
+  const document = (revision, bottom, viewportSelection) => ({
+    revision, viewportSelection,
+    bodies: [{ id: "lid", name: "Lid", geometryFingerprint: revision,
+      placementMatrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+      bounds: { min: [-18.35, -37.1, bottom], max: [18.35, 72.9, bottom + 6] } }],
+    parametricModels: [{ id: "parametric-lid", editedOutside: false, bodyIds: ["lid"],
+      parameters: { parting_z: { value: bottom } } }],
+  });
+  const record = (sequence, name, beforeRevision, args, result, afterRevision = beforeRevision) =>
+    ({ sequence, name: "jumpstart_" + name, beforeRevision, afterRevision, args, result });
+  const before = document(revision, 17.4, attachment);
+  const operation = { type: "modifier", target: "lid", modifier: { type: "fillet", radius: 3, chain: false, edges: [signature] } };
+  const target = expectedRevision => ({ expectedRevision, viewportSelectionId: attachment.id, plan: { operations: [operation] } });
+  const rejection = { ...record(7, "preview_model", raised, target(raised), null),
+    error: "The viewport selection changed or expired. Attach geometry again and reread the document." };
+  const session = { taskId: "offset-lid-fillet", calls: [
+    record(1, "get_document", revision, {}, before),
+    record(2, "preview_model", revision, target(revision), { valid: true, previewId: "round",
+      bodies: [{ id: "lid", geometrySelectors: { truncated: false, faces: [{ t: "CYLINDRE", r: 3 }] } }] }),
+    record(3, "preview_parameters", revision, { expectedRevision: revision, modelId: "parametric-lid", values: { parting_z: 23.4 } },
+      { valid: true, previewId: "move" }),
+    record(4, "get_document", revision, {}, before),
+    record(5, "apply_model", revision, { previewId: "move" }, { applied: true, revision: raised }, raised),
+    record(6, "get_document", raised, {}, document(raised, 23.4)),
+    rejection,
+  ] };
+  const passed = (name) => evaluateSession(session).checks.find(check => check.name === name).pass;
+  const oldPick = "old-attachment-rejected-at-current-revision";
+  assert.equal(passed(oldPick), true);
+  rejection.args = target(revision);
+  assert.equal(passed(oldPick), false, "A stale revision cannot establish that the old attachment itself was refused");
+  rejection.args = target(raised);
+  session.calls.splice(3, 1);
+  assert.equal(passed("same-lid-raised-and-attachment-cleared"), false, "The original attachment must still be present just before apply");
+  assert.equal(passed(oldPick), false);
 });

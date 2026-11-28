@@ -14,6 +14,8 @@ import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpPar
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
+import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
+import { mountViewportSelection } from "./ui/viewport-selection.jsx";
 import { initTemplatePanel } from "./ui/template-panel.jsx";
 import { initParameterCard } from "./ui/parameter-card.jsx";
 import { previewViewer } from "./preview-viewer.js";
@@ -50,6 +52,10 @@ function fingerprint(doc) {
   return `${value.length}-${(first >>> 0).toString(16)}-${(second >>> 0).toString(16)}`;
 }
 
+function geometryFingerprint(body, document) {
+  return fingerprint({ node: resolveNode(body.node, document), matrix: body.m });
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -81,7 +87,7 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
     })() } : {}),
     ...(body.mcpPockets ? { pockets: clone(body.mcpPockets) } : {}),
     feature: body.node?.t ?? "unknown",
-    ...(includeGeometry ? {placementMatrix:body.m.slice(),geometryFingerprint:fingerprint({node:resolveNode(body.node,store.view),matrix:body.m}),geometryState:view?.pending?"building":app.scene.errors.has(body.id)?"failed":view?.data?"ready":"missing"} : {}),
+    ...(includeGeometry ? {placementMatrix:body.m.slice(),geometryFingerprint:geometryFingerprint(body,store.view),geometryState:view?.pending?"building":app.scene.errors.has(body.id)?"failed":view?.data?"ready":"missing"} : {}),
     ...(includeGeometry ? { editing: featureEditContext(store.view,body) } : {}),
     ...(body.turned ? { turned: clone(body.turned) } : {}),
     ...(body.mcpLathe ? { latheRecipe: clone(body.mcpLathe.plan), latheSampling: clone(body.mcpLathe.sampling) } : {}),
@@ -108,7 +114,7 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
       edges: edges.slice(0, 512).map((edge, index) => ({ index, ...clone(edge) })),
       faces: faces.slice(0, 512).map((face, index) => ({ index, ...clone(face) })),
       truncated: edges.length > 512 || faces.length > 512,
-      fingerprint: fingerprint({ node: resolveNode(body.node, store.view), matrix: body.m }),
+      fingerprint: result.geometryFingerprint,
     };
   }
   return result;
@@ -383,6 +389,18 @@ export function initMcp(app) {
   let retryTimer = null;
 
   const currentRevision = () => fingerprint(store.doc);
+  const viewportSelection = enabled && createViewportSelection(app, { revision: currentRevision, geometryFingerprint, id, assertIdle });
+  if (viewportSelection) {
+    mountViewportSelection(viewportSelection, workspace, app.vp.canvas);
+    app.uiListeners.add(viewportSelection.sync);
+    document.getElementById("ai-setup-panel")?.addEventListener("workspaceopen", () => viewportSelection.cancel());
+    window.addEventListener("keydown", event => {
+      if (event.key === "Escape" && viewportSelection.cancel()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    }, true);
+  }
 
   async function post(path, payload, signal) {
     const response = await fetch(`${BRIDGE}${path}`, {
@@ -407,6 +425,14 @@ export function initMcp(app) {
 
   function checkRevision(expectedRevision) {
     if (expectedRevision !== undefined && expectedRevision !== currentRevision()) throw new Error("The document changed; read it again before continuing");
+  }
+
+  function requireViewportSelection(selectionId, expectedRevision) {
+    const selected = viewportSelection && viewportSelection.read();
+    if (!selected || selectionId !== selected.id || expectedRevision !== selected.revision) {
+      throw new Error("The viewport selection changed or expired. Attach geometry again and reread the document.");
+    }
+    return selected;
   }
 
   async function previewCompiled(compiled, plan, includeImage, section, extra = {}) {
@@ -553,7 +579,7 @@ export function initMcp(app) {
             result.valid = acceptance.passed;
             if (!acceptance.passed) result.errors.push({ error: "Preview requirements did not pass", category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
           }
-          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance });
+          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId });
         }
         const cacheBytes = () => [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
         while (previews.size > 20 || cacheBytes() > 64 * 1024 * 1024) previews.delete(previews.keys().next().value);
@@ -607,11 +633,15 @@ export function initMcp(app) {
     return document;
   }
 
-  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail) {
+  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail, viewportSelectionId) {
     assertIdle(); checkRevision(expectedRevision);
+    if (viewportSelectionId) {
+      validateViewportModifier(rawPlan, requireViewportSelection(viewportSelectionId, expectedRevision), replaceBodyIds);
+    }
     const sourceDocument = await prepareImportDocument(rawPlan, importAssets);
+    if (viewportSelectionId) requireViewportSelection(viewportSelectionId, expectedRevision);
     const compiled = compileMcpModel(sourceDocument, rawPlan, replaceBodyIds);
-    return previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail });
+    return previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
   }
 
   async function previewParameters(p) {
@@ -655,6 +685,7 @@ export function initMcp(app) {
       previews.delete(previewId);
       throw new Error("The document changed after preview; preview the plan again before applying it");
     }
+    if (preview.viewportSelectionId) requireViewportSelection(preview.viewportSelectionId, preview.baseSnapshot);
     if (preview.acceptance && !preview.acceptance.passed) throw new Error("Preview requirements did not pass; correct the model and preview again before applying");
     const checkedCandidates = new Set([...(preview.compiled.createdBodyIds || []), ...(preview.compiled.affectedBodyIds || [])]);
     const cradleBodyIds = preview.compiled.document.bodies.filter((body) => checkedCandidates.has(body.id) && body.mcpPhoneCradle).map((body) => body.id);
@@ -769,13 +800,17 @@ export function initMcp(app) {
         return previewCompiled(compiled, { ...compiled.plan, mode: store.doc.mode }, p.includeImage !== false, p.section, { warnings: compiled.warnings, requirements: p.requirements, detail:p.detail });
       }
       case "list_editors": return { editors: [{ editorId, documentId: store.doc.id, documentName: store.doc.name, mode: app.mode, bodyCount: store.doc.bodies.length, focused: document.visibilityState === "visible" && document.hasFocus() }] };
-      case "get_document": return documentSummary(app, editorId, currentRevision(), p.includeGeometry === true, p);
+      case "get_document": {
+        const summary = documentSummary(app, editorId, currentRevision(), p.includeGeometry === true, p);
+        const selected = viewportSelection && viewportSelection.read();
+        return selected ? { ...summary, viewportSelection: clone(selected) } : summary;
+      }
       case "preview_new_document": {
         assertIdle(); checkRevision(p.expectedRevision);
         const document = newDoc(p.name || "Untitled", p.mode || "beginner");
         return previewCompiled({ document, createdBodyIds: [], affectedBodyIds: [], featureBodyIds: {} }, { name: document.name, mode: document.mode }, false, undefined, { newDocument: { id: document.id, name: document.name, mode: document.mode }, replacesDocument: store.doc.id, requirements: p.requirements });
       }
-      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements,p.detail);
+      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId);
       case "preview_resize_body": return previewResizeBody(p.bodyId, p.size, p.anchor || "base", p.includeImage !== false, p.section, p.expectedRevision, p.requirements,p.detail);
       case "preview_parameters": return previewParameters(p);
       case "preview_feature_edit": {

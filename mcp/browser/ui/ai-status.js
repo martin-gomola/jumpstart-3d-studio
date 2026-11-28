@@ -128,7 +128,7 @@ export function initAgentStatus() {
 export function initAiSetupPanel() {
   const trigger = document.getElementById("ai-status");
   const panel = document.getElementById("ai-setup-panel");
-  if (!trigger || !panel) return { open() {}, dispose() {} };
+  if (!trigger || !panel) return { open() {}, close() {}, dispose() {} };
   const closeButton = document.getElementById("ai-setup-close");
   const copyStatus = document.getElementById("ai-setup-copy-status");
   const blockedRegions = new Map();
@@ -202,5 +202,5 @@ export function initAiSetupPanel() {
     panel.removeEventListener("click", chooseClient);
     window.removeEventListener("keydown", onKeyDown, true);
   };
-  return { open, dispose };
+  return { open, close, dispose };
 }

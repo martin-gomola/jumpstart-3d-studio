@@ -129,6 +129,7 @@ function boot() {
     },
     onResults: () => {
       app.scene.refresh(); app.status(); app.onBuilt && app.onBuilt();
+      if (app.mode === "beginner") app.beginner?.refreshInspector();
       app.advanced && app.advanced.showBuildErrors();
       // frame the design once its first meshes arrive
       if (app.needFit && !app.scene.busy()) { app.needFit = false; const b = app.scene.allBox(); if (!b.isEmpty()) app.vp.fit(b); }

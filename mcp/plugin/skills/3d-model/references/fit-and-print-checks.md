@@ -10,6 +10,7 @@ holes are in [Print setup and hardware](print-and-hardware.md).
 - Establish the functional interface
 - Measure a pair in one revision
 - Attach pair acceptance before building
+- Verify a parametric enclosure after resizing
 - Choose the manufacturing assumptions
 - Review the installation pose
 
@@ -78,6 +79,29 @@ cannot replace the original acceptance contract. Correct the design and preview
 again; resubmit requirements on every later revision. Do not convert meshes or
 invent proxy geometry merely to obtain a passing check. If a proxy is useful,
 obtain agreement and label exactly which fit requirements remain unverified.
+
+## Verify a parametric enclosure after resizing
+
+Give the case and lid the same board and wall parameters and keep them as
+separate native bodies in one parameter model. Derive the cavity, cap, lip and
+mounting locations from the same measured board and hole datums. Define each
+MCP parameter with `unit` and either `value` for an independent input or
+`expression` for a derived one. Reference it in geometry with `$expr`. Treat the USB
+or connector position as its own datum. Use the actual mounting-hole positions
+when their relation to the board edges is unknown. Confirm mating dimensions
+that are hidden or only estimated in a photo before claiming fit.
+
+Leave the lid seated in the assembly pose for inspection. Its shoulder can
+touch the rim, so attach a zero-overlap requirement and measure the lip clearance
+separately. Compare both ends of X and Y material intervals at the engagement
+height. Probe bores on both axes for location and diameter, then probe along the
+bore to verify through depth or the intact floor. Measure the two meshes
+individually. Report the measured gaps in mm per side.
+
+When asked to validate another board size, use `jumpstart_preview_parameters`
+on the same model and change only the independent board dimensions. Recalculate
+the expected mounting positions and repeat the gap, bore and overlap checks on
+that revision. Verify that old hole positions that should now be solid contain material.
 
 ## Choose the manufacturing assumptions
 

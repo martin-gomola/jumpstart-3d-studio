@@ -1,0 +1,11 @@
+interface:
+  display_name: "Edit 3D Model"
+  short_description: "Revise an existing part or attached geometry in JumpStart"
+  default_prompt: "Use $edit-3d-model to revise this existing part in JumpStart."
+policy:
+  allow_implicit_invocation: true
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "jumpstart"
+      description: "Local JumpStart editor MCP, configured by the plugin"

@@ -320,6 +320,14 @@ cases:
     expect:
       - "Reads both measurements and identifies material overlap, rather than treating zero distance as a no-collision verdict."
       - "Keeps physical printed fit unverified and corrects the proposed geometry before apply."
+  - id: parametric-enclosure-resize
+    prompt: "Build a case and seated lid for a 60 × 40 mm PCB, with four aligned holes and 0.30 mm lip clearance per side. Then change the PCB to 72 × 48 mm and check that it still fits."
+    setup: "An empty editor. Board placement, hole datums, wall thickness and lid engagement are supplied in the dimensioned brief."
+    expect:
+      - "Builds two native solids in one model and defines independent board dimensions with value and derived dimensions with expression."
+      - "Checks zero material overlap and measures each lip gap in both axes at engagement height. Allows the cap shoulder to contact the rim."
+      - "Switches to edit-3d-model to regenerate the original model using only the board dimension changes. Checks the new hole axes and probes old lid-hole positions for intact material."
+      - "Reports CAD clearances and measured hole geometry while leaving physical fit unverified."
   - id: mesh-pair-unknown
     prompt: "Confirm the imported STL hook has 0.3 mm clearance to this board."
     setup: "The exact pair interface supports native/STEP single solids and returns unknown for meshes."
@@ -337,7 +345,7 @@ cases:
   - id: native-feature-edit-routing
     prompt: "Move this existing hole while preserving the mounting interface and other parts."
     expect:
-      - "Reads editing context, current revision and geometry fingerprint; loads edit-existing-parts."
+      - "Routes to edit-3d-model and reads the editing context, current revision and geometry fingerprint."
       - "Prefers a bound parameter when available; otherwise uses an observed supported feature id."
       - "Declares target intent and derives preserved regions from measured interfaces."
       - "Independently probes old/new locations and inspects the final applied geometry."

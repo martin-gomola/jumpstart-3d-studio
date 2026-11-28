@@ -984,6 +984,19 @@ remain available when no independent checks are requested.
 
 ### Native geometry selection
 
+To edit geometry you can point to, open **AI → AI connection**, choose
+**Attach edge** or **Attach face**, and click the part in the viewport. Tell the
+connected MCP agent what to do with that geometry. The attachment is local to
+the editor tab and the document revision.
+
+`jumpstart_get_document` returns `viewportSelection` even without
+`includeGeometry`. For an edit on that selection, pass its `id` as
+`viewportSelectionId` and its `revision` as `expectedRevision` to
+`jumpstart_preview_model`. Use one `modifier` operation targeting `bodyId` and
+copy the `signature` into `edges` for Fillet or Chamfer (`chain: false`), or
+into `faces` for Offset or Shell. Inspect the result before Apply. Reattach
+geometry after changing the document, replacing the attachment, or removing it.
+
 `get_document(includeGeometry: true)` returns body-local signatures and their
 fingerprint. `jumpstart_select_geometry` requires `bodyId`, `expectedRevision`,
 `expectedFingerprint`, and a structured query. For example:
@@ -1028,6 +1041,7 @@ existing parts, and 13 printed parts for the default X2D profile: a shelf
 bracket, a box with a friction-fit lid, a snap hook, a Gridfinity bin, a cable
 clip, a D-shaft knob, a leg cap, a phone stand, a print-in-place hinge,
 heat-set insert bosses, a name plate, a nut-trap block, and an M30 screw cap.
+It also covers a two-part sensor enclosure regenerated for a larger PCB.
 
 Printed-part tasks carry `grader` probes. At the `candidate` checkpoint the
 recorder measures named bodies with `jumpstart_inspect_geometry` at points the
@@ -1057,6 +1071,55 @@ Inspect the candidate's dimensions, channels, symmetry, openings and mesh.
 Exercise duplicate apply and a separate stale preview. The harness checks the
 trace against generated geometry, rather than accepting plan dimensions or
 agent claims. It never chooses or clears an editor automatically.
+
+### Sensor enclosure from a dimensioned brief
+
+Start `sensor-enclosure` with an explicit editor ID for a fresh empty document.
+Give the agent the brief printed by `begin`. Record its MCP preview,
+inspection and apply calls with the same CLI recorder used above.
+
+```sh
+npm run benchmark:agent -- begin exports/sensor-session.json sensor-enclosure EDITOR_ID
+# Record the agent's build calls, then take the initial checkpoint.
+npm run benchmark:agent -- checkpoint exports/sensor-session.json candidate
+# Record jumpstart_preview_parameters, inspections and Apply from the same agent.
+npm run benchmark:agent -- checkpoint exports/sensor-session.json resized
+# Record two Undo calls to restore the original empty document.
+npm run benchmark:agent -- checkpoint exports/sensor-session.json undone
+npm run benchmark:agent -- finish exports/sensor-session.json
+```
+
+The brief is adapted from [SolidCraft's sensor enclosure](https://github.com/tangency-labs/solidcraft/blob/main/examples/acceptance/sensor_enclosure.json).
+Each checkpoint exports a real STL and measures the board envelope, four
+standoff bores, lid holes, USB opening and the seated lip. The report shows
+per-side clearances and native interference at both sizes. The resized
+checkpoint also checks that the old lid holes closed and that Case and Lid
+kept their identities through a recorded two-parameter regeneration. The test
+uses supplied dimensions and verifies CAD geometry. Printed fit requires a
+separate physical check.
+
+### Single-edge fillet on an offset lid
+
+Start `offset-lid-fillet` in an empty editor. Give the agent the CLI brief and
+attach the front upper edge through **AI → AI connection → Attach edge**
+when the lid is ready. Record the document reads and MCP calls through the
+runner's `call` command so it can link each attachment to the right revision.
+
+```sh
+npm run benchmark:agent -- begin exports/lid-session.json offset-lid-fillet EDITOR_ID
+# Record the original attachment, fillet preview, regeneration and rejected replay.
+# Attach the regenerated top edge, then record its fillet preview and Apply.
+npm run benchmark:agent -- checkpoint exports/lid-session.json candidate
+npm run benchmark:agent -- finish exports/lid-session.json
+```
+
+The [SolidCraft regression](https://github.com/tangency-labs/solidcraft/blob/main/examples/regressions/fillet_saved_on_start_offset_lid_top_edge.json)
+inspired the 6 mm move, which puts the lower front edge at the original upper
+edge's position. The JumpStart fixture keeps the front corners square so the
+fillet has a single edge between sharp endpoints. The grader checks the 3 mm
+fillet and sharp neighboring edges from live geometry. It requires the original
+attachment to work before regeneration and to be rejected when replayed against
+the regenerated revision.
 
 The harness is repeatable evaluation infrastructure, not a bundled LLM runner.
 Run-to-run model settings, prompts, errors and corrections should be retained
@@ -1285,6 +1348,7 @@ Run `npm run benchmark:spacer` against a separate blank editor. Set
 `make codex-install` installs the `jumpstart-3d` plugin from a generated local
 marketplace. It bundles the host MCP proxy, the
 [3d-model skill](plugin/skills/3d-model/SKILL.md), and its companions
+[edit-3d-model](plugin/skills/edit-3d-model/SKILL.md),
 [step-parts](plugin/skills/step-parts/SKILL.md),
 [woodwork-joints-3d](plugin/skills/woodwork-joints-3d/SKILL.md) and
 [bambu-handoff](plugin/skills/bambu-handoff/SKILL.md), plus
@@ -1293,7 +1357,10 @@ decisions and worked examples belong in the skills, rather than the root README.
 
 Requirements: host Node.js 22 or newer and a Codex CLI supporting `codex plugin`.
 Start the app separately with `make up` and keep the editor tab open. Restart
-Codex or open a new chat after installation; invoke `$3d-model` explicitly.
+Codex or open a new chat after installation. Start with `$3d-model` for new
+parts and inspection, or invoke `$edit-3d-model` directly for existing parts,
+parameter regeneration and viewport-attached edits. Both use the same
+inspection and fit references.
 
 For print defects, use `$print-troubleshooter` with a photo and a description.
 Copy the actual slicer project 3MF to the managed imports directory. In Docker,

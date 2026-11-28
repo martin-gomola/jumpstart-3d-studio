@@ -1,0 +1,64 @@
+---
+name: edit-3d-model
+description: Revises existing CAD parts in JumpStart through local MCP. Use for parameter regeneration, resizing an imported part, changing or removing a native feature, or adding a local edit such as a fillet to an attached edge or a cut to an existing body. Use 3d-model for new parts or inspection-only requests.
+---
+
+# Edit an existing part in JumpStart
+
+Use the local `jumpstart` MCP with a running editor. If the request begins by
+creating a part, start with [3d-model](../3d-model/SKILL.md) and switch here once the
+part exists. Read only the references needed for the edit:
+
+- [Local edits and preservation](references/edit-existing-parts.md) for target
+  identity, supported edits, local booleans and preservation requirements.
+- [Inspection and recovery](../3d-model/references/inspection-and-recovery.md)
+  for the shared preview, inspection, apply, recovery and export contract.
+- [Fit and print checks](../3d-model/references/fit-and-print-checks.md) for
+  mating interfaces and enclosure fit after a parameter change.
+- [Imported parts](../3d-model/references/imported-parts.md) for import
+  representations, resizing and native versus mesh limitations.
+
+## Identify the edit and its evidence
+
+1. List editors, choose an explicit `editorId` and read the document and current
+   revision. If none is connected, open the local MCP editor and relist.
+   Verify the document again after reconnecting. Resolve named targets or a clear user selection. Ask which target
+   when several fit the request. Apply may select its resulting bodies
+   automatically. For “this edge” or “this face”, read `viewportSelection`;
+   ask the user to attach the element if the target is otherwise ambiguous.
+2. Read only the relevant bodies and focused tool schemas. For a native feature
+   edit, use `editing`, the geometry fingerprint and the feature id as needed.
+   Establish baseline dimensions and the interfaces, bodies or material that
+   must stay unchanged before constructing the preview.
+
+## Preview the smallest suitable change
+
+- **Regenerate existing parameters.** Prefer changing the independent inputs
+  of the same saved model. Use `jumpstart_preview_parameters` for a template
+  model or `jumpstart_preview_native_parameters` for native document parameters.
+  A parameter regeneration can alter attachment topology. Reread the resulting
+  document and recheck affected openings and mating surfaces.
+- **Change an existing feature.** Use `jumpstart_preview_feature_edit` for a
+  supported edit. Give it the observed feature id, current revision and
+  fingerprint, and explicit single-body intent.
+- **Add a localized feature.** Use `jumpstart_preview_model` with the existing
+  body id as the target. For a viewport attachment, pass
+  `viewportSelection.id` as `viewportSelectionId` and its revision as
+  `expectedRevision`. Copy its body-local signature into the single modifier.
+  For a single attached fillet edge, set `chain: false`. If the attachment expires
+  after regeneration, ask for a fresh pick. Never reuse the old signature or
+  silently choose the nearest edge.
+- **Resize an imported body.** Use `jumpstart_preview_resize_body` if the request
+  is a change to its overall size. Inspect the result in its actual representation.
+
+## Verify and deliver
+
+Use the shared inspection and recovery reference for completion. Measure both
+the requested change and what must be preserved, including neighboring edges
+for a local fillet. Check the current preview's mesh and required acceptance
+results before applying. Read back the edited bodies and confirm that the
+intended ids and placement remain correct. For a proposal-only request, leave
+the verified preview unapplied.
+
+[Sources](../3d-model/sources.yaml) and [grounding](../3d-model/grounding.yaml)
+cover both workflows. The local MCP is the only runtime dependency.

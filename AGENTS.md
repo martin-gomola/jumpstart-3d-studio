@@ -46,6 +46,11 @@ Build with `npm run build`. Run `npm test` when a change affects code contracts,
 geometry, editor behavior, or MCP transactions. Report the commands actually
 run and any skipped checks.
 
+After feature or bug-fix checks pass, run `make restart` so the result is ready
+to inspect at `http://localhost:3210/?mcp=1`. This local rebuild and restart is
+pre-authorized; do not ask again. Report a restart failure instead of claiming
+the change is live.
+
 New and reworked product UI uses React (`*.jsx`, pinned builds in
 `third_party/react*`). Keep draft logic in plain modules without DOM access.
 React owns its mount subtree; do not mutate its children from DOM code.

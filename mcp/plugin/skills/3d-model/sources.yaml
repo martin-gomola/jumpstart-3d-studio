@@ -1,6 +1,14 @@
 version: 1
 owner: JumpStart 3D self-hosted maintainers
 sources:
+  - id: viewport-selection
+    path: mcp/browser/viewport-selection.js
+    trust: "Revision-bound viewport attachments and exact validation of the selected native signature."
+    mutable: true
+  - id: offset-lid-benchmark
+    path: mcp/benchmarks/offset-lid-fillet.mjs
+    trust: "Requires live geometry, a rejected stale attachment and a new verified pick after regeneration."
+    mutable: true
   - id: gridfinity-magnets
     path: mcp/shared/gridfinity-magnets.js
     trust: "Strict optional pocket dimensions, 26 mm spacing and magnetic carrier height. Defaults are not universal printed-fit tolerances."

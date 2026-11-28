@@ -21,7 +21,7 @@ test("cursor install merges the MCP server, copies the skill and is repeatable",
   assert.match(await readFile(join(skill, "SKILL.md"), "utf8"), /^---\nname: 3d-model/);
   assert.ok((await readdir(join(skill, "references"))).length > 0);
   for (const omitted of ["tests", "agents"]) await assert.rejects(access(join(skill, omitted)));
-  for (const name of ["step-parts", "woodwork-joints-3d", "bambu-handoff"]) {
+  for (const name of ["edit-3d-model", "step-parts", "woodwork-joints-3d", "bambu-handoff"]) {
     assert.match(await readFile(join(dir, ".cursor/skills", name, "SKILL.md"), "utf8"), new RegExp(`^---\\nname: ${name}\\n`));
     await access(join(dir, ".cursor/skills", name, ".jumpstart-3d"));
   }
@@ -59,4 +59,5 @@ test("claude install registers through the CLI once and keeps a matching registr
   assert.equal((await installClaude({ home: dir, run: (args) => calls.push(args) })).registered, false);
   assert.equal(calls.length, 1);
   assert.ok(await readFile(join(dir, ".claude/skills/3d-model/SKILL.md"), "utf8"));
+  assert.ok(await readFile(join(dir, ".claude/skills/edit-3d-model/references/edit-existing-parts.md"), "utf8"));
 });

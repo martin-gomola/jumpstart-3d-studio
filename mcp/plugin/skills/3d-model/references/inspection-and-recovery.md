@@ -163,6 +163,6 @@ unverified, not passed.
 
 For edits within one body, use `requirements.intent` and native
 `preserveRegions` rather than treating equal volume or bounds as preservation.
-The [existing-part workflow](edit-existing-parts.md) defines the supported world
+The [existing-part reference](../../edit-3d-model/references/edit-existing-parts.md) defines the supported world
 AABB masks and before/after detail views. Keep region comparisons and physical
 fit conclusions separate. Unknown regional checks cannot permit apply.

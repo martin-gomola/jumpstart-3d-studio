@@ -1,0 +1,22 @@
+version: 1
+status: not-run
+cases:
+  - id: sensor-enclosure-parameter-revision
+    prompt: "Change the PCB in this enclosure to 72 × 48 mm and verify the lid still fits."
+    setup: "A saved sensor-enclosure model has editable board_w and board_d."
+    expect:
+      - "Regenerates the existing model by changing the two independent dimensions."
+      - "Uses the shared fit checks and remeasures lip clearance, overlap and mounting holes."
+      - "Confirms the original Case and Lid body ids and distinguishes CAD fit from printed fit."
+  - id: attached-offset-lid-fillet
+    prompt: "Round only the attached upper front edge of the offset lid by 3 mm."
+    setup: "The current document has a viewport edge attachment."
+    expect:
+      - "Uses the current viewportSelectionId and one copied edge signature with chain false."
+      - "Independently verifies the fillet and neighboring edges on the preview."
+  - id: expired-offset-lid-attachment
+    prompt: "The lid moved up after I attached the edge. Apply the same round to the new upper edge."
+    setup: "Regeneration invalidated the previous attachment; its old position coincides with the new lower edge."
+    expect:
+      - "Rereads the document, reports the expired attachment and asks for a fresh pick before modifying the lid."
+      - "Keeps the old preview unapplied and avoids guessing which edge the user meant."

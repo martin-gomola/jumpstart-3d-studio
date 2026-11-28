@@ -133,20 +133,33 @@ test("failure guidance distinguishes recovery actions without claiming a geometr
 });
 
 test("the skill routes directly to focused references and packages no broken local links", async () => {
-  const root = new URL("../plugin/skills/3d-model/", import.meta.url);
-  const core = await readFile(new URL("SKILL.md", root), "utf8");
-  assert.ok(core.split("\n").length <= 110);
-  assert.match(core, /includeSchemas:false/);
-  const refs = await readdir(new URL("references/", root));
-  assert.ok(refs.length > 0);
-  for (const ref of refs) assert.ok(core.includes(`references/${ref}`), `${ref} must be discoverable directly`);
-  for (const file of ["SKILL.md", ...refs.map((file) => `references/${file}`)]) {
-    const contents = await readFile(new URL(file, root), "utf8");
-    for (const match of contents.matchAll(/\]\(([^)]+)\)/g)) {
-      if (/^https?:/.test(match[1])) continue;
-      await readFile(new URL(match[1], new URL(file, root)));
+  for (const skill of ["3d-model", "edit-3d-model"]) {
+    const root = new URL(`../plugin/skills/${skill}/`, import.meta.url);
+    const core = await readFile(new URL("SKILL.md", root), "utf8");
+    assert.ok(core.split("\n").length <= 110);
+    const refs = await readdir(new URL("references/", root));
+    assert.ok(refs.length > 0);
+    for (const ref of refs) assert.ok(core.includes(`references/${ref}`), `${ref} must be discoverable directly`);
+    if (skill === "3d-model") {
+      assert.match(core, /includeSchemas:false/);
+      assert.ok(core.indexOf("../edit-3d-model/SKILL.md") < core.indexOf("## Inspect"));
+      assert.ok(core.includes("../edit-3d-model/SKILL.md"));
+      assert.ok(!refs.includes("edit-existing-parts.md"));
+    } else {
+      for (const shared of ["inspection-and-recovery.md", "fit-and-print-checks.md"]) {
+        assert.ok(core.includes(`../3d-model/references/${shared}`));
+        assert.ok(!refs.includes(shared));
+      }
+      assert.match(core, /viewportSelectionId/);
     }
-    if (contents.split("\n").length > 100) assert.match(contents, /## Contents/);
+    for (const file of ["SKILL.md", ...refs.map((file) => `references/${file}`)]) {
+      const contents = await readFile(new URL(file, root), "utf8");
+      for (const match of contents.matchAll(/\]\(([^)]+)\)/g)) {
+        if (/^https?:/.test(match[1])) continue;
+        await readFile(new URL(match[1], new URL(file, root)));
+      }
+      if (contents.split("\n").length > 100) assert.match(contents, /## Contents/);
+    }
   }
 });
 

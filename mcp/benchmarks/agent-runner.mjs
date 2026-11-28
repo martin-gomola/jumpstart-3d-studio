@@ -6,6 +6,8 @@ import { resolve, dirname, basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { AGENT_TASKS, agentTask } from "./agent-tasks.mjs";
+import { gradeEnclosureClearances } from "./sensor-enclosure.mjs";
+import { gradeOffsetLidSelection } from "./offset-lid-fillet.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const MAX_BYTES = 32 * 1024 * 1024;
@@ -72,6 +74,59 @@ export function gradeNativeMods(task, document, check) {
   }
 }
 
+function gradeParameterResize(task, session, check) {
+  const { candidate, resized } = session.checkpoints || {};
+  const modelFor = (stage, dimensions) => stage?.document?.parametricModels?.find(model =>
+    model.editedOutside === false && model.bodyIds?.length === task.bodies &&
+    stage.document.bodies?.length === task.bodies && stage.document.bodies.every(body => model.bodyIds.includes(body.id)) &&
+    Object.entries(dimensions).every(([name, value]) =>
+      model.parameters?.[name]?.value === value && !Object.hasOwn(model.parameters[name], "expression")));
+  const initialModel = modelFor(candidate, task.boardParameters);
+  const finalModel = modelFor(resized, task.resized.boardParameters);
+  check("initial-board-parameters", !!initialModel, { expected: task.boardParameters, modelId: initialModel?.id });
+  check("resized-board-parameters", !!finalModel && finalModel.id === initialModel?.id,
+    { expected: task.resized.boardParameters, modelId: finalModel?.id });
+  check("resized-body-identity", !!finalModel && resized.document.bodies.every(body =>
+    candidate?.document?.bodies?.some(prior => prior.id === body.id && prior.name === body.name)),
+  "Case and Lid must retain their ids and names.");
+
+  const calls = session.calls || [];
+  const previews = calls.filter(call =>
+    call.name === "jumpstart_preview_parameters" && call.result?.valid && !call.error &&
+    call.sequence > candidate?.traceLength && call.args.expectedRevision === candidate.document?.revision &&
+    call.beforeRevision === candidate.document?.revision && call.afterRevision === call.beforeRevision &&
+    initialModel && call.args.modelId === initialModel.id &&
+    Object.keys(call.args.values || {}).length === Object.keys(task.resized.boardParameters).length &&
+    Object.entries(task.resized.boardParameters).every(([name, value]) => call.args.values?.[name] === value));
+  const applied = previews.some(preview => calls.some(call =>
+    call.name === "jumpstart_apply_model" && !call.error && call.result?.applied === true &&
+    call.sequence > preview.sequence && call.sequence <= resized?.traceLength &&
+    call.args.previewId === preview.result.previewId && call.beforeRevision === candidate.document.revision &&
+    call.afterRevision === resized.document?.revision && call.result.revision === call.afterRevision &&
+    call.afterRevision !== call.beforeRevision));
+  check("same-model-regenerated", applied, "Record the two board parameter changes and Apply between the checkpoints.");
+  check("resized-editable-history", resized?.document?.bodies?.length === task.bodies &&
+    resized.document.bodies.every(body => body.featureTree && body.featureTree.t !== "mesh" && !body.error && body.volume > 0),
+  "Both resized parts must be nonempty native solids.");
+  for (const [axis, expected] of Object.entries(task.resized.dimensions)) {
+    const measured = resized?.stl?.dimensions?.[axis];
+    check(`resized-export-dimension-${axis}`, near(measured, expected), { expected, measured });
+  }
+  check("resized-stl-finite-nondegenerate", resized?.stl?.triangles > 0 && resized.stl.degenerate === 0, resized?.stl);
+  for (const [label, checkpoint, stage] of [["candidate", candidate, task], ["resized", resized, task.resized]]) {
+    for (const probe of stage.grader) {
+      const readback = checkpoint?.grader?.[probe.id]?.result;
+      const current = !!readback && readback.revision === checkpoint.document?.revision;
+      const evidence = probe.against ? readback?.pair : readback?.meshValidation;
+      check(`${label}-${probe.id}-${probe.against ? "native-fit" : "mesh"}`,
+        current && (probe.against ? evidence?.status === "measured" : evidence?.valid === true),
+        evidence || "Missing independent inspection");
+    }
+    gradeEnclosureClearances(stage, checkpoint?.grader, (name, pass, detail) => check(`${label}-${name}`, pass, detail));
+  }
+  gradeProbes(task.resized, resized?.grader, (name, pass, detail) => check(`resized-${name}`, pass, detail));
+}
+
 // Evaluates captured readbacks, never the submitted plan's asserted dimensions.
 export function evaluateSession(session) {
   const task = agentTask(session.taskId);
@@ -127,6 +182,8 @@ export function evaluateSession(session) {
       check("tray-short-axis-walls", sampleMatches("Y", [2,2], [53]), "A Y section through a cavity must measure 2 mm walls and 53 mm clearance");
       check("tray-floor-and-height", sampleMatches("Z", [2], []) && sampleMatches("Z", [12], []), "Vertical samples must establish a 2 mm floor and a 12 mm full-height wall or divider");
     } else if (requirement === "grader") gradeProbes(task, candidate?.grader, check);
+    else if (requirement === "parameter-resize") gradeParameterResize(task, session, check);
+    else if (requirement === "offset-lid-selection") gradeOffsetLidSelection(session, check);
     else if (requirement === "native-mods") gradeNativeMods(task, candidate?.document, check);
     else check(requirement, false, "Not independently measured by this runner yet; plan values and agent claims are not evidence");
   }
@@ -154,7 +211,7 @@ async function request(endpoint, name, args) {
 export async function main(argv) {
   const [command, sessionPath, ...args] = argv;
   if (command === "tasks") { process.stdout.write(`${JSON.stringify(AGENT_TASKS, null, 2)}\n`); return; }
-  if (!sessionPath || !["begin", "call", "checkpoint", "finish"].includes(command)) throw new Error("Usage: mcp/benchmarks/agent-runner.mjs tasks | begin SESSION TASK EDITOR_ID | call SESSION TOOL ARGS.json | checkpoint SESSION candidate|reopened|undone | finish SESSION");
+  if (!sessionPath || !["begin", "call", "checkpoint", "finish"].includes(command)) throw new Error("Usage: mcp/benchmarks/agent-runner.mjs tasks | begin SESSION TASK EDITOR_ID | call SESSION TOOL ARGS.json | checkpoint SESSION candidate|resized|reopened|undone | finish SESSION");
   const path = resolve(sessionPath);
   let session;
   const endpoint = process.env.JUMPSTART_MCP_HTTP_URL || "http://127.0.0.1:3210/__mcp/rpc";
@@ -192,16 +249,17 @@ export async function main(argv) {
     session.calls.push(entry);
     process.stdout.write(`${JSON.stringify(entry)}\n`);
   } else if (command === "checkpoint") {
-    if (!["candidate", "reopened", "undone"].includes(args[0])) throw new Error("Unknown checkpoint label");
+    const task = agentTask(session.taskId);
+    const stage = args[0] === "candidate" ? task : args[0] === "resized" ? task.resized : undefined;
+    if (!stage && !["reopened", "undone"].includes(args[0])) throw new Error("Unknown checkpoint label for this task");
     const document = (await call("jumpstart_get_document", { includeGeometry: true })).value;
     const checkpoint = { document, capturedAt: new Date().toISOString(), traceLength: session.calls.length };
-    if (args[0] === "candidate") {
-      const exported = (await call("jumpstart_export_model", { format: "stl", ...(agentTask(session.taskId).kind === "edit" ? {bodyIds:[document.bodies.find(b=>b.name===agentTask(session.taskId).targetName)?.id]} : {}), name: `agent-${session.taskId}` })).value;
+    if (stage) {
+      const exported = (await call("jumpstart_export_model", { format: "stl", ...(task.kind === "edit" ? {bodyIds:[document.bodies.find(b=>b.name===task.targetName)?.id]} : {}), name: `agent-${session.taskId}${args[0] === "resized" ? "-resized" : ""}` })).value;
       const bytes = await readFile(join(ROOT, "exports", basename(exported.path)));
       checkpoint.stl = inspectStl(bytes); checkpoint.export = exported;
       checkpoint.stl.sha256 = createHash("sha256").update(bytes).digest("hex");
-      const task = agentTask(session.taskId);
-      if (task.grader) checkpoint.grader = await measureGrader(task, document, async (name, input) => (await call(name, input)).value);
+      if (stage.grader) checkpoint.grader = await measureGrader(stage, document, async (name, input) => (await call(name, input)).value);
     }
     session.checkpoints[args[0]] = checkpoint;
     process.stdout.write(`${JSON.stringify({ checkpoint: args[0], revision: document.revision })}\n`);

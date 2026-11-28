@@ -1,6 +1,6 @@
 # Edit existing parts
 
-Use for local changes to an existing native part. Read current focused tool
+Use for local changes to an existing native or imported part. Read current focused tool
 schemas; the tool contracts own supported fields and limits.
 
 ## Contents
@@ -164,8 +164,9 @@ joint closed. Use independent sections or probes of the old and new locations.
 On a CAD error, inspect the first failing stage and its input selectors. Do not
 repeat an identical preview, raise tolerances or strip failed requirements.
 Requery geometry after a revision/fingerprint change. Apply only the successful
-preview id, then read back the actual document. Preserve save, export and undo
-boundaries from the main skill; do not substitute development shell commands
+preview id, then read back the actual document. Follow the [shared inspection,
+save, export and undo workflow](../../3d-model/references/inspection-and-recovery.md);
+do not substitute development shell commands
 for ordinary MCP model edits.
 
 ## Capture repeatable agent evidence

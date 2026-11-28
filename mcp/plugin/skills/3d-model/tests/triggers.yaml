@@ -88,6 +88,9 @@ cases:
   - prompt: "Check clearance and overlap between the tray and lid in JumpStart before applying."
     expected: invoke
     mode: implicit
+  - prompt: "Model a two-part enclosure for this sensor board and check that the lid still fits after widening the PCB."
+    expected: invoke
+    mode: implicit
   - prompt: "Make a round LEGO stump from part 92947 with four underside stud sockets and visible bark."
     expected: invoke
     mode: implicit

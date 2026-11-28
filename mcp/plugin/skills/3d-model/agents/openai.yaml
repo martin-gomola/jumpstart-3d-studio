@@ -1,7 +1,7 @@
 interface:
   display_name: "3D Model"
-  short_description: "Create and revise CAD parts through JumpStart"
-  default_prompt: "Use $3d-model to create or revise this part in JumpStart."
+  short_description: "Create CAD parts from measurements, descriptions or photos"
+  default_prompt: "Use $3d-model to create this part in JumpStart."
 policy:
   allow_implicit_invocation: true
 dependencies:

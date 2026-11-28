@@ -284,7 +284,7 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_get_document",
     title: "Read the active CAD document",
-    description: "Read document identity, revision, units, sketches, body features, world bounds, local dimensions, volume, triangle counts, and geometry errors. selectedBodyIds lists the bodies the user has selected in the editor, so \"this part\" can be resolved without guessing; it is empty when nothing is selected, and jumpstart_apply_model selects the bodies it applied. With includeGeometry true, also return capped edge and face selectors in body-local millimeters for fillet, chamfer, shell, hole, thread, and emboss edits. The returned units field is the UI display preference.",
+    description: "Read document identity, revision, units, sketches, body features, world bounds, local dimensions, volume, triangle counts, and geometry errors. For \"this edge\" or \"this face\", use viewportSelection when present: it is the user's explicitly attached geometry, includes the exact body-local signature in mm, and is returned even without includeGeometry. For a single targeted modifier pass its id as viewportSelectionId to jumpstart_preview_model and copy the signature unchanged. selectedBodyIds is the editor's body selection and includes bodies selected by Apply. With includeGeometry true, also return capped edge and face selectors. The returned units field is the UI display preference.",
     inputSchema: { type: "object", additionalProperties: false, properties: { ...commonEditor, includeGeometry: { type: "boolean", description: "Include sketch coordinates and feature nodes so an agent can revise the editable CAD model. Large sketches are capped." } } },
   },
   {
@@ -296,6 +296,7 @@ const tools = extendMcpTools([
       properties: {
         ...commonEditor,
         plan: planSchema,
+        viewportSelectionId: { type: "string", minLength: 1, maxLength: 120, description: "For an edit requested on the attached edge or face, use viewportSelection.id from jumpstart_get_document and its revision as expectedRevision. Submit exactly one modifier targeting viewportSelection.bodyId and copy viewportSelection.signature as the only item in edges (fillet/chamfer, chain:false) or faces (offset/shell). Rejects replaced, cleared or stale selections." },
         includeImage: { type: "boolean", description: "Default true. Set false to omit the viewport image when only geometry status is needed." },
         replaceBodyIds: { type: "array", maxItems: 24, items: { type: "string", minLength: 1, maxLength: 120 }, description: "Optional body ids from an earlier model that this plan replaces. Preview and apply remain one undoable edit." },
       },
@@ -857,10 +858,11 @@ async function executeTool(name, args) {
     case "jumpstart_get_document": return await run("get_document", { ...args, editorId: host(args) });
     case "jumpstart_preview_new_document": return await run("preview_new_document", { ...args, editorId: host(args) });
     case "jumpstart_preview_model": {
+      if (args.viewportSelectionId && !args.expectedRevision) throw new Error("expectedRevision is required for an attached viewport selection");
       const imports = (args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId);
       if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
-      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
+      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
     }
     case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
     case "jumpstart_preview_feature_edit": return await run("preview_feature_edit", { ...args, editorId: host(args) });

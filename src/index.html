@@ -382,6 +382,58 @@ button { cursor: pointer; }
 /* ---------------------------------------------------------------- floating panels */
 .float { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px var(--shadow); z-index: 5; }
 .inspector { top: 10px; right: 120px; width: 252px; max-height: calc(100% - 20px); display: flex; flex-direction: column; }
+.float.inspector .body { gap: 4px; padding: 6px 12px; overscroll-behavior: contain; }
+.float.inspector header { flex-shrink: 0; padding-block: 6px; }
+.inspector .xbtn { flex-shrink: 0; }
+.inspector .xbtn svg { display: block; width: 16px; height: 16px; }
+.inspector .insp-text { font-family: var(--f-ui); }
+.inspector header .insp-text { font-weight: 600; }
+.insp-fields { display: grid; gap: 2px; }
+.insp-fields h5 { margin: 0; color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.insp-fields .row3 { margin: 0; }
+.inspector .rot-btn button { min-height: var(--ai-status-target, 2rem); }
+@media (pointer: coarse) {
+  .inspector .rot-btn button { min-height: 44px; }
+}
+.insp-section { border: 1px solid var(--line); border-radius: var(--ai-status-radius, 4px); }
+.insp-section summary {
+  display: flex; align-items: center; gap: 6px; min-height: calc(var(--ai-status-target, 2rem) - 4px);
+  padding: 0 8px; cursor: pointer; color: var(--ink-2); list-style: none;
+}
+.insp-section summary::-webkit-details-marker { display: none; }
+.insp-section summary::after {
+  content: ""; width: 6px; height: 6px; margin-left: auto; margin-right: 2px;
+  border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.insp-section[open] > summary { background: var(--panel-2); color: var(--ink); }
+.insp-section[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.insp-section summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .insp-section summary:hover { background: var(--panel-2); color: var(--ink); }
+}
+@media (pointer: coarse) {
+  .insp-section summary { min-height: 44px; }
+}
+.insp-section-content { display: grid; gap: 6px; padding: 6px; }
+.insp-count { color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ai-geometry-panel { display: grid; gap: var(--ai-status-gap, 6px); }
+.ai-geometry-panel h3, .ai-geometry-panel p { margin: 0; }
+.ai-geometry-panel p, .ai-geometry-panel [role="status"] { color: var(--ink-2); }
+.ai-geometry-panel [role="status"]:empty { display: none; }
+.ai-geometry-actions { display: flex; flex-wrap: wrap; gap: var(--ai-status-gap, 6px); }
+.ai-geometry-banner { position: absolute; inset-block-start: 10px; inset-inline: 10px; display: grid; justify-items: center; z-index: 6; pointer-events: none; }
+.ai-geometry-indicator {
+  display: flex; align-items: center; gap: var(--ai-status-gap, 6px); min-width: 0;
+  max-width: min(100%, 28rem); padding: 4px 6px 4px 10px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 4px 16px var(--shadow);
+}
+.ai-geometry-indicator span { min-width: 0; overflow-wrap: anywhere; }
+.ai-geometry-indicator button { pointer-events: auto; }
+#viewport .vp-canvas.ai-picking { cursor: crosshair !important; }
+.insp-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.insp-fonts { display: grid; gap: 6px; }
+.inspector .insp-timeline { text-align: left; padding-inline: 8px; }
 .cmd.wide { width: 330px; }
 .cmd { top: 10px; right: 120px; width: 280px; max-height: calc(100% - 20px); display: flex; flex-direction: column; }
 .float header { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line-2); }
@@ -1399,6 +1451,7 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
         <strong id="ai-setup-state">Checking AI bridge</strong>
         <p id="ai-setup-detail">Checking the local MCP bridge.</p>
       </section>
+      <div id="ai-geometry-context"></div>
       </div>
       <div class="ai-connection-setup">
       <p class="ai-setup-note">Install JumpStart on your computer from <a href="https://github.com/martin-gomola/jumpstart-3d-studio#start-the-app" target="_blank" rel="noopener">GitHub</a>, start it with <code>make up</code>, then sign in to your AI client. No model API key is needed.</p>

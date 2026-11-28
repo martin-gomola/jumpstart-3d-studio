@@ -251,7 +251,7 @@ export function initAdvanced(app) {
     ov.add(l);
     void width;
   }
-  function drawFace(base, face, color, opacity = 0.45) {
+  function drawFace(base, face, color, opacity = 0.45, parent = ov) {
     const [s, c] = base.data.faceGroups[face];
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(base.data.vertices, 3));
@@ -261,7 +261,7 @@ export function initAdvanced(app) {
     m.matrix.copy(base.m);
     m.matrixWorldNeedsUpdate = true;
     m.renderOrder = 11;
-    ov.add(m);
+    parent.add(m);
   }
   function drawDot(p, color, sizePx = 9) {
     const g = new THREE.BufferGeometry().setFromPoints([p]);
@@ -9191,6 +9191,20 @@ export function initAdvanced(app) {
     lattice: () => { if (app.command) closeCmd(false); latticeCmd(); },
     setWorkspace,
     handler: defaultHandler,
+    pickNativeGeometry(event, kind, eligible) {
+      return kind === "edge" ? pickBaseEdge(event, eligible) : pickBaseFace(event, eligible);
+    },
+    highlightNativeGeometry(group, hit, kind) {
+      const color = 0xe8a317;
+      if (kind === "edge") {
+        const points = edgeWorldPts(hit.base, hit.edge), segments = [];
+        for (let i = 1; i < points.length; i++) segments.push(...points[i - 1].toArray(), ...points[i].toArray());
+        const line = thickLines(segments, color, 4, false);
+        line.renderOrder = 16;
+        group.add(line);
+      } else drawFace(hit.base, hit.face, color, 0.42, group);
+      vp.request();
+    },
     key,
     refresh(kind) {
       // another mode or design: back to the finished design
