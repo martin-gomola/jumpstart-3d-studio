@@ -10,7 +10,7 @@ import { PART_LIMITS } from "./part-planner.js";
 import { normalizePrintArea } from "../../shared/print-area.js";
 import { drawerStatus } from "./drawer-planner.js";
 import { numberValid } from "./field-text.js";
-import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, WorkspaceViewSwitch, usePreviewView } from "./controls.jsx";
+import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, LabelWallControl, WorkspaceViewSwitch, usePreviewView } from "./controls.jsx";
 import { BinDimensions, FingerScoopControl, PocketForm, CompartmentFields, ThicknessFields, THICKNESS_LIMITS } from "./part-options.jsx";
 import { COMPARTMENT_LIMITS, MAX_POCKETS, newPocketDraft, nextPocketIndex, pocketDraftValid, pocketFromDraft, draftFromPocket, referencePatch } from "./pocket-draft.js";
 
@@ -378,6 +378,7 @@ function BinInspector({ planner, draft, bin, busy, headerRef, references, onRemo
         <WallControls id="drawer-close-gaps" value={bin.openSides} closeGaps={bin.closeGaps} disabled={busy}
           onChange={(openSides, closeGaps) => planner.updateBin({ openSides, closeGaps })} onCloseGaps={closeGaps => planner.updateBin({ closeGaps })} />
       </details>
+      <LabelWallControl id="drawer-bin-label-wall" value={bin.labelWall} disabled={busy} frontOpen={bin.openSides?.includes("front")} onChange={labelWall => planner.updateBin({ labelWall: labelWall || undefined })} />
       <FingerScoopControl value={bin.fingerScoop} slope={bin.fingerScoopSlope} openSides={bin.openSides || []} disabled={busy}
         onChange={(fingerScoop, fingerScoopSlope) => planner.updateBin({ fingerScoop, fingerScoopSlope })} />
     </>}

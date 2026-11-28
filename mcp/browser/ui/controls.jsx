@@ -138,6 +138,16 @@ export function WallControls({ id, heading, value = [], closeGaps = false, disab
   </section>;
 }
 
+export function LabelWallControl({ id, value = false, disabled = false, frontOpen = false, onChange }) {
+  return <div>
+    <label className="ai-template-field" htmlFor={id}>
+      <input id={id} type="checkbox" checked={value} disabled={disabled || frontOpen} onChange={event => onChange(event.target.checked)} />
+      <span>Slanted label wall at front</span>
+    </label>
+    {frontOpen && <p className="ai-template-note">Close the front side to use a label wall.</p>}
+  </div>;
+}
+
 // A live sizing sketch is deliberately separate from the inspected native preview.
 export function DimensionGuide({ title, note, width, depth, height, edgeMargin = 0, kind = "bin", columns = 0, rows = 0, hidden }) {
   const supplied = [width, depth, height].every(n => Number.isFinite(n) && n > 0);

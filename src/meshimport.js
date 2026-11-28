@@ -49,8 +49,18 @@ export function readZip(buf) {
   let e = -1;
   for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
   if (e < 0) throw new Error("This 3MF file looks damaged (its zip directory is missing).");
-  const n = dv.getUint16(e + 10, true);
-  let off = dv.getUint32(e + 16, true);
+  let n = dv.getUint16(e + 10, true), off = dv.getUint32(e + 16, true);
+  const centralSize = dv.getUint32(e + 12, true);
+  if (n === 0xffff || off === 0xffffffff || centralSize === 0xffffffff) {
+    const locator = e - 20;
+    if (locator < 0 || dv.getUint32(locator, true) !== 0x07064b50) throw new Error("This 3MF file has a damaged ZIP64 directory locator.");
+    const record = Number(dv.getBigUint64(locator + 8, true));
+    if (!Number.isSafeInteger(record) || record + 56 > e || dv.getUint32(record, true) !== 0x06064b50) throw new Error("This 3MF file has a damaged ZIP64 directory.");
+    const count = Number(dv.getBigUint64(record + 32, true));
+    const directoryOffset = Number(dv.getBigUint64(record + 48, true));
+    if (!Number.isSafeInteger(count) || !Number.isSafeInteger(directoryOffset)) throw new Error("This 3MF file's ZIP64 directory exceeds supported limits.");
+    n = count; off = directoryOffset;
+  }
   const dec = new TextDecoder();
   const entries = new Map();
   const expandedEntries = new Map();
@@ -58,10 +68,29 @@ export function readZip(buf) {
   let actualUncompressed = 0;
   for (let k = 0; k < n; k++) {
     if (off + 46 > u8.length || dv.getUint32(off, true) !== 0x02014b50) break;
-    const method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true);
+    const method = dv.getUint16(off + 10, true);
+    let csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true), lho = dv.getUint32(off + 42, true);
     const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
-    const lho = dv.getUint32(off + 42, true);
     const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)).replace(/^\/+/, "");
+    const extraStart = off + 46 + nl, extraEnd = extraStart + xl;
+    if (extraEnd > u8.length) throw new Error("This 3MF file has a truncated ZIP directory entry.");
+    for (let extra = extraStart; extra + 4 <= extraEnd;) {
+      const id = dv.getUint16(extra, true), size = dv.getUint16(extra + 2, true), data = extra + 4, end = data + size;
+      if (end > extraEnd) throw new Error("This 3MF file has a damaged ZIP directory extra field.");
+      if (id === 0x0001) {
+        let value = data;
+        const read64 = () => {
+          if (value + 8 > end) throw new Error("This 3MF file has a truncated ZIP64 directory entry.");
+          const result = Number(dv.getBigUint64(value, true)); value += 8;
+          if (!Number.isSafeInteger(result)) throw new Error("This 3MF file's ZIP64 entry exceeds supported limits.");
+          return result;
+        };
+        if (usize === 0xffffffff) usize = read64();
+        if (csize === 0xffffffff) csize = read64();
+        if (lho === 0xffffffff) lho = read64();
+      }
+      extra = end;
+    }
     if (usize > MAX_3MF_ENTRY_BYTES) throw new Error(`This 3MF file contains an entry larger than ${MAX_3MF_ENTRY_BYTES} bytes.`);
     totalUncompressed += usize;
     if (totalUncompressed > MAX_3MF_TOTAL_UNCOMPRESSED_BYTES) throw new Error(`This 3MF file expands beyond the ${MAX_3MF_TOTAL_UNCOMPRESSED_BYTES} byte import limit.`);

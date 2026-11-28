@@ -35,6 +35,40 @@ test("custom divider positions use measured inside distances and legacy counts s
   assert.equal(equal.dividerPositions, undefined);
 });
 
+test("optional label wall preserves a sloped front panel and the front wall", () => {
+  assert.throws(() => normalizeGridfinity(raw({ kind: "bin", labelWall: true, openSides: ["front"] })), /closed front/);
+  assert.throws(() => normalizeGridfinity(raw({ kind: "insert", labelWall: true })), /storage bins/);
+  const { document: doc, node, recipe } = build({ kind: "bin", lip: true, labelWall: true });
+  const outer = node.children.find(child => child.node.t === "extrude" && doc.sketches.some(sketch => sketch.id === child.node.sketch && sketch.name === "Outer body"))?.node;
+  assert.ok(outer);
+  const cutter = outer.mods.at(-1).tool;
+  const sketch = doc.sketches.find(entry => entry.name === "Slanted front label wall");
+  assert.ok(cutter && sketch);
+  assert.equal(cutter.dist, recipe.width + 0.2);
+  assert.equal(sketch.pts.length, 3);
+  assert.ok(Math.max(...sketch.pts.map(point => point.y)) < recipe.topZ + 0.1);
+  assert.equal(resolveNode(cutter, doc).regions.length, 1);
+  const cavity = outer.mods[0].tool;
+  assert.equal(cavity.t, "loft");
+  const cavityFront = cavity.sections.map(section => {
+    const profile = doc.sketches.find(entry => entry.id === section.sketch);
+    return profile.plane.o[1] + Math.min(...profile.pts.map(point => point.y));
+  });
+  assert.ok(cavityFront[2] > cavityFront[0] + 5);
+  const lip = node.children.find(child => doc.sketches.some(profile => profile.id === child.node.sketch && profile.name === "Stacking lip outside"))?.node;
+  assert.ok(lip);
+  const lipCut = lip.mods.at(-1).tool;
+  const lipSketch = doc.sketches.find(entry => entry.id === lipCut.sketch);
+  assert.equal(lipSketch.pts.length, 4);
+  const rimCavity = lip.mods[0].tool;
+  const rimFront = rimCavity.sections.map(section => {
+    const profile = doc.sketches.find(entry => entry.id === section.sketch);
+    return profile.plane.o[1] + Math.min(...profile.pts.map(point => point.y));
+  });
+  assert.ok(rimFront.at(-1) > rimFront[0] + 2.5);
+  assert.equal(recipe.labelWall, true);
+});
+
 test("2 by 3 insert repeats native feet on pitch while sharing editable foot sketches", () => {
   const {document:doc,node,recipe}=build({columns:2,rows:3});
   assert.deepEqual([recipe.width,recipe.depth,recipe.topZ,recipe.protectedBaseHeight],[83.5,125.5,21,7]);

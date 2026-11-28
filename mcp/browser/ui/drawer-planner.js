@@ -81,6 +81,7 @@ export function createDrawerPlanner({ request, onBusy = () => {}, storage = glob
   function updateBin(changes) {
     const bin = picked(); if (!bin || state.busy) return false;
     const candidate = { ...bin, ...changes }, next = copy(state.draft);
+    if (candidate.openSides?.includes("front")) delete candidate.labelWall;
     if (candidate.kind !== "bin" || candidate.openSides?.includes(candidate.fingerScoop)) delete candidate.fingerScoop;
     if (!candidate.fingerScoop) delete candidate.fingerScoopSlope;
     if (Object.hasOwn(changes, "dividers") && !Object.hasOwn(changes, "dividerPositions")) delete candidate.dividerPositions;

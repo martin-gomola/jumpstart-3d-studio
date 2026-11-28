@@ -3,7 +3,7 @@ JUMPSTART_BUILD_REVISION := $(shell git rev-parse --short=8 HEAD 2>/dev/null)$(i
 endif
 export JUMPSTART_BUILD_REVISION
 
-.PHONY: up down logs mcp-config codex-install claude-install cursor-install plugin benchmark
+.PHONY: up down restart logs mcp-config codex-install claude-install cursor-install plugin benchmark
 
 NODE_CHECK = @command -v node >/dev/null 2>&1 || { echo 'Host Node.js 22 or newer is required for MCP. The app can still run with Docker only.' >&2; exit 1; }
 
@@ -14,6 +14,8 @@ up:
 	@printf 'For TOML-based clients: make mcp-config\n'
 	@printf 'Register with Codex, Claude Code or Cursor: make codex-install, make claude-install or make cursor-install\n'
 	@printf 'Antigravity CLI setup: see mcp/README.md\n'
+
+restart: up
 
 down:
 	docker compose down

@@ -23,6 +23,12 @@ test("layout bounds, overlap, height, unknown fields and budgets are rejected wi
   assert.throws(() => normalizeDrawerLayout(layout({ height: 25, bins: [bin("b", { lip: true })] })), /too tall/);
   assert.throws(() => normalizeDrawerLayout(layout({ bins: [bin("b", { kind: "insert", dividers: { x: 1 } })] })), /insert blanks/);
 });
+test("label-wall options persist on bins through drawer generation and require a closed front", () => {
+  const input = layout({ bins: [bin("labelled", { labelWall: true })] });
+  assert.equal(drawerParts(input)[0].labelWall, true);
+  assert.throws(() => normalizeDrawerLayout(layout({ bins: [bin("labelled", { labelWall: true, openSides: ["front"] })] })), /closed front side/);
+  assert.throws(() => normalizeDrawerLayout(layout({ bins: [bin("labelled", { labelWall: "front" })] })), /must be a boolean/);
+});
 test("custom drawer divider positions persist as millimetre fractions and rotate with each bin", async () => {
   const { rotateDrawerLayout } = await import("../shared/drawer-layout.js");
   const custom = layout({ bins: [bin("tray", { columns: 2, rows: 3, fingerScoop: "front", dividers: { x: 1, y: 2 }, dividerPositions: { x: [0.25], y: [0.25, 0.75] } })] });

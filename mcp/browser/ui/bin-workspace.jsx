@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { matrixForTransform } from "../plans/plan-geometry.js";
 import { binFootprint } from "../../shared/gridfinity-walls.js";
 import { numberValid } from "./field-text.js";
-import { MagnetControls, NumberField, WallControls } from "./controls.jsx";
+import { MagnetControls, NumberField, WallControls, LabelWallControl } from "./controls.jsx";
 import { BinDimensions, CompartmentFields, FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
 import { createPartPlanner, PART_LIMITS, partFit, partReady, partState, partSummary, templatePlan } from "./part-planner.js";
 
@@ -179,6 +179,7 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
     <WallControls id="standalone-bin-close-gaps" heading="Open sides" value={draft.openSides} closeGaps={draft.closeGaps} disabled={applying}
       onChange={(sides, closeGaps) => { planner.setWalls(sides, closeGaps); setNotice(null); }}
       onCloseGaps={value => { planner.setCloseGaps(value); setNotice(null); }} />
+    <LabelWallControl id="standalone-bin-label-wall" value={draft.labelWall} disabled={applying} frontOpen={draft.openSides.includes("front")} onChange={planner.setLabelWall} />
     <FingerScoopControl value={draft.fingerScoop} slope={draft.fingerScoopSlope} openSides={draft.openSides} disabled={applying}
       onChange={(side, slope) => { planner.setFingerScoop(side, slope); setNotice(null); }} />
     <details className="ai-template-group">

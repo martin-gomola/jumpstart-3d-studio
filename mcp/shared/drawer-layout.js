@@ -115,11 +115,12 @@ export function normalizeDrawerLayout(raw) {
   if (!raw.bins.length && !result.includeBaseplate) fail("Enable matching baseplates or add a bin before previewing.");
   const ids = new Set();
   for (const [i, entry] of raw.bins.entries()) {
-    object(entry, ["id", "label", "x", "y", "columns", "rows", "heightUnits", "kind", "dividers", "dividerPositions", "lip", "magnets", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "floor", "wall", "pockets"], `bin ${i + 1}`);
+    object(entry, ["id", "label", "x", "y", "columns", "rows", "heightUnits", "kind", "dividers", "dividerPositions", "lip", "magnets", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "labelWall", "floor", "wall", "pockets"], `bin ${i + 1}`);
     const bin = { id: text(entry.id, `bin ${i + 1} id`), label: text(entry.label, `bin ${i + 1} label`, `Bin ${i + 1}`),
       x: number(entry.x, 0, 19, "column", true), y: number(entry.y, 0, 19, "row", true),
       columns: number(entry.columns, 1, GRIDFINITY_LIMITS.columns, "bin width", true), rows: number(entry.rows, 1, GRIDFINITY_LIMITS.rows, "bin depth", true),
-      heightUnits: number(entry.heightUnits ?? 3, 2, 12, "bin height", true), kind: entry.kind ?? "bin", openSides: normalizeOpenSides(entry.openSides, `${entry.label || entry.id} openSides`), lip: entry.lip === true, magnets: normalizeMagnetPockets(entry.magnets, `${entry.label || entry.id} magnets`) };
+      heightUnits: number(entry.heightUnits ?? 3, 2, 12, "bin height", true), kind: entry.kind ?? "bin", openSides: normalizeOpenSides(entry.openSides, `${entry.label || entry.id} openSides`), lip: entry.lip === true, magnets: normalizeMagnetPockets(entry.magnets, `${entry.label || entry.id} magnets`), ...(entry.labelWall === true ? { labelWall: true } : {}) };
+    if (entry.labelWall !== undefined && typeof entry.labelWall !== "boolean") fail(`${bin.label} labelWall must be a boolean`);
     bin.closeGaps = normalizeCloseGaps(entry.closeGaps, bin.openSides, bin.kind);
     const fingerScoop = normalizeFingerScoop(entry.fingerScoop, bin.kind, bin.openSides);
     if (fingerScoop) bin.fingerScoop = fingerScoop;
@@ -128,6 +129,7 @@ export function normalizeDrawerLayout(raw) {
     if (ids.has(bin.id)) fail("bin ids must be unique"); ids.add(bin.id);
     if (!["bin", "insert"].includes(bin.kind)) fail("parts must be bins or insert blanks");
     if (bin.kind !== "bin" && bin.openSides.length) fail("insert blanks do not support open sides");
+    if (bin.labelWall && (bin.kind !== "bin" || bin.openSides.includes("front"))) fail(`${bin.label} label wall requires a storage bin with a closed front side`);
     if (entry.lip !== undefined && typeof entry.lip !== "boolean") fail("stacking lip must be a boolean");
     const dividers = object(entry.dividers ?? {}, ["x", "y"], "compartments");
     bin.dividers = { x: number(dividers.x ?? 0, 0, 6, "width dividers", true), y: number(dividers.y ?? 0, 0, 6, "depth dividers", true) };
@@ -157,7 +159,7 @@ export function drawerParts(raw) {
   const part = (id, kind, x, y, columns, rows, extra = {}) => ({ id, type: "gridfinity", kind, columns, rows,
     position: [(x + columns / 2) * 42 - m.gridWidth / 2, (y + rows / 2) * 42 - m.gridDepth / 2, kind === "baseplate" ? 0 : drawerBinBaseZ(drawer)], ...extra });
   for (const bin of drawer.bins) parts.push(part(bin.id, bin.kind, bin.x, bin.y, bin.columns, bin.rows,
-    { name: bin.label, heightUnits: bin.heightUnits, floor: binFloor(drawer, bin), wall: binWall(drawer, bin), lip: bin.lip, openSides: bin.openSides, closeGaps: bin.closeGaps, dividers: bin.dividers, magnets: bin.magnets,
+    { name: bin.label, heightUnits: bin.heightUnits, floor: binFloor(drawer, bin), wall: binWall(drawer, bin), lip: bin.lip, openSides: bin.openSides, closeGaps: bin.closeGaps, labelWall: bin.labelWall, dividers: bin.dividers, magnets: bin.magnets,
       ...(bin.fingerScoop ? { fingerScoop: bin.fingerScoop, ...(bin.fingerScoopSlope ? { fingerScoopSlope: bin.fingerScoopSlope } : {}) } : {}),
       ...(bin.dividerPositions ? { dividerPositions: bin.dividerPositions } : {}),
       ...(bin.pockets ? { pockets: bin.pockets.map(pocket => binPocketOperation(drawer, bin, pocket)) } : {}) }));

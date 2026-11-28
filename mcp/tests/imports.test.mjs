@@ -30,6 +30,28 @@ function storedZip(entries) {
   return Buffer.concat([...locals, centralBytes, end]);
 }
 
+function zip64Stored3mf(name, model) {
+  const filename = Buffer.from(name), raw = Buffer.from(model), compressed = deflateRawSync(raw), crc = crc32(raw);
+  const local = Buffer.alloc(30), localExtra = Buffer.alloc(20);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(45, 4); local.writeUInt16LE(8, 8); local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(0xffffffff, 18); local.writeUInt32LE(0xffffffff, 22); local.writeUInt16LE(filename.length, 26); local.writeUInt16LE(localExtra.length, 28);
+  localExtra.writeUInt16LE(1, 0); localExtra.writeUInt16LE(16, 2); localExtra.writeBigUInt64LE(BigInt(raw.length), 4); localExtra.writeBigUInt64LE(BigInt(compressed.length), 12);
+  const localBytes = Buffer.concat([local, filename, localExtra, compressed]);
+
+  const central = Buffer.alloc(46), centralExtra = Buffer.alloc(28), centralOffset = localBytes.length;
+  central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(45, 4); central.writeUInt16LE(45, 6); central.writeUInt16LE(8, 10); central.writeUInt32LE(crc, 16);
+  central.writeUInt32LE(0xffffffff, 20); central.writeUInt32LE(0xffffffff, 24); central.writeUInt16LE(filename.length, 28); central.writeUInt16LE(centralExtra.length, 30); central.writeUInt32LE(0xffffffff, 42);
+  centralExtra.writeUInt16LE(1, 0); centralExtra.writeUInt16LE(24, 2); centralExtra.writeBigUInt64LE(BigInt(raw.length), 4); centralExtra.writeBigUInt64LE(BigInt(compressed.length), 12); centralExtra.writeBigUInt64LE(0n, 20);
+  const directory = Buffer.concat([central, filename, centralExtra]), zip64Offset = centralOffset + directory.length;
+
+  const zip64End = Buffer.alloc(56);
+  zip64End.writeUInt32LE(0x06064b50, 0); zip64End.writeBigUInt64LE(44n, 4); zip64End.writeUInt16LE(45, 12); zip64End.writeUInt16LE(45, 14);
+  zip64End.writeBigUInt64LE(1n, 24); zip64End.writeBigUInt64LE(1n, 32); zip64End.writeBigUInt64LE(BigInt(directory.length), 40); zip64End.writeBigUInt64LE(BigInt(centralOffset), 48);
+  const locator = Buffer.alloc(20); locator.writeUInt32LE(0x07064b50, 0); locator.writeBigUInt64LE(BigInt(zip64Offset), 8); locator.writeUInt32LE(1, 16);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(0xffff, 8); end.writeUInt16LE(0xffff, 10); end.writeUInt32LE(0xffffffff, 12); end.writeUInt32LE(0xffffffff, 16);
+  return Buffer.concat([localBytes, directory, zip64End, locator, end]);
+}
+
 test("print settings reader handles deflated settings and distinguishes model exports", () => {
   const path = "Metadata/project_settings.config";
   const value = inspectPrintProject(storedZip({
@@ -99,6 +121,15 @@ test("import catalog is bounded and 3MF file units are preserved", async () => {
   const parsed = await parse3MF(threeMf.buffer.slice(threeMf.byteOffset, threeMf.byteOffset + threeMf.byteLength));
   assert.equal(parsed.unit, "inch");
   assert.equal(parsed.pos[0], 25.4);
+});
+
+test("3MF imports accept ZIP64 archives with 64-bit directory offsets and entry sizes", async () => {
+  const model = `<model unit="millimeter"><resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="12" y="0" z="0"/><vertex x="0" y="8" z="6"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+  const threeMf = zip64Stored3mf("3D/3dmodel.model", model);
+  const parsed = await parse3MF(threeMf.buffer.slice(threeMf.byteOffset, threeMf.byteOffset + threeMf.byteLength));
+  assert.equal(parsed.unit, "millimeter");
+  assert.equal(parsed.parts, 1);
+  assert.deepEqual([...parsed.pos], [0, 0, 0, 12, 0, 0, 0, 8, 6]);
 });
 
 test("3MF rejects oversized declared entries, aggregate expansion, and deflate output", async () => {

@@ -85,7 +85,7 @@ function triple(value, label, min, max) {
 
 export function normalizeGridfinity(raw, label = "operation") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail(`${label} must be an object`);
-  const allowed = new Set(["id", "type", "name", "kind", "columns", "rows", "heightUnits", "floor", "wall", "lip", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "dividers", "dividerPositions", "magnets", "position", "rotation"]);
+  const allowed = new Set(["id", "type", "name", "kind", "columns", "rows", "heightUnits", "floor", "wall", "lip", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "labelWall", "dividers", "dividerPositions", "magnets", "position", "rotation"]);
   for (const key of Object.keys(raw)) if (!allowed.has(key)) fail(`${label}.${key} is not supported`);
   if (raw.type !== "gridfinity") fail(`${label}.type must be gridfinity`);
   const kind = raw.kind ?? "insert";
@@ -112,7 +112,11 @@ export function normalizeGridfinity(raw, label = "operation") {
   const depthError = usableDepthError({ kind, heightUnits, floor }, label); if (depthError) fail(depthError);
   const fingerScoop = normalizeFingerScoop(raw.fingerScoop, kind, openSides);
   const fingerScoopSlope = normalizeFingerScoopSlope(raw.fingerScoopSlope, fingerScoop);
-  return { ...(fingerScoop ? { fingerScoop } : {}), ...(fingerScoopSlope ? { fingerScoopSlope } : {}), type: "gridfinity", id: text(raw.id, `${label}.id`), name: text(raw.name, `${label}.name`, `Gridfinity ${kind}`), kind, columns, rows, heightUnits, floor, wall, lip, openSides, closeGaps, dividers: { x, y }, ...(dividerPositions ? { dividerPositions } : {}), magnets: normalizeMagnetPockets(raw.magnets, `${label}.magnets`), position: triple(raw.position, `${label}.position`, -10000, 10000), rotation: triple(raw.rotation, `${label}.rotation`, -360, 360) };
+  if (raw.labelWall !== undefined && typeof raw.labelWall !== "boolean") fail(`${label}.labelWall must be a boolean`);
+  const labelWall = raw.labelWall === true;
+  if (labelWall && kind !== "bin") fail(`${label}.labelWall is only supported for storage bins`);
+  if (labelWall && openSides.includes("front")) fail(`${label}.labelWall needs a closed front side`);
+  return { ...(fingerScoop ? { fingerScoop } : {}), ...(fingerScoopSlope ? { fingerScoopSlope } : {}), type: "gridfinity", id: text(raw.id, `${label}.id`), name: text(raw.name, `${label}.name`, `Gridfinity ${kind}`), kind, columns, rows, heightUnits, floor, wall, lip, openSides, closeGaps, ...(labelWall ? { labelWall: true } : {}), dividers: { x, y }, ...(dividerPositions ? { dividerPositions } : {}), magnets: normalizeMagnetPockets(raw.magnets, `${label}.magnets`), position: triple(raw.position, `${label}.position`, -10000, 10000), rotation: triple(raw.rotation, `${label}.rotation`, -360, 360) };
 }
 
 export function buildGridfinity(operation, { document, idFactory, nextSeq, clipSlots = [] }) {
@@ -198,11 +202,32 @@ export function buildGridfinity(operation, { document, idFactory, nextSeq, clipS
     // Carry squared open ends down to the feet instead of leaving a rounded ledge at Z=7.
     const outer = extrude("Outer body", width, depth, 3.75, 4.75, topZ-4.75, op.closeGaps);
     const scoopEnvelope = op.fingerScoop ? structuredClone(outer) : null;
+    const labelWallRise = Math.min(6.4, Math.max(1, topZ - floorZ - 1));
+    const labelWallStart = topZ - labelWallRise;
+    const labelWallSetback = labelWallRise;
+    const labelWallShift = z => op.labelWall ? labelWallSetback * Math.max(0, Math.min(1, (z - labelWallStart) / labelWallRise)) : 0;
+    const labelCavityShift = z => labelWallShift(z) + (op.labelWall ? op.wall * (Math.SQRT2 - 1) * Math.max(0, Math.min(1, (z - labelWallStart) / labelWallRise)) : 0);
+    const labelWallCutter = maxZ => {
+      const front = -depth / 2;
+      const sketch = { id: idFactory("s"), name: "Slanted front label wall", seq: seq(), hidden: true,
+        plane: { o: [-width / 2 - 0.1, 0, 0], x: [0, 1, 0], n: [1, 0, 0] }, pts: [], ents: [] };
+      const profile = maxZ <= topZ + 0.02
+        ? [[front - 0.02, labelWallStart], [front + labelWallSetback, topZ + 0.02], [front - 2, topZ + 0.02]]
+        : [[front - 0.02, labelWallStart], [front + labelWallSetback, topZ], [front + labelWallSetback, maxZ], [front - 2, maxZ]];
+      sketch.pts = profile.map(([x, y]) => ({ id: idFactory("p"), x, y }));
+      sketch.ents = sketch.pts.map(({ id }, index) => ({ id: idFactory("e"), t: "line", a: id, b: sketch.pts[(index + 1) % sketch.pts.length].id }));
+      document.sketches.push(sketch);
+      return { t: "extrude", sketch: sketch.id, profiles: [{ key: sketch.ents.map(entity => entity.id).sort().join(","), pt: [front + labelWallSetback / 4, (labelWallStart + topZ) / 2] }], dist: width + 0.2, mode: "one", dist2: 0, mods: [] };
+    };
     if (op.kind === "bin") {
       const innerWidth = width - 2 * op.wall, innerDepth = depth - 2 * op.wall;
-      const cavity = extrude("Bin cavity", innerWidth, innerDepth, Math.max(0,3.75-op.wall), floorZ, topZ-floorZ+0.02, op.closeGaps);
+      const cavitySections = op.labelWall ? [floorZ, labelWallStart, topZ + 0.02].map(z => {
+        const shift = labelCavityShift(z);
+        return roundedSketch(`Bin cavity at ${z} mm`, innerWidth, innerDepth - shift, Math.max(0,3.75-op.wall), z, op.closeGaps, [0, shift / 2]);
+      }) : null;
+      const cavity = cavitySections ? loft(cavitySections) : extrude("Bin cavity", innerWidth, innerDepth, Math.max(0,3.75-op.wall), floorZ, topZ-floorZ+0.02, op.closeGaps);
       if (floorRadius) {
-        const profile = document.sketches.at(-1);
+        const profile = document.sketches.find(sketch => sketch.id === (cavitySections?.[0].sketch ?? document.sketches.at(-1).id));
         const points = new Map(profile.pts.map(point => [point.id, point]));
         const x0 = footprint.minX + op.wall, y0 = footprint.minY + op.wall;
         const edges = profile.ents.filter(entity => entity.t === "line").map(entity => {
@@ -215,6 +240,11 @@ export function buildGridfinity(operation, { document, idFactory, nextSeq, clipS
         cavity.mods.push({ id: idFactory("f"), seq: seq(), t: "fillet", r: floorRadius, edges });
       }
       outer.mods.push({ id: idFactory("f"), seq: seq(), t: "bool", op: "cut", tool: cavity, m: IDENTITY.slice() });
+      if (op.labelWall) {
+        // Remove the front wall above the sloped label face, including any stacking rim.
+        const cutter = labelWallCutter(topZ + 0.02);
+        outer.mods.push({ id: idFactory("f"), seq: seq(), t: "bool", op: "cut", tool: cutter, m: IDENTITY.slice() });
+      }
     }
     const solids = [...repeated(foot), child(outer)];
     if (op.kind === "bin") {
@@ -326,8 +356,12 @@ export function buildGridfinity(operation, { document, idFactory, nextSeq, clipS
       }
       if (op.lip) {
         const lipOuter = extrude("Stacking lip outside", width,depth,3.75, lipBottom, 8.2, op.closeGaps);
-        const innerSections = rimProfile.map(([z,inset,r]) => roundedSketch(`Stacking lip inside at ${z} mm`, width-2*inset,depth-2*inset,r,z,op.closeGaps));
+        const innerSections = rimProfile.map(([z,inset,r]) => {
+          const shift = labelCavityShift(z);
+          return roundedSketch(`Stacking lip inside at ${z} mm`, width-2*inset,depth-2*inset-shift,r,z,op.closeGaps,[0,shift/2]);
+        });
         lipOuter.mods.push({ id:idFactory("f"),seq:seq(),t:"bool",op:"cut",tool:loft(innerSections),m:IDENTITY.slice() });
+        if (op.labelWall) lipOuter.mods.push({ id:idFactory("f"),seq:seq(),t:"bool",op:"cut",tool:labelWallCutter(topZ + 4.42),m:IDENTITY.slice() });
         solids.push(child(lipOuter));
       }
     }
