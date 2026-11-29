@@ -1147,6 +1147,42 @@ measured through MCP with the same fit, opening and hole probes as the
 dimensioned enclosure benchmark. This fixture exercises coplanar image
 measurement and missing-data handling under controlled conditions.
 
+### Real enclosure photo and drawing
+
+One real-photo case is the natural-finish Hammond 1590C enclosure, used here
+as an electronics housing for a sensor. The retailer's photograph has an inch
+ruler across the lid. The manufacturer's drawing for the same part number
+provides the hidden lip, seating and screw dimensions. Keep that drawing out
+of the photo-only Codex prompt and reveal it after the agent requests the
+mating dimensions. The photo calibrates the horizontal direction. A projected
+depth from that oblique view is only apparent.
+[Retailer photo](https://www.circuitspecialists.com/die-cast-aluminum-enclosure-1590c) ·
+[Manufacturer drawing](https://www.hammfg.com/files/parts/pdf/1590C.pdf)
+
+After building the lid, measure it against a native case or the dimensioned
+seating interface from the drawing. Import or model that reference independently
+of the lid. Use the intended world seating plane and section heights along
+the engaged part of the lip. For example, with a centered interface and a
+2 mm lip below the Z=0 shoulder, use the following JSON in `fit.json`.
+
+```json
+{"center":[0,0],"seatZ":0,"levelsZ":[-0.25,-1.75],"minimumSideClearanceMm":0.2}
+```
+
+```sh
+npm run benchmark:lid-fit -- EDITOR_ID CASE_BODY_ID LID_BODY_ID fit.json
+```
+
+This read-only check uses the current MCP revision for native interference,
+contact at the seat and four side gaps at every section. A drawing-based
+reference only tests the regions and nominal dimensions it represents.
+The [1590C replay fixture](benchmarks/fixtures/hammond-1590c-fit.json) includes
+the independently drafted gauge and the lid from the Codex run. To repeat
+the geometry check without a model call, pass `referencePlan` and `lidPlan`
+to separate `jumpstart_preview_model` calls in a blank editor. Inspect and
+apply each preview in order, then pass the two applied body IDs and the
+fixture's `fit` object to the CLI.
+
 The harness is repeatable evaluation infrastructure, not a bundled LLM runner.
 Run-to-run model settings, prompts, errors and corrections should be retained
 with each session. Development-agent results are integration evidence, not a

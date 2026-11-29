@@ -1,0 +1,67 @@
+{
+  "partNumber": "Hammond 1590C",
+  "photoPage": "https://www.circuitspecialists.com/die-cast-aluminum-enclosure-1590c",
+  "drawing": "https://www.parts-express.com/pedocs/specs/320-748-hammond-manufacturing-1590c-specifications.pdf",
+  "scope": "Nominal upper 3 mm drawing-based seating gauge with linear draft interpolation and circular corner reliefs. No gasket, thread, or physical fit claims.",
+  "fit": {"center":[0,0],"seatZ":0,"levelsZ":[-0.25,-1.75],"minimumSideClearanceMm":0.2},
+  "referencePlan": {
+    "name": "Hammond 1590C nominal drawing mating gauge",
+    "mode": "advanced",
+    "sketches": [
+      {"id":"outside","plane":"XY","origin":[0,0,-3],"profile":{"type":"roundedRect","width":119.5,"height":94,"radius":5}},
+      {"id":"entry-bottom","plane":"XY","origin":[0,0,-3.5],"profile":{"type":"roundedRect","width":114.73044776119403,"height":89.23044776119403,"radius":3}},
+      {"id":"entry-top","plane":"XY","origin":[0,0,0.5],"profile":{"type":"roundedRect","width":115.03850746268657,"height":89.53850746268657,"radius":3}}
+    ],
+    "primitives": [
+      {"id":"boss0","kind":"cylinder","position":[-54.75,-42,-3],"parameters":{"w":6,"d":6,"h":3}},
+      {"id":"bore0","kind":"cylinder","position":[-54.75,-42,-3.2],"parameters":{"w":3.5,"d":3.5,"h":3.4}},
+      {"id":"boss1","kind":"cylinder","position":[-54.75,42,-3],"parameters":{"w":6,"d":6,"h":3}},
+      {"id":"bore1","kind":"cylinder","position":[-54.75,42,-3.2],"parameters":{"w":3.5,"d":3.5,"h":3.4}},
+      {"id":"boss2","kind":"cylinder","position":[54.75,-42,-3],"parameters":{"w":6,"d":6,"h":3}},
+      {"id":"bore2","kind":"cylinder","position":[54.75,-42,-3.2],"parameters":{"w":3.5,"d":3.5,"h":3.4}},
+      {"id":"boss3","kind":"cylinder","position":[54.75,42,-3],"parameters":{"w":6,"d":6,"h":3}},
+      {"id":"bore3","kind":"cylinder","position":[54.75,42,-3.2],"parameters":{"w":3.5,"d":3.5,"h":3.4}}
+    ],
+    "features": [
+      {"id":"case","name":"1590C drawing reference","type":"extrude","sketch":"outside","distance":3},
+      {"id":"opening","type":"loft","sections":["entry-bottom","entry-top"]}
+    ],
+    "operations": [
+      {"id":"open-gauge","type":"combine","target":"case","tool":"opening","operation":"cut"},
+      {"id":"join-boss0","type":"combine","target":"case","tool":"boss0","operation":"join"},
+      {"id":"join-boss1","type":"combine","target":"case","tool":"boss1","operation":"join"},
+      {"id":"join-boss2","type":"combine","target":"case","tool":"boss2","operation":"join"},
+      {"id":"join-boss3","type":"combine","target":"case","tool":"boss3","operation":"join"},
+      {"id":"drill0","type":"combine","target":"case","tool":"bore0","operation":"cut"},
+      {"id":"drill1","type":"combine","target":"case","tool":"bore1","operation":"cut"},
+      {"id":"drill2","type":"combine","target":"case","tool":"bore2","operation":"cut"},
+      {"id":"drill3","type":"combine","target":"case","tool":"bore3","operation":"cut"},
+      {"id":"mark-reference","type":"setRole","target":"case","role":"reference"}
+    ]
+  },
+  "lidPlan": {
+    "name": "Lid",
+    "parameters": {"cap_width":{"value":119.5,"unit":"mm"},"cap_depth":{"value":94,"unit":"mm"},"cap_thickness":{"value":4,"unit":"mm"},"cap_radius":{"value":5,"unit":"mm"},"lip_width":{"value":114.36,"unit":"mm"},"lip_depth":{"value":88.86,"unit":"mm"},"lip_height":{"value":2,"unit":"mm"},"lip_wall":{"value":2,"unit":"mm"},"relief_radius":{"value":5,"unit":"mm"},"hole_diameter":{"value":4,"unit":"mm"},"hole_x":{"value":54.75,"unit":"mm"},"hole_y":{"value":42,"unit":"mm"}},
+    "sketches": [
+      {"id":"cap","plane":"XY","origin":[0,0,0],"profile":{"type":"roundedRect","width":{"$expr":"cap_width"},"height":{"$expr":"cap_depth"},"radius":{"$expr":"cap_radius"}}},
+      {"id":"lip","plane":"XY","origin":[0,0,0],"profile":{"type":"roundedRect","width":{"$expr":"lip_width"},"height":{"$expr":"lip_depth"},"radius":3}},
+      {"id":"inside","plane":"XY","origin":[0,0,0],"profile":{"type":"roundedRect","width":{"$expr":"lip_width - 2 * lip_wall"},"height":{"$expr":"lip_depth - 2 * lip_wall"},"radius":1}},
+      {"id":"relief3","plane":"XY","origin":[0,0,0],"profile":{"type":"circle","center":[{"$expr":"-1 * hole_x"},{"$expr":"-1 * hole_y"}],"radius":{"$expr":"relief_radius"}}},
+      {"id":"relief4","plane":"XY","origin":[0,0,0],"profile":{"type":"circle","center":[{"$expr":"-1 * hole_x"},{"$expr":"1 * hole_y"}],"radius":{"$expr":"relief_radius"}}},
+      {"id":"relief5","plane":"XY","origin":[0,0,0],"profile":{"type":"circle","center":[{"$expr":"1 * hole_x"},{"$expr":"-1 * hole_y"}],"radius":{"$expr":"relief_radius"}}},
+      {"id":"relief6","plane":"XY","origin":[0,0,0],"profile":{"type":"circle","center":[{"$expr":"1 * hole_x"},{"$expr":"1 * hole_y"}],"radius":{"$expr":"relief_radius"}}}
+    ],
+    "features": [
+      {"id":"lid","name":"Lid","type":"extrude","sketch":"cap","distance":{"$expr":"cap_thickness"},"operation":"new"},
+      {"id":"lip_join","type":"extrude","sketch":"lip","distance":{"$expr":"-lip_height"},"operation":"join","target":"lid"},
+      {"id":"lip_hollow","type":"extrude","sketch":"inside","distance":{"$expr":"-lip_height"},"operation":"cut","target":"lid"},
+      {"id":"relief3_cut","type":"extrude","sketch":"relief3","distance":{"$expr":"-lip_height"},"operation":"cut","target":"lid"},
+      {"id":"relief4_cut","type":"extrude","sketch":"relief4","distance":{"$expr":"-lip_height"},"operation":"cut","target":"lid"},
+      {"id":"relief5_cut","type":"extrude","sketch":"relief5","distance":{"$expr":"-lip_height"},"operation":"cut","target":"lid"},
+      {"id":"relief6_cut","type":"extrude","sketch":"relief6","distance":{"$expr":"-lip_height"},"operation":"cut","target":"lid"}
+    ],
+    "operations": [
+      {"id":"bores","type":"modifier","target":"lid","modifier":{"type":"hole","at":[{"p":[{"$expr":"-1 * hole_x"},{"$expr":"-1 * hole_y"},{"$expr":"cap_thickness"}],"n":[0,0,1]},{"p":[{"$expr":"-1 * hole_x"},{"$expr":"1 * hole_y"},{"$expr":"cap_thickness"}],"n":[0,0,1]},{"p":[{"$expr":"1 * hole_x"},{"$expr":"-1 * hole_y"},{"$expr":"cap_thickness"}],"n":[0,0,1]},{"p":[{"$expr":"1 * hole_x"},{"$expr":"1 * hole_y"},{"$expr":"cap_thickness"}],"n":[0,0,1]}],"diameter":{"$expr":"hole_diameter"},"kind":"simple","through":true}}
+    ]
+  }
+}

@@ -48,6 +48,12 @@ measurement of one selected wall's running clearance or penetration depth.
 Define which parts may touch before choosing a requirement. Selected-face gap
 and automatic datum-mating operations are not part of this initial interface.
 
+For an inserted lid, verify contact at the intended seating plane. Compare
+case and lid sections along the same world X and Y lines at two or more
+heights across the lip engagement. Report all four gaps separately. A lid
+can clear the mouth yet bind deeper in a tapered cavity. Keep the pair
+overlap check for corners, screw posts and other features outside those lines.
+
 ## Attach pair acceptance before building
 
 All preview tools accept `requirements.pairs`. For example, this synthetic

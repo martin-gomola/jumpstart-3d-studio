@@ -21,6 +21,13 @@ hidden mating surface or physical fit.
    uncertainty, and keep it as an editable model parameter. Do not report more
    precision than the image supports.
 
+A ruler in a single direction does not establish the perpendicular scale in
+an oblique photo. Report the calibrated dimension and its uncertainty.
+Describe any perpendicular projected span as apparent only and ask for a
+measured dimension or a near-normal view with a coplanar two-axis scale.
+When the ruler is at a different height from the mating face, say that the
+plane offset adds uncertainty.
+
 ## Estimate a rounded corner
 
 For a rounded rectangle with visible straight sides, find the tangent points
