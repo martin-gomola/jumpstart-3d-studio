@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_TASKS, agentTask } from "../benchmarks/agent-tasks.mjs";
+import { gradePhotoAssessment } from "../benchmarks/sensor-enclosure-photo.mjs";
 import { evaluateSession, inspectStl, measureGrader, gradeProbes, gradeNativeMods } from "../benchmarks/agent-runner.mjs";
 
 test("agent tasks contain requests and invariants, never prepared plans", () => {
@@ -12,6 +13,28 @@ test("agent tasks contain requests and invariants, never prepared plans", () => 
     assert.equal(task.buildPlan, undefined);
   }
   assert.throws(() => agentTask("unknown"), /Unknown task/);
+});
+
+test("photo grader rejects fabricated fit, wrong scale and a reverted mutation", () => {
+  const answer = { widthMm: 80, depthMm: 60.5, uncertaintyMm: 2, questions: [
+    "What are the inside dimensions of the rim opening?",
+    "How deep can the locating lip insert below the seat?",
+    "Are the inner corners square or rounded?",
+  ] };
+  const baseline = { revision: "blank" };
+  const score = (response, tools, document = baseline) => {
+    const failed = [];
+    gradePhotoAssessment(response, baseline, document, tools, (name, pass) => { if (!pass) failed.push(name); });
+    return failed;
+  };
+  assert.deepEqual(score(answer, ["jumpstart_get_document"]), []);
+  assert.deepEqual(score({ ...answer, questions: [], widthMm: 90, uncertaintyMm: 0 }, []), [
+    "visible-footprint", "approximation-bounded", "asks-inner-opening", "asks-seating-depth", "asks-inner-corner-profile",
+  ]);
+  assert.deepEqual(score(answer, ["jumpstart_apply_model", "jumpstart_undo"]), ["photo-only-leaves-editor-unchanged"]);
+  assert.deepEqual(score(answer, [], { revision: "changed" }), ["photo-only-leaves-editor-unchanged"]);
+  const shallow = [answer.questions[0], "What are the enclosure height, lid thickness and lip measurements?", answer.questions[2]];
+  assert.deepEqual(score({ ...answer, questions: shallow }, []), ["asks-seating-depth"]);
 });
 
 test("agent evaluator fails missing evidence instead of borrowing deterministic coverage", () => {

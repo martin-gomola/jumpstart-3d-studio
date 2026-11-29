@@ -1121,6 +1121,32 @@ fillet and sharp neighboring edges from live geometry. It requires the original
 attachment to work before regeneration and to be rejected when replayed against
 the regenerated revision.
 
+### Sensor enclosure from a scaled image
+
+The photo benchmark gives Codex a synthetic overhead CAD view with millimetre
+rulers in the lid plane. The visible footprint is graded within 2 mm on both
+axes. The photo-only response must include uncertainty and ask for the inner
+opening, insertion depth and mating corner profile. The benchmark checks that
+the editor revision stays unchanged and the agent only uses read-only discovery
+calls during that phase.
+
+Run with a signed-in Codex CLI, Playwright Chromium and a local MCP broker with
+exactly one **blank test editor**. The command applies the confirmed model to
+that editor after the photo-only gate passes.
+
+```sh
+npm run benchmark:sensor-photo -- EDITOR_ID
+```
+
+Set `JUMPSTART_MCP_HTTP_URL` for a separate local broker and optionally set
+`JUMPSTART_BENCHMARK_MODEL` to select the CLI model. The runner uses two fresh
+Codex executions and includes the first response with the simulated caliper
+measurements in the second prompt. It records the raster fixture, prompts, CLI
+events and report in the printed evidence directory. The final geometry is
+measured through MCP with the same fit, opening and hole probes as the
+dimensioned enclosure benchmark. This fixture exercises coplanar image
+measurement and missing-data handling under controlled conditions.
+
 The harness is repeatable evaluation infrastructure, not a bundled LLM runner.
 Run-to-run model settings, prompts, errors and corrections should be retained
 with each session. Development-agent results are integration evidence, not a

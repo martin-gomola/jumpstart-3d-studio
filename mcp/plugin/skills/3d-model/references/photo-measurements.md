@@ -44,3 +44,14 @@ provisional parameter, not a verified product dimension.
   measurements, verified CAD, or a fit coupon for critical mating dimensions.
 - If the grid interval, plane, or tangent points cannot be identified
   confidently, state what is missing and ask for a clearer view or measurement.
+
+## Fit from a photo
+
+When the request is for a fitting lid or insert and the mating surfaces are
+hidden, give the visible estimate and pause before previewing or applying CAD.
+A provisional envelope draft is a separate deliverable when the user asks for it.
+For a lid that enters an opening, ask for the clear inside width and depth at
+the seating plane, the inner corner shape or radius, and how far the lip can
+engage below the seat. Ask about hidden catches, obstructions or mounting
+datums when they affect the interface. Use the confirmed dimensions and the
+[fit checks](fit-and-print-checks.md) before applying.

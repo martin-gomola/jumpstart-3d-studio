@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="716" viewBox="0 0 900 716">
+  <!-- Synthetic top-down CAD fixture. The cap and both rulers are on the same plane. -->
+  <defs>
+    <linearGradient id="bench" x2="1" y2="1">
+      <stop stop-color="#d2c9b7"/>
+      <stop offset="1" stop-color="#aea493"/>
+    </linearGradient>
+    <linearGradient id="lid" x2="0.9" y2="1">
+      <stop stop-color="#657788"/>
+      <stop offset="1" stop-color="#424e5a"/>
+    </linearGradient>
+    <pattern id="ticks-x" width="60" height="24" patternUnits="userSpaceOnUse">
+      <path d="M0 0v24 M6 0v8 M12 0v8 M18 0v8 M24 0v8 M30 0v15 M36 0v8 M42 0v8 M48 0v8 M54 0v8" stroke="#19232c" fill="none"/>
+    </pattern>
+    <pattern id="ticks-y" width="24" height="60" patternUnits="userSpaceOnUse">
+      <path d="M0 0h24 M0 6h8 M0 12h8 M0 18h8 M0 24h8 M0 30h15 M0 36h8 M0 42h8 M0 48h8 M0 54h8" stroke="#19232c" fill="none"/>
+    </pattern>
+    <filter id="shadow"><feDropShadow dx="6" dy="8" stdDeviation="9" flood-opacity=".34"/></filter>
+    <g id="screw">
+      <circle r="13" fill="#82909a" stroke="#394650" stroke-width="2"/>
+      <path d="M-6 0h12M0-6v12" stroke="#394650" stroke-width="2"/>
+    </g>
+  </defs>
+  <rect width="900" height="716" fill="url(#bench)"/>
+  <g transform="translate(181 128)" font-family="monospace" font-size="17" fill="#19232c">
+    <rect x="-22" y="-46" width="620" height="70" rx="5" fill="#f1ebdf"/>
+    <rect width="560" height="24" fill="url(#ticks-x)"/>
+    <text y="-8" text-anchor="middle"><tspan x="0">0</tspan><tspan x="60">10</tspan><tspan x="120">20</tspan><tspan x="180">30</tspan><tspan x="240">40</tspan><tspan x="300">50</tspan><tspan x="360">60</tspan><tspan x="420">70</tspan><tspan x="480">80</tspan><tspan x="540">90</tspan><tspan x="577">mm</tspan></text>
+  </g>
+  <g transform="translate(120 178)" font-family="monospace" font-size="17" fill="#19232c">
+    <rect x="-45" y="-29" width="69" height="488" rx="5" fill="#f1ebdf"/>
+    <rect width="24" height="440" fill="url(#ticks-y)"/>
+    <text x="-11" y="-12" text-anchor="end">mm</text>
+    <text text-anchor="end"><tspan x="-10" y="6">0</tspan><tspan x="-10" y="66">10</tspan><tspan x="-10" y="126">20</tspan><tspan x="-10" y="186">30</tspan><tspan x="-10" y="246">40</tspan><tspan x="-10" y="306">50</tspan><tspan x="-10" y="366">60</tspan><tspan x="-10" y="426">70</tspan></text>
+  </g>
+  <rect x="228" y="209" width="480" height="360" fill="url(#lid)" filter="url(#shadow)"/>
+  <path d="M229 568V210H707" fill="none" stroke="#82919e" stroke-opacity=".65"/>
+  <use href="#screw" x="309" y="290"/><use href="#screw" x="627" y="290"/>
+  <use href="#screw" x="309" y="488"/><use href="#screw" x="627" y="488"/>
+</svg>

@@ -9,6 +9,7 @@
     "test": "npm run test:mcp",
     "benchmark:tutorials": "node mcp/benchmarks/tutorial-runner.mjs",
     "benchmark:agent": "node mcp/benchmarks/agent-runner.mjs",
+    "benchmark:sensor-photo": "node mcp/benchmarks/sensor-photo-runner.mjs",
     "mcp:jumpstart": "node mcp/server/server.mjs",
     "test:mcp": "node --test mcp/tests/*.test.mjs",
     "benchmark:spacer": "node mcp/benchmarks/spacer-runner.mjs",

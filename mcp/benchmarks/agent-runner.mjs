@@ -195,7 +195,7 @@ async function boundedJson(path) {
   if (bytes.length > MAX_BYTES) throw new Error("JSON file exceeds 32 MiB");
   return JSON.parse(bytes.toString("utf8"));
 }
-async function request(endpoint, name, args) {
+export async function request(endpoint, name, args) {
   const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }), signal: AbortSignal.timeout(180000) });
   const text = await response.text();
   if (text.length > MAX_BYTES) throw new Error("MCP response exceeds 32 MiB");
