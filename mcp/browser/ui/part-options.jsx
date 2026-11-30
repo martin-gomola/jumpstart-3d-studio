@@ -55,10 +55,7 @@ export function BinDimensions({ bin, envelope, limits, disabled, canIncrease, ca
       {heights.map(units => <button key={units} type="button" disabled={disabled || !canUseHeight(units)}
         aria-pressed={String(bin.heightUnits === units)} onClick={() => onChange("heightUnits", units)}>{`${units * 7} mm`}</button>)}
     </div>
-    <details className="ai-template-group">
-      <summary>More heights</summary>
-      {heightField}
-    </details>
+    {heightField}
   </>;
 }
 

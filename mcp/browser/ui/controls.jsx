@@ -13,6 +13,13 @@ export function Labelled({ icon, children }) {
   </>;
 }
 
+export function SidebarToggle({ open, controls, label = "settings", onToggle }) {
+  const text = open ? `Hide ${label}` : `Show ${label}`;
+  return <button type="button" className="sidebar-toggle ai-with-pictogram" aria-expanded={String(open)} aria-controls={controls} title={text} onClick={onToggle}>
+    <Labelled icon="panelRight">{text}</Labelled>
+  </button>;
+}
+
 export function PreviewProgress() {
   return <div className="preview-progress" role="status"><span>Building 3D preview…</span></div>;
 }
@@ -61,7 +68,7 @@ export function revealInvalid(form, mark) {
   return form.reportValidity();
 }
 
-export function NumberField({ id, label, text, onText, limits = {}, onCommit, onEdit, disabled, hidden, invalid, describedBy = "drawer-message", inputRef }) {
+export function NumberField({ id, label, text, onText, limits = {}, onCommit, onEdit, disabled, hidden, invalid, describedBy = "drawer-message", inputRef, result }) {
   const own = useRef(null), ref = inputRef || own;
   useNativeChange(ref, event => { onText(event.target.value); onCommit?.(event.target.value); });
   return <label className="ai-template-field" htmlFor={id} hidden={hidden}>
@@ -69,6 +76,7 @@ export function NumberField({ id, label, text, onText, limits = {}, onCommit, on
     <input ref={ref} id={id} type="number" min={limits.min} max={limits.max} step={limits.step ?? "any"} value={text} required disabled={disabled}
       aria-describedby={describedBy} aria-invalid={invalid === undefined ? undefined : String(invalid)}
       onChange={event => { onText(event.target.value); onEdit?.(event.target.value); }} />
+    {result ? <small className="ai-field-result">{result}</small> : null}
   </label>;
 }
 

@@ -8,7 +8,7 @@ import { numberValid } from "./field-text.js";
 import { useInvalidMarks } from "./part-form.jsx";
 import { DrawerPlanner } from "./drawer-panel.jsx";
 import { BinWorkspace } from "./bin-workspace.jsx";
-import { Labelled, NumberField, DimensionGuide, revealInvalid } from "./controls.jsx";
+import { Labelled, NumberField, DimensionGuide, SidebarToggle, revealInvalid } from "./controls.jsx";
 import { iconLabel } from "./pictograms.js";
 
 const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["settings", "Printer & settings", "gear"]];
@@ -118,6 +118,7 @@ function PrinterSettings({ drawer, hidden }) {
   const [enabled, setEnabled] = useState(() => !!drawer.getPrintArea());
   const [printer, setPrinter] = useState(() => printerTexts(drawer.getPrintArea() || PRINT_AREA_PRESETS[0]));
   const [status, setStatus] = useState({ text: "", error: false });
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const marks = useInvalidMarks(), formRef = useRef(null);
   const sameSize = preset => ["width", "depth", "height"].every(key => Number(printer[key]) === preset[key]);
   const readPrinterArea = () => {
@@ -137,6 +138,7 @@ function PrinterSettings({ drawer, hidden }) {
   const limitsValid = numberValid(limits.columns, BIN_LIMITS.columns) && numberValid(limits.rows, BIN_LIMITS.rows);
   const submit = event => {
     event.preventDefault();
+    if (!formRef.current.checkValidity()) flushSync(() => setSidebarOpen(true));
     if (!revealInvalid(formRef.current, marks.mark)) return;
     try { setStatus({ text: drawer.setBinLimits({ columns: Number(limits.columns), rows: Number(limits.rows) }, readPrinterArea()), error: false }); }
     catch (error) { setStatus({ text: error.message, error: true }); }
@@ -146,7 +148,7 @@ function PrinterSettings({ drawer, hidden }) {
     onEdit={next => marks.edit(id, numberValid(next, fieldLimits))} />;
   const size = (...values) => `${values.map(value => Number(value.toFixed(1))).join(" × ")} mm`;
   return <form ref={formRef} className="ai-template-form printer-settings gridfinity-workbench single-stage-workbench" noValidate hidden={hidden} aria-label="Gridfinity settings" onSubmit={submit}>
-    <div className="drawer-work-area">
+    <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
       <section className="bin-stage printer-stage" aria-label="Print area preview">
         {area && <DimensionGuide title="Print area" kind="printer" {...area} />}
         <dl className="printer-readout">
@@ -155,7 +157,7 @@ function PrinterSettings({ drawer, hidden }) {
           <div><dt>Max. bin footprint</dt><dd>{limitsValid ? size(Number(limits.columns) * 42 - 0.5, Number(limits.rows) * 42 - 0.5) : "Invalid limit"}</dd></div>
         </dl>
       </section>
-      <div className="drawer-sidebar printer-sidebar">
+      <div id="printer-settings-sidebar" className="drawer-sidebar printer-sidebar">
         <fieldset>
         <legend className="ai-with-pictogram"><Labelled icon="printer3d">Print area</Labelled></legend>
         <label className="ai-template-field" htmlFor="ai-print-area-enabled">
@@ -182,7 +184,10 @@ function PrinterSettings({ drawer, hidden }) {
     </div>
     <div className="bin-toolbar printer-toolbar">
       <p id="printer-settings-status" className="ai-template-message" role="status" data-error={status.error || areaError ? "true" : undefined}>{areaError || status.text}</p>
-      <button type="submit" className="ai-template-primary ai-with-pictogram"><Labelled icon="finish">Save settings</Labelled></button>
+      <div className="bin-toolbar-end">
+        <button type="submit" className="ai-template-primary ai-with-pictogram"><Labelled icon="finish">Save settings</Labelled></button>
+        <SidebarToggle open={sidebarOpen} controls="printer-settings-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
+      </div>
     </div>
   </form>;
 }

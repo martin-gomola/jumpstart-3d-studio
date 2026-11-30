@@ -43,7 +43,6 @@ const entry = `
   if (['layout', 'open-walls'].includes(view)) {
     document.querySelector('.drawer-example').click();
     [...document.querySelectorAll('button')].find(button => button.textContent === 'Add bin').click();
-    document.querySelector('.drawer-options > details').open = true;
   }
   if (view === 'layout') document.getElementById('drawer-bin-stackable').click();
   if (view === 'open-walls') {

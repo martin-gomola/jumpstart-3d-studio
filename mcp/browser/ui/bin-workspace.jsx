@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matrixForTransform } from "../plans/plan-geometry.js";
 import { numberValid } from "./field-text.js";
-import { MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress } from "./controls.jsx";
+import { Labelled, MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress, SidebarToggle } from "./controls.jsx";
 import { FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
 import { createPartPlanner, PART_LIMITS, partFit, partReady, partState, partSummary, templatePlan } from "./part-planner.js";
 
@@ -67,6 +67,7 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
   const [selection, setSelection] = useState(null);
   const [cell, setCell] = useState({ column: "1", row: "1" });
   const [view, setView] = useState("3d");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [result, setResult] = useState(null), [retry, setRetry] = useState(0);
   const [lastValid, setLastValid] = useState(null);
   const [applying, setApplying] = useState(false), [notice, setNotice] = useState(null);
@@ -145,7 +146,7 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
 
   const status = applying ? "Adding bin…" : error || (notice?.document === document ? notice.text : fit.rotated ? "Turn the bin 90° on the print bed to fit." : "");
   const baseplateChoice = <details className="ai-template-group">
-    <summary>{baseplate ? `Baseplate: ${baseplate.name}` : "Use an existing baseplate"}</summary>
+    <summary className="ai-with-pictogram"><Labelled icon="grid">{baseplate ? `Baseplate: ${baseplate.name}` : "Use an existing baseplate"}</Labelled></summary>
     {baseplates.length ? <>
       <div className="ai-template-shapes" role="group" aria-label="Existing baseplates">
         <button type="button" aria-pressed={!baseplateId} disabled={applying} onClick={() => chooseBaseplate("")}>No baseplate</button>
@@ -158,69 +159,87 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
     </> : <p className="ai-template-note">Add or open a native upright Gridfinity baseplate to place this bin on its grid.</p>}
     {baseplateId && !baseplates.length && <button type="button" disabled={applying} onClick={() => chooseBaseplate("")}>No baseplate</button>}
   </details>;
+  const { width, depth, height } = summary.guide;
+  const axisMillimetres = { columns: width, rows: depth, heightUnits: height };
   const field = (key, label, id = key) => <NumberField id={`standalone-bin-${id}`} label={label} text={draft.fields[key]}
     limits={PART_LIMITS[key]} describedBy="standalone-bin-status" disabled={applying}
-    invalid={!numberValid(draft.fields[key], PART_LIMITS[key]) || undefined} onText={text => setField(key, text)} />;
-  const { width, depth, height } = summary.guide;
+    invalid={!numberValid(draft.fields[key], PART_LIMITS[key]) || undefined} onText={text => setField(key, text)}
+    result={summary.validSize && axisMillimetres[key] !== undefined ? `${axisMillimetres[key].toFixed(1)} mm` : undefined} />;
 
   return <form className="ai-template-form standalone-bin gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Standalone bin" onSubmit={event => event.preventDefault()} noValidate>
     <div className="bin-toolbar">
       <div className="bin-view-switch" role="group" aria-label="Preview view">
-        <button type="button" aria-pressed={view === "2d"} onClick={() => setView("2d")}>2D</button>
-        <button type="button" aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D</button>
+        <button type="button" className="ai-with-pictogram" aria-pressed={view === "2d"} onClick={() => setView("2d")}><Labelled icon="grid">2D</Labelled></button>
+        <button type="button" className="ai-with-pictogram" aria-pressed={view === "3d"} onClick={() => setView("3d")}><Labelled icon="box">3D</Labelled></button>
       </div>
-      <p className="bin-size-readout">{summary.validSize && `${width} × ${depth} × ${height.toFixed(1)} mm overall`}</p>
-      <button type="button" className="ai-template-primary" onClick={add} disabled={!current || !result?.preview || !!error || applying}>Add bin to document</button>
-    </div>
-    <div className="bin-inputs">
-      <fieldset><legend>Dimensions</legend>
-        {field("columns", "Width (cells)")}
-        {field("rows", "Depth (cells)")}
-        {field("heightUnits", "Height (× 7 mm)")}
-      </fieldset>
-      <fieldset><legend>Compartments</legend>
-        {field("compartmentsX", "Across width", "compartments-x")}
-        {field("compartmentsY", "Along depth", "compartments-y")}
-      </fieldset>
-    </div>
-    <div className="bin-stage" aria-label="Bin preview" role="region">
-      {active && view === "3d" && building && <PreviewProgress />}
-      <div className="bin-plan" hidden={view !== "2d"}>
-        <PartDividerPositions id="standalone-bin-divider" message="standalone-bin-status" draft={draft} disabled={applying}
-          showEmptyPlan quiet onCommit={value => { planner.setDividerPositions(value); setNotice(null); }} />
-      </div>
-      <div className="bin-model" hidden={view !== "3d"}>
-        {active && shown && <LiveBin preview={shown.preview} createPreviewView={createPreviewView}
-          camera={camera.current} baseplateId={shown.baseplateId} />}
+      <div className="bin-toolbar-end">
+        <button type="button" className="ai-template-primary ai-with-pictogram" onClick={add} disabled={!current || !result?.preview || !!error || applying}><Labelled icon="add">Add bin to document</Labelled></button>
+        <SidebarToggle open={sidebarOpen} controls="bin-settings-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
-    <div className="bin-feedback">
-      <p id="standalone-bin-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>
-        {status}
-        {error && shown && shown !== result && view === "3d" ? " Showing the last valid model." : ""}
-      </p>
-      {current && result.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
-    </div>
-    <div className="bin-options" aria-label="Bin options" role="group">
-    <details className="ai-template-group">
-      <summary>{accessSummary}</summary>
-      <WallControls id="standalone-bin-close-gaps" heading="Open sides" value={draft.openSides} closeGaps={draft.closeGaps} disabled={applying}
-        onChange={(sides, closeGaps) => { planner.setWalls(sides, closeGaps); setNotice(null); }}
-        onCloseGaps={value => { planner.setCloseGaps(value); setNotice(null); }} />
-      <LabelWallControl id="standalone-bin-label-wall" value={draft.labelWall} disabled={applying} frontOpen={draft.openSides.includes("front")} onChange={planner.setLabelWall} />
-      <FingerScoopControl value={draft.fingerScoop} slope={draft.fingerScoopSlope} openSides={draft.openSides} disabled={applying}
-        onChange={(side, slope) => { planner.setFingerScoop(side, slope); setNotice(null); }} />
-    </details>
-    <details className="ai-template-group">
-      <summary>Construction &amp; magnets</summary>
-      <label className="ai-template-field"><input type="checkbox" checked={draft.lip} disabled={applying}
-        onChange={event => { planner.setLip(event.target.checked); setNotice(null); }} />Stackable rim</label>
-      <ThicknessFields id="standalone-bin" texts={draft.fields} disabled={applying} describedBy="standalone-bin-status" onText={setField}
-        invalid={name => !numberValid(draft.fields[name], PART_LIMITS[name]) || undefined} />
-      <MagnetControls id="standalone-bin-magnets" value={state.draft.magnets} disabled={applying}
-        onChange={planner.setMagnets} onValid={(valid, value) => { setMagnets({ valid, value }); setNotice(null); }} />
-    </details>
-    {baseplateChoice}
+    <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
+      <div className="bin-stage drawer-stage" aria-label="Bin preview" role="region">
+        {active && view === "3d" && building && <PreviewProgress />}
+        <div className="bin-plan" hidden={view !== "2d"}>
+          <PartDividerPositions id="standalone-bin-divider" message="standalone-bin-status" draft={draft} disabled={applying}
+            showEmptyPlan quiet onCommit={value => { planner.setDividerPositions(value); setNotice(null); }} />
+        </div>
+        <div className="bin-model" hidden={view !== "3d"}>
+          {active && shown && <LiveBin preview={shown.preview} createPreviewView={createPreviewView}
+            camera={camera.current} baseplateId={shown.baseplateId} />}
+        </div>
+      </div>
+      <aside id="bin-settings-sidebar" className="drawer-sidebar" aria-label="Bin settings">
+        <div className="drawer-readout bin-feedback">
+          <p id="standalone-bin-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>
+            {status}
+            {error && shown && shown !== result && view === "3d" ? " Showing the last valid model." : ""}
+          </p>
+          {current && result.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
+        </div>
+        <div className="drawer-options">
+          <section className="drawer-section" aria-label="Dimensions">
+            <div className="drawer-section-header">
+              <h3 className="ai-with-pictogram"><Labelled icon="dim">Dimensions</Labelled></h3>
+            </div>
+            {field("columns", "Width (cells)")}
+            {field("rows", "Depth (cells)")}
+            {field("heightUnits", "Height (× 7 mm)")}
+          </section>
+          <section className="drawer-section" aria-label="Compartments">
+            <div className="drawer-section-header">
+              <h3 className="ai-with-pictogram"><Labelled icon="grid">Compartments</Labelled></h3>
+            </div>
+            <div className="ai-template-fields">
+              {field("compartmentsX", "Across width", "compartments-x")}
+              {field("compartmentsY", "Along depth", "compartments-y")}
+            </div>
+          </section>
+          <section className="drawer-section" aria-label="Construction and magnets">
+            <div className="drawer-section-header">
+              <h3 className="ai-with-pictogram"><Labelled icon="sketch">Construction &amp; magnets</Labelled></h3>
+            </div>
+            <label className="ai-template-field"><input type="checkbox" checked={draft.lip} disabled={applying}
+              onChange={event => { planner.setLip(event.target.checked); setNotice(null); }} />Stackable rim</label>
+            <ThicknessFields id="standalone-bin" texts={draft.fields} disabled={applying} describedBy="standalone-bin-status" onText={setField}
+              invalid={name => !numberValid(draft.fields[name], PART_LIMITS[name]) || undefined} />
+            <MagnetControls id="standalone-bin-magnets" value={state.draft.magnets} disabled={applying}
+              onChange={planner.setMagnets} onValid={(valid, value) => { setMagnets({ valid, value }); setNotice(null); }} />
+          </section>
+          <section className="drawer-section" aria-label="Access and placement">
+            <details className="ai-template-group">
+              <summary className="ai-with-pictogram"><Labelled icon="shell">{accessSummary}</Labelled></summary>
+              <WallControls id="standalone-bin-close-gaps" heading="Open sides" value={draft.openSides} closeGaps={draft.closeGaps} disabled={applying}
+                onChange={(sides, closeGaps) => { planner.setWalls(sides, closeGaps); setNotice(null); }}
+                onCloseGaps={value => { planner.setCloseGaps(value); setNotice(null); }} />
+              <LabelWallControl id="standalone-bin-label-wall" value={draft.labelWall} disabled={applying} frontOpen={draft.openSides.includes("front")} onChange={planner.setLabelWall} />
+              <FingerScoopControl value={draft.fingerScoop} slope={draft.fingerScoopSlope} openSides={draft.openSides} disabled={applying}
+                onChange={(side, slope) => { planner.setFingerScoop(side, slope); setNotice(null); }} />
+            </details>
+            {baseplateChoice}
+          </section>
+        </div>
+      </aside>
     </div>
   </form>;
 }

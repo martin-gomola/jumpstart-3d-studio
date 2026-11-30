@@ -11,7 +11,7 @@ import { PART_LIMITS } from "./part-planner.js";
 import { normalizePrintArea } from "../../shared/print-area.js";
 import { drawerStatus } from "./drawer-planner.js";
 import { numberValid } from "./field-text.js";
-import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, LabelWallControl, PreviewProgress, usePreviewView } from "./controls.jsx";
+import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, LabelWallControl, PreviewProgress, SidebarToggle, usePreviewView } from "./controls.jsx";
 import { BinDimensions, FingerScoopControl, PocketForm, CompartmentFields, ThicknessFields, THICKNESS_LIMITS } from "./part-options.jsx";
 import { COMPARTMENT_LIMITS, MAX_POCKETS, newPocketDraft, nextPocketIndex, pocketDraftValid, pocketFromDraft, draftFromPocket, referencePatch } from "./pocket-draft.js";
 
@@ -32,14 +32,15 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
   const bin = draft.bins.find(entry => entry.id === selectedId);
   const selectedHeight = bin && partEnvelope({ ...bin, floor: binFloor(draft, bin) }).height;
   const [compartmentBinId, setCompartmentBinId] = useState(null);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const editingCompartments = ready && view === "layout" && bin?.kind === "bin" && bin.id === compartmentBinId;
   const [texts, setTexts] = useState(() => fieldTexts(draft)), [touched, setTouched] = useState({});
   const [baseMagnetsValid, setBaseMagnetsValid] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [gesture, setGesture] = useState(null), [ghost, setGhost] = useState(null);
   const rootRef = useRef(null), layoutRef = useRef(null), boardRef = useRef(null), widthRef = useRef(null), undoRef = useRef(null), redoRef = useRef(null);
   const addBinRef = useRef(null), inspectorRef = useRef(null);
   const compartmentButtonRef = useRef(null), compartmentTitleRef = useRef(null);
+  const showSidebar = measuring || sidebarOpen;
 
   function showCompartments(open) {
     flushSync(() => setCompartmentBinId(open ? bin.id : null));
@@ -48,12 +49,12 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
 
   function openBinEditor(id, focus = false) {
     flushSync(() => {
+      setSidebarOpen(true);
       planner.select(id, true);
-      setInspectorOpen(true);
     });
-    const summary = inspectorRef.current;
-    summary?.scrollIntoView({ block: "start", inline: "nearest" });
-    if (focus) summary?.focus({ preventScroll: true });
+    const heading = inspectorRef.current;
+    heading?.scrollIntoView({ block: "start", inline: "nearest" });
+    if (focus) heading?.focus({ preventScroll: true });
   }
 
   useLayoutEffect(() => { setTexts(fieldTexts(planner.getState().draft)); setTouched({}); }, [state.fieldsVersion]);
@@ -90,45 +91,43 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
     onCommit={text => { const next = { ...texts, [key]: text }; if (Object.entries(SPACER_LIMITS).every(([name, limits]) => numberValid(next[name], limits))) planner.setSpacers(spacerValues(next)); }} />;
 
   const swapDisabled = busy || !!gesture || ![draft.width, draft.depth].every(value => Number.isFinite(value) && value >= 42 && value <= 881.99);
-  const drawerOptions = <details className="ai-template-group">
-    <summary className="ai-with-pictogram"><Labelled icon="gear">{draft.name}</Labelled></summary>
-      <TextField id="drawer-name" label="Drawer name" value={draft.name} disabled={busy} onCommit={planner.setName} />
-      <button id="drawer-swap-dimensions" type="button" className="drawer-swap-dimensions ai-with-pictogram" disabled={swapDisabled}
-        title="Swap width and depth, rotating the drawer and its bins 90° clockwise. Usable height stays the same." onClick={() => { if (!gesture) planner.swap(); }}>
-        <Labelled icon="rotate">Swap width &amp; depth</Labelled>
-      </button>
+  const dimensionFields = <>
+    {dimension("width", "Inside width (mm)", widthRef)}
+    {dimension("depth", "Inside depth (mm)")}
+    {dimension("height", "Usable height (mm)")}
+  </>;
+  const drawerCard = <section className="drawer-section" aria-label="Drawer">
+    <div className="drawer-section-header">
+      <h3 className="ai-with-pictogram"><Labelled icon="dim">Drawer</Labelled></h3>
       <button type="button" disabled={busy} onClick={() => {
-        setGesture(null); setGhost(null); setCompartmentBinId(null);
+        setGesture(null); setGhost(null); setCompartmentBinId(null); setSidebarOpen(true);
         if (flushSync(() => planner.newDrawer())) widthRef.current?.focus();
       }}>New drawer</button>
-  </details>;
-  const saved = <section key="saved" className="drawer-saved" hidden={!state.savedLayouts.length}>
-    {state.savedLayouts.length > 0 && <span>Saved drawer layouts</span>}
-    {state.savedLayouts.map(entry => <button key={entry.definition.layoutId} type="button" disabled={busy} onClick={() => planner.loadLayout(entry)}>{entry.definition.name}</button>)}
+    </div>
+    {measuring ? dimensionFields : <details className="ai-template-group drawer-measurements" open={state.measureOpen}
+      onToggle={event => { if (event.currentTarget.open !== planner.getState().measureOpen) planner.setMeasureOpen(event.currentTarget.open); }}>
+      <summary className="ai-with-pictogram" aria-label={`Drawer dimensions: ${draft.width} by ${draft.depth} by ${draft.height} millimetres`}>
+        <Labelled icon="dim">{`${draft.width} × ${draft.depth} × ${draft.height} mm`}</Labelled>
+      </summary>
+      {dimensionFields}
+    </details>}
+    <TextField id="drawer-name" label="Drawer name" value={draft.name} disabled={busy} onCommit={planner.setName} />
+    <button id="drawer-swap-dimensions" type="button" className="drawer-swap-dimensions ai-with-pictogram" disabled={swapDisabled}
+      title="Swap width and depth, rotating the drawer and its bins 90° clockwise. Usable height stays the same." onClick={() => { if (!gesture) planner.swap(); }}>
+      <Labelled icon="rotate">Swap width &amp; depth</Labelled>
+    </button>
+  </section>;
+  const saved = <section key="saved" className="drawer-section drawer-saved" hidden={!state.savedLayouts.length} aria-label="Saved drawer layouts">
+    {state.savedLayouts.length > 0 && <h3>Saved drawer layouts</h3>}
+    <div className="ai-template-actions">
+      {state.savedLayouts.map(entry => <button key={entry.definition.layoutId} type="button" disabled={busy} onClick={() => planner.loadLayout(entry)}>{entry.definition.name}</button>)}
+    </div>
   </section>;
   const fit = <p key="fit" id="drawer-fit" className="ai-template-note" aria-live="polite">{status.fit}</p>;
-  const spacerGroup = <div key="spacers" className="ai-template-group" hidden={!ready}>
-    <label className="ai-template-field" htmlFor="drawer-corner-spacers">
-      <input id="drawer-corner-spacers" type="checkbox" checked={!!draft.cornerSpacers} disabled={busy || !draft.includeBaseplate || !ready}
-        onChange={event => planner.setSpacers(event.target.checked ? spacerValues(texts) : false)} />
-      <span>Corner spacers</span>
-    </label>
-    <div className="ai-template-fields" hidden={!draft.cornerSpacers}>
-      {spacerField("clearance", "spacer-clearance", "Outer-edge clearance (mm)")}{spacerField("spacerHeight", "spacer-height", "Spacer height (mm)")}{spacerField("leg", "spacer-leg", "Contact leg length (mm)")}
+  const baseplateCard = ready && <section key="baseplates" className="drawer-section" aria-label="Baseplates and spacers">
+    <div className="drawer-section-header">
+      <h3 className="ai-with-pictogram"><Labelled icon="grid">Baseplates &amp; spacers</Labelled></h3>
     </div>
-    {draft.cornerSpacers && <label className="ai-template-field" htmlFor="drawer-integrated-spacers"><input id="drawer-integrated-spacers" type="checkbox" checked={!!draft.cornerSpacers.integrated} disabled={busy} onChange={event => planner.setSpacers({ ...draft.cornerSpacers, integrated: event.target.checked })} /><span>Join spacers to baseplate</span></label>}
-    <p className="ai-template-note" role="status">{status.spacerNote}</p>
-  </div>;
-  const inspector = bin && <section className="drawer-inspector" aria-label="Selected bin" data-selected-bin-id={bin.id}><BinInspector key={bin.id} planner={planner} draft={draft} bin={bin} busy={busy} references={references}
-    compartmentButtonRef={compartmentButtonRef} editingCompartments={editingCompartments} onCompartments={() => {
-      if (view !== "layout") planner.setView("layout");
-      showCompartments(!editingCompartments);
-    }} onRemoved={() => addBinRef.current?.focus()} /></section>;
-  const construction = <details key="construction" className="drawer-advanced" hidden={!ready}>
-    <summary className="ai-with-pictogram"><Labelled icon="sketch">Advanced construction</Labelled></summary>
-    <ThicknessFields id="drawer" texts={texts} disabled={busy} invalid={name => touched[name] ? !numberValid(texts[name], DRAWER_LIMITS[name]) : undefined}
-      onText={(name, text) => setText(name)(text)} onCommit={(name, text) => { setTouched(current => ({ ...current, [name]: true })); planner.setDimension(name, Number(text)); }} />
-    <p className="ai-template-note">Defaults for every bin. A bin can override them in its construction settings.</p>
     <label className="ai-template-field" htmlFor="drawer-baseplate">
       <input id="drawer-baseplate" type="checkbox" checked={draft.includeBaseplate} disabled={busy} onChange={event => planner.setBaseplate(event.target.checked)} />
       <span>Include matching baseplates</span>
@@ -138,10 +137,33 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
       <span>Join baseplate tiles with top clips</span>
     </label>
     <p id="drawer-clip-note" className="ai-template-note" role="status" hidden={!status.clipNote}>{status.clipNote}</p>
+    <label className="ai-template-field" htmlFor="drawer-corner-spacers">
+      <input id="drawer-corner-spacers" type="checkbox" checked={!!draft.cornerSpacers} disabled={busy || !draft.includeBaseplate || !ready}
+        onChange={event => planner.setSpacers(event.target.checked ? spacerValues(texts) : false)} />
+      <span>Corner spacers</span>
+    </label>
+    <div className="ai-template-fields" hidden={!draft.cornerSpacers}>
+      {spacerField("clearance", "spacer-clearance", "Outer-edge clearance (mm)")}{spacerField("spacerHeight", "spacer-height", "Spacer height (mm)")}{spacerField("leg", "spacer-leg", "Contact leg length (mm)")}
+    </div>
+    {draft.cornerSpacers && <label className="ai-template-field" htmlFor="drawer-integrated-spacers"><input id="drawer-integrated-spacers" type="checkbox" checked={!!draft.cornerSpacers.integrated} disabled={busy} onChange={event => planner.setSpacers({ ...draft.cornerSpacers, integrated: event.target.checked })} /><span>Join spacers to baseplate</span></label>}
+    <p className="ai-template-note" role="status" hidden={!status.spacerNote}>{status.spacerNote}</p>
     <MagnetControls id="drawer-baseplate-magnets" label="Baseplate magnet pockets" value={draft.baseplateMagnets || false} disabled={busy || !draft.includeBaseplate}
       onInput={planner.markEditing} onChange={planner.setBaseMagnets} onValid={valid => setBaseMagnetsValid(valid)} />
     <p className="ai-template-note" hidden={!draft.baseplateMagnets}>{status.carrierNote}</p>
-  </details>;
+  </section>;
+  const inspector = bin && ready && <section className="drawer-section drawer-inspector" aria-label="Selected bin" data-selected-bin-id={bin.id}><BinInspector key={bin.id} planner={planner} draft={draft} bin={bin} busy={busy} references={references}
+    headingRef={inspectorRef} compartmentButtonRef={compartmentButtonRef} editingCompartments={editingCompartments} onCompartments={() => {
+      if (view !== "layout") planner.setView("layout");
+      showCompartments(!editingCompartments);
+    }} onRemoved={() => addBinRef.current?.focus()} /></section>;
+  const defaultsCard = ready && <section key="defaults" className="drawer-section" aria-label="Bin defaults">
+    <div className="drawer-section-header">
+      <h3 className="ai-with-pictogram"><Labelled icon="sketch">Bin defaults</Labelled></h3>
+    </div>
+    <ThicknessFields id="drawer" texts={texts} disabled={busy} invalid={name => touched[name] ? !numberValid(texts[name], DRAWER_LIMITS[name]) : undefined}
+      onText={(name, text) => setText(name)(text)} onCommit={(name, text) => { setTouched(current => ({ ...current, [name]: true })); planner.setDimension(name, Number(text)); }} />
+    <p className="ai-template-note">Defaults for every bin. A bin can override them in its construction settings.</p>
+  </section>;
   const message = <p key="message" id="drawer-message" className="ai-template-message" role="status" aria-live="polite" data-error={state.message.error ? "true" : undefined}>{state.message.text}</p>;
 
   const previewDisabled = !ready || busy || !!error || !baseMagnetsValid || !!draft.cornerSpacers && !spacersValid || state.editing;
@@ -219,14 +241,17 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
           <button ref={undoRef} type="button" className="ai-with-pictogram" disabled={busy || !state.undo.length} onClick={() => history("undo")}><Labelled icon="undo">Undo layout</Labelled></button>
           <button ref={redoRef} type="button" className="ai-with-pictogram" disabled={busy || !state.redo.length} onClick={() => history("redo")}><Labelled icon="redo">Redo</Labelled></button>
         </div>
-        {view === "preview" && (state.continueVisible
-          ? <button type="button" className="ai-template-primary" onClick={() => document.getElementById("ai-setup-close").click()}>Continue in editor</button>
-          : state.cached
-            ? <button type="button" className="ai-template-primary" disabled={previewDisabled} onClick={planner.apply}>{preview.replaceExisting ? "Update layout in document" : "Add layout to document"}</button>
-            : <button type="button" className="ai-template-primary" disabled={previewDisabled} onClick={planner.preview}>Refresh 3D</button>)}
-        {measuring && <button type="button" className="drawer-example" disabled={busy} onClick={planner.example}>Use example (336 × 252 mm)</button>}
+        <div className="bin-toolbar-end">
+          {view === "preview" && (state.continueVisible
+            ? <button type="button" className="ai-template-primary" onClick={() => document.getElementById("ai-setup-close").click()}>Continue in editor</button>
+            : state.cached
+              ? <button type="button" className="ai-template-primary" disabled={previewDisabled} onClick={planner.apply}>{preview.replaceExisting ? "Update layout in document" : "Add layout to document"}</button>
+              : <button type="button" className="ai-template-primary" disabled={previewDisabled} onClick={planner.preview}>Refresh 3D</button>)}
+          {measuring && <button type="button" className="drawer-example" disabled={busy} onClick={planner.example}>Use example (336 × 252 mm)</button>}
+          {!measuring && <SidebarToggle open={sidebarOpen} controls="drawer-settings-sidebar" onToggle={() => setSidebarOpen(open => !open)} />}
+        </div>
       </div>
-    <div className="drawer-work-area" data-setup={measuring}>
+    <div className="drawer-work-area" data-setup={measuring} data-sidebar-open={String(showSidebar)}>
     <div className="bin-stage drawer-stage" role="region" aria-label="Drawer preview">
       {busy && !state.cached && <PreviewProgress />}
       {editingCompartments && <section className="bin-plan drawer-compartment-view" aria-label="Compartment design">
@@ -259,7 +284,7 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
         {preview && <PreviewContent key={preview.seq} preview={preview} createPreviewView={createPreviewView} />}
       </section>
     </div>
-    <aside className="drawer-sidebar" aria-label="Drawer settings">
+    <aside id="drawer-settings-sidebar" className="drawer-sidebar" aria-label="Drawer settings">
     <div className="drawer-readout">
       {ready && fit}
       {view === "layout" && ready && <p id="drawer-summary" className="ai-template-note" aria-live="polite">{status.summary}</p>}
@@ -268,26 +293,11 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
       {busy && state.cached && <p role="status" className="ai-template-note">Applying layout…</p>}
       {message}
     </div>
-    <div className="bin-options drawer-options">
-      {bin && ready && <details className="ai-template-group" open={inspectorOpen} onToggle={event => setInspectorOpen(event.currentTarget.open)}>
-        <summary ref={inspectorRef} className="ai-with-pictogram"><Labelled icon="box">Edit {bin.label}</Labelled></summary>
-        {inspector}
-      </details>}
-      <details className="ai-template-group drawer-measurements" open={measuring || state.measureOpen}
-        onToggle={event => { if (!measuring && event.currentTarget.open !== planner.getState().measureOpen) planner.setMeasureOpen(event.currentTarget.open); }}>
-        <summary className="ai-with-pictogram" aria-label={ready ? `Drawer dimensions: ${draft.width} by ${draft.depth} by ${draft.height} millimetres` : "Drawer dimensions"}>
-          <Labelled icon="dim">{ready ? `${draft.width} × ${draft.depth} × ${draft.height} mm` : "Drawer dimensions"}</Labelled>
-        </summary>
-        {dimension("width", "Inside width (mm)", widthRef)}
-        {dimension("depth", "Inside depth (mm)")}
-        {dimension("height", "Usable height (mm)")}
-      </details>
-      {drawerOptions}
-      {ready && <details className="ai-template-group">
-        <summary className="ai-with-pictogram"><Labelled icon="grid">Baseplates &amp; spacers</Labelled></summary>
-        {spacerGroup}
-        {construction}
-      </details>}
+    <div className="drawer-options">
+      {inspector}
+      {drawerCard}
+      {baseplateCard}
+      {defaultsCard}
       {saved}
     </div>
     </aside>
@@ -331,7 +341,7 @@ function useDetails(initial) {
   return { open, onToggle: event => setOpen(event.currentTarget.open) };
 }
 
-function BinInspector({ planner, draft, bin, busy, references, onRemoved, compartmentButtonRef, editingCompartments, onCompartments }) {
+function BinInspector({ planner, draft, bin, busy, references, headingRef, onRemoved, compartmentButtonRef, editingCompartments, onCompartments }) {
   const names = (bin.openSides || []).map(side => side[0].toUpperCase() + side.slice(1));
   const rooms = useBinTexts(planner, { x: String(bin.dividers.x + 1), y: String(bin.dividers.y + 1) }, { x: COMPARTMENT_LIMITS, y: COMPARTMENT_LIMITS });
   const thickness = useBinTexts(planner, { floor: String(binFloor(draft, bin)), wall: String(binWall(draft, bin)) }, THICKNESS_LIMITS);
@@ -354,6 +364,9 @@ function BinInspector({ planner, draft, bin, busy, references, onRemoved, compar
     : "Adds a 4.4 mm rim for stacking another bin.";
   return <>
     <div className="drawer-inspector-header">
+      <div className="drawer-section-header">
+        <h3 ref={headingRef} tabIndex={-1} className="ai-with-pictogram"><Labelled icon="box">{bin.label}</Labelled></h3>
+      </div>
       <div className="ai-template-actions">
         <button type="button" className="ai-with-pictogram" disabled={busy} onClick={planner.rotateBin}><Labelled icon="rotate">Rotate</Labelled></button>
         <button type="button" className="ai-with-pictogram" disabled={busy} onClick={planner.duplicateBin}><Labelled icon="duplicate">Duplicate</Labelled></button>
@@ -366,7 +379,8 @@ function BinInspector({ planner, draft, bin, busy, references, onRemoved, compar
       canIncrease={canIncrease} canUseHeight={canUseHeight} onChange={(key, value) => planner.updateBin({ [key]: value })}
       heightField={<NumberField id="drawer-bin-height-units" label="Body height (7 mm steps)" text={height.texts.heightUnits} limits={PART_LIMITS.heightUnits}
         disabled={busy} invalid={height.invalid("heightUnits")} onText={value => height.setText("heightUnits", value)}
-        onEdit={height.edit} onCommit={() => height.commit(texts => ({ heightUnits: Number(texts.heightUnits) }))("heightUnits")} />} />
+        onEdit={height.edit} onCommit={() => height.commit(texts => ({ heightUnits: Number(texts.heightUnits) }))("heightUnits")}
+        result={numberValid(height.texts.heightUnits, PART_LIMITS.heightUnits) ? `${partEnvelope({ ...bin, heightUnits: Number(height.texts.heightUnits), floor: binFloor(draft, bin) }).height.toFixed(1)} mm` : undefined} />} />
     {bin.kind === "bin" && <>
       <div className="ai-template-group">
         <label className="ai-template-field" htmlFor="drawer-bin-stackable">
@@ -393,7 +407,7 @@ function BinInspector({ planner, draft, bin, busy, references, onRemoved, compar
     </>}
     {bin.kind === "insert" && <BinPockets planner={planner} bin={bin} busy={busy} references={references} />}
     <details className="drawer-advanced" open={more.open} onToggle={more.onToggle}>
-      <summary>Construction &amp; part type</summary>
+      <summary className="ai-with-pictogram"><Labelled icon="sketch">Construction &amp; part type</Labelled></summary>
       <div className="ai-template-shapes" role="group" aria-label="Part type">
         {[["bin", "Storage bin"], ["insert", "Insert blank"]].map(([kind, text]) => <button key={kind} type="button" disabled={busy} aria-pressed={String(bin.kind === kind)}
           onClick={() => planner.updateBin({ kind, ...(kind === "insert" ? { dividers: { x: 0, y: 0 }, lip: false, openSides: [], closeGaps: false } : { pockets: undefined }) })}>{text}</button>)}

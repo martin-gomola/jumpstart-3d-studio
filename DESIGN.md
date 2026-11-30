@@ -99,8 +99,9 @@ choosing a CAD mode closes the AI workspace.
   Edit compartment layout opens the selected drawer bin on the canvas with the
   same drag handles, arrow keys and millimetre fields as Standalone bin.
 - Keep width and depth in cells and body height in 7 mm steps. The drawer
-  inspector offers steppers and presets. Standalone bin offers direct entry with
-  the overall footprint and height in millimetres in the preview toolbar.
+  inspector offers steppers and presets. Standalone bin offers direct entry.
+  Each dimension field shows its resulting millimetres on that field, including
+  stacking-rim height, so the total stays with the control that changes it.
 - Open all three dimension fields during setup. After setup, show their values
   in a compact disclosure in the settings panel.
 - Keep draft undo separate from native document undo. Planner navigation must not
@@ -287,17 +288,26 @@ preview shows the usable area after edge reserve, the baseplate tile size, and
 the maximum bin footprint. The panel scrolls beside the preview on wide screens.
 On narrow screens the preview stays pinned while the fields scroll past it.
 
-Standalone bin uses a single preview with 2D and 3D views. The 2D view edits
-divider positions and the 3D view displays the generated model. The preview
-toolbar shows the overall dimensions and Add bin to document. Width, depth,
-height and both compartment counts sit above the preview in either view.
-Access, construction and baseplate placement open below it.
+Standalone bin uses a single preview with 2D and 3D views beside an
+independently scrollable settings sidebar, matching Drawer layout and Printer
+settings. The 2D view edits divider positions and the 3D view displays the
+generated model. The preview toolbar shows the view switch and Add bin to
+document. The sidebar groups Dimensions (with each field's millimetre result),
+Compartments, Construction & magnets, and Access and placement into visual
+cards; on narrow screens the preview stays pinned while the settings scroll
+below it.
 
 Drawer layout uses the same preview and toolbar. Add bin and Fill gaps stay
 above the preview. The 3D switch builds or
-reopens a review. Drawer details, the selected bin, baseplates, spacers and saved
-layouts scroll independently of the preview on wide screens. On narrow screens
-the preview stays pinned while the user scrolls through settings.
+reopens a review. Group the sidebar into distinct visual cards: Selected bin
+(when selected), Drawer (with New drawer in the header and compact dimensions
+after setup), Baseplates & spacers (all baseplate, clip, spacer, and baseplate
+magnet controls together), Bin defaults, and Saved drawer layouts, without
+nesting disclosures inside disclosures. The sidebar scrolls independently of
+the preview on wide screens and can be collapsed with a toolbar Hide/Show
+settings toggle (hidden during initial drawer setup and on narrow screens, and
+automatically reopened when opening a bin editor or validating settings); on
+narrow screens the preview stays pinned while the user scrolls through settings.
 
 There is no screenshot-composition contract. Build around the active task: keep
 dimensions and compartments easy to scan, reveal access and construction options
