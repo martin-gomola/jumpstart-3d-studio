@@ -146,12 +146,12 @@ function Inspector({ app, actions, selected }) {
           </div>
           {one && <TextureControls app={app} body={one} textures={textures} />}
         </Disclosure>}
-        {one && !one.hole && <Disclosure label="Shape it" count={shapeFeatures.length}>
-          <div className="insp-actions">
-            <button type="button" className="btn" id="insp-fillet" onClick={() => app.advanced.fillet()}>Round edges…</button>
-            <button type="button" className="btn" id="insp-shell" onClick={() => app.advanced.shell({ type: "hollow" })}>Make hollow…</button>
+        {one && !one.hole && <Disclosure label="Shape tools" count={shapeFeatures.length}>
+          <div className="insp-actions" role="group" aria-label="Shape tools">
+            <button type="button" className="btn" id="insp-fillet" onClick={() => app.advanced.fillet()}>Round edges</button>
+            <button type="button" className="btn" id="insp-shell" onClick={() => app.advanced.shell({ type: "hollow" })}>Hollow shape</button>
           </div>
-          <button type="button" className="btn" id="insp-facepat" onClick={() => app.advanced.facePattern()}>Add a face pattern…</button>
+          <button type="button" className="btn" id="insp-facepat" onClick={() => app.advanced.facePattern()}>Add face pattern</button>
           {shapeFeatures.map(mod => <FeatureRow key={mod.id} app={app} body={one} mod={mod} />)}
         </Disclosure>}
         {otherFeatures > 0 && <button type="button" className="btn insp-timeline" onClick={() => app.switchMode("advanced")}>

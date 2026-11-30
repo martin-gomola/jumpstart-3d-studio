@@ -1,6 +1,6 @@
 import { rotateOpenSides } from "../../shared/gridfinity-walls.js";
 import { partPrintFit } from "../../shared/gridfinity-envelope.js";
-import { drawerMetrics, normalizeDrawerLayout, rotateDrawerLayout, placementError, firstDrawerSpace, fillDrawerGaps, DRAWER_LIMITS, drawerBinBaseZ, binFloor, rotateBinPockets } from "../../shared/drawer-layout.js";
+import { drawerMetrics, drawerBaseplateTile, normalizeDrawerLayout, rotateDrawerLayout, placementError, firstDrawerSpace, fillDrawerGaps, DRAWER_LIMITS, drawerBinBaseZ, binFloor, rotateBinPockets } from "../../shared/drawer-layout.js";
 import { rotateDividerPositions } from "../../shared/gridfinity-dividers.js";
 import { normalizeMagnetPockets, magnetCarrierHeight } from "../../shared/gridfinity-magnets.js";
 import { normalizeBinLimits } from "../../shared/gridfinity-limits.js";
@@ -18,6 +18,13 @@ export function drawerReady(draft) {
   return m.columns > 0 && m.rows > 0 && m.columns <= 20 && m.rows <= 20 && Number.isFinite(draft.height) && draft.height >= 14;
 }
 
+function baseplateJoints(draft, metrics) {
+  if (!draft.includeBaseplate) return { canJoinBaseplates: false, clips: false };
+  const tile = drawerBaseplateTile(draft, metrics);
+  const canJoinBaseplates = metrics.columns > tile.columns || metrics.rows > tile.rows;
+  return { canJoinBaseplates, clips: canJoinBaseplates && (draft.baseplateClips ?? true), tile };
+}
+
 export function drawerStatus(draft) {
   const ready = drawerReady(draft), m = drawerMetrics(draft);
   let error; try { normalizeDrawerLayout(draft); } catch (failure) { error = failure.message; }
@@ -26,9 +33,16 @@ export function drawerStatus(draft) {
     try { const parts = cornerSpacerParts(draft, m); spacerNote = parts.length ? `${parts.length} ${draft.cornerSpacers.integrated ? "baseplate-integrated" : "separate flat-bottom"} spacers, ${draft.cornerSpacers.height} mm tall. Test printed fit before making all four.` : "The grid fills the drawer; no spacers are needed."; }
     catch (failure) { error = failure.message; spacerNote = failure.message; }
   }
-  let clipNote = "";
-  if (draft.baseplateClips && ready) {
-    try { const count = baseplateClipLayout(draft, m, baseplateTileLimits(draft.printArea, m)).clips.length; clipNote = count ? `${count} separate staple clips press in from above. Test one joint before printing them all.` : "One baseplate tile covers the grid; no clips are needed."; }
+  let clipNote = "", canJoinBaseplates = false, clips = false;
+  if (draft.includeBaseplate && ready) {
+    try {
+      const joint = baseplateJoints(draft, m);
+      ({ canJoinBaseplates, clips } = joint);
+      if (clips) {
+        const count = baseplateClipLayout({ ...draft, baseplateClips: clips }, m, joint.tile).clips.length;
+        clipNote = `${count} separate staple clips press in from above. Test one joint before printing them all.`;
+      } else if (!canJoinBaseplates) clipNote = "One baseplate tile covers the grid.";
+    }
     catch (failure) { clipNote = failure.message; }
   }
   let carrierNote = "";
@@ -38,7 +52,7 @@ export function drawerStatus(draft) {
   let summary = ready ? `${draft.bins.length} bins · ${m.occupied} of ${m.total} cells used (${m.fill}%).${draft.includeBaseplate ? " Matching baseplates included." : ""}${magnetCount ? ` ${magnetCount} magnet pockets.` : ""}` : "";
   if (ready && !draft.bins.length && draft.includeBaseplate) summary = `Baseplates only · ${m.total} grid cells.${magnetCount ? ` ${magnetCount} magnet pockets.` : ""}`;
   if (ready && draft.bins.some(bin => bin.openSides?.length)) summary += " Dashed edges are open.";
-  return { metrics: m, ready, error, spacerNote, clipNote, carrierNote, fit, summary };
+  return { metrics: m, ready, error, spacerNote, canJoinBaseplates, clips, clipNote, carrierNote, fit, summary };
 }
 
 export function createDrawerPlanner({ request, onBusy = () => {}, storage = globalThis.localStorage, notify = run => run() }) {
@@ -72,7 +86,7 @@ export function createDrawerPlanner({ request, onBusy = () => {}, storage = glob
     remember(); put({ draft: next });
     let { measureOpen, measurementsCollapsed } = state;
     if (newDrawer) { measurementsCollapsed = false; measureOpen = true; }
-    if (drawerReady(next) && next.bins.length && !measurementsCollapsed) { measureOpen = false; measurementsCollapsed = true; }
+    if (drawerReady(next) && !measurementsCollapsed) { measureOpen = false; measurementsCollapsed = true; }
     put({ measureOpen, measurementsCollapsed });
     invalidate(); announce(text); refresh();
   }
@@ -184,7 +198,10 @@ export function createDrawerPlanner({ request, onBusy = () => {}, storage = glob
     setName: act(name => { const next = copy(state.draft); next.name = name; commit(next); }),
     setBaseplate: act(include => {
       const next = copy(state.draft); next.includeBaseplate = include;
-      if (!include) { next.baseplateMagnets = false; next.baseplateClips = false; next.cornerSpacers = false; }
+      if (!include) {
+        next.baseplateMagnets = false; next.cornerSpacers = false;
+        if (next.baseplateClips !== false) delete next.baseplateClips;
+      }
       commit(next);
     }),
     setClips: act(enabled => { if (state.busy) return; const next = copy(state.draft); next.baseplateClips = enabled; commit(next); }),
@@ -229,7 +246,9 @@ export function createDrawerPlanner({ request, onBusy = () => {}, storage = glob
       if (state.busy) return;
       invalidate(); setBusy(true); emit();
       try {
-        const definition = normalizeDrawerLayout(state.draft), current = await request("get_document", {});
+        const draft = state.draft;
+        const { clips } = baseplateJoints(draft, drawerMetrics(draft));
+        const definition = normalizeDrawerLayout({ ...draft, baseplateClips: clips }), current = await request("get_document", {});
         definition.replaceExisting = current.drawerLayouts?.some(layout => layout.layoutId === definition.layoutId) === true;
         const preview = await request("preview_model", { expectedRevision: current.revision, includeImage: true, plan: { name: definition.name, mode: "advanced", operations: [definition] } });
         if (!preview.valid) throw new Error(preview.errors.map(entry => entry.error).join(". "));

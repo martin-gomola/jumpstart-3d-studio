@@ -1,4 +1,5 @@
 import tokens from "../../tokens/ai-status.json" with { type: "json" };
+import { iconLabel } from "./pictograms.js";
 export const STATUS_HOLD_MS = Number.parseFloat(tokens.feedback.$value);
 
 const cssTokens = Object.entries(tokens).map(([key, token]) => `--ai-status-${key}: ${token.$value};`).join(" ");
@@ -120,8 +121,17 @@ export function initAgentStatus() {
     element.querySelector(".ai-status-short").textContent = element.closest(".modeswitch") ? "AI" : status.compact;
     const setupState = document.getElementById("ai-setup-state");
     const setupDetail = document.getElementById("ai-setup-detail");
-    if (setupState) setupState.textContent = status.label;
-    if (setupDetail) setupDetail.textContent = status.detail;
+    if (setupState) iconLabel(setupState, "plug", status.label);
+    if (setupDetail) {
+      const detail = {
+        offline: "Start JumpStart with make up.",
+        unavailable: "Install JumpStart locally to connect a client.",
+        recent: "Live connection status is unavailable on this transport.",
+        error: status.detail,
+      }[status.state] || "";
+      setupDetail.textContent = detail;
+      setupDetail.hidden = !detail;
+    }
   };
 }
 
@@ -131,6 +141,9 @@ export function initAiSetupPanel() {
   if (!trigger || !panel) return { open() {}, close() {}, dispose() {} };
   const closeButton = document.getElementById("ai-setup-close");
   const copyStatus = document.getElementById("ai-setup-copy-status");
+  for (const button of panel.querySelectorAll("[data-copy-target]")) iconLabel(button, "copy");
+  const localSetup = panel.querySelector(".ai-setup-local > summary");
+  if (localSetup) iconLabel(localSetup, "gear");
   const blockedRegions = new Map();
   const setOpen = (open, { dismissTooltip = false, restoreFocus = true } = {}) => {
     panel.hidden = !open;
@@ -169,6 +182,7 @@ export function initAiSetupPanel() {
     panel.querySelectorAll("[data-client-choice]").forEach(button => button.setAttribute("aria-pressed", String(button === choice)));
     panel.querySelectorAll("[data-ai-client]").forEach(section => { section.hidden = section.dataset.aiClient !== choice.dataset.clientChoice; });
     if (copyStatus) copyStatus.textContent = "";
+    choice.closest("#ai-connection-panel")?.scrollTo(0, 0);
   };
   panel.addEventListener("click", chooseClient);
   const copy = async (event) => {
@@ -178,9 +192,9 @@ export function initAiSetupPanel() {
     if (!target) return;
     try {
       await navigator.clipboard.writeText(target.textContent.trim());
-      if (copyStatus) copyStatus.textContent = "Setup copied.";
+      if (copyStatus && !button.closest("[data-ai-client]")?.hidden) copyStatus.textContent = "Copied.";
     } catch {
-      if (copyStatus) copyStatus.textContent = "Copy was unavailable. Select the setup text and copy it.";
+      if (copyStatus && !button.closest("[data-ai-client]")?.hidden) copyStatus.textContent = "Select the setup text to copy it.";
     }
   };
   const isolateWorkspaceKeys = event => { if (!((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s")) event.stopPropagation(); };

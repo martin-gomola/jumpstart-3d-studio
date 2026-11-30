@@ -19,13 +19,15 @@ await writeFile(`${output}/panel-markup.html`, panel);
 const entry = `
   import { initTemplatePanel } from './mcp/browser/ui/template-panel.jsx';
   import { initAiSetupPanel, initAgentStatus } from './mcp/browser/ui/ai-status.js';
+  const modelDocument = { id: 'ui-gate-fixture', seq: 0, mode: 'beginner', bodies: [], sketches: [], planes: [], joints: [] };
   initAiSetupPanel();
   initAgentStatus()({ online: true });
   initTemplatePanel({
     request: async action => {
       if (action === 'get_document') return { revision: 0, document: { id: 'ui-gate-fixture' }, bodies: [], drawerLayouts: [] };
       throw new Error('Native model generation is outside this UI gate.');
-    }, subscribe: () => {}, createPreviewView: () => { throw new Error('No native preview in this fixture.'); }
+    }, subscribe: () => () => {}, getDocument: () => modelDocument, getRevision: () => modelDocument.seq,
+    createPreviewView: () => { throw new Error('No native preview in this fixture.'); }
   });
   new MutationObserver(() => { document.documentElement.dataset.ui = document.documentElement.dataset.theme; }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const view = document.body.dataset.view;
@@ -37,22 +39,17 @@ const entry = `
     document.getElementById('drawer-swap-dimensions').click();
   }
 
-  if (['part','settings'].includes(view)) document.querySelector('[data-workspace-view="' + view + '"]').click();
+  if (['part','settings'].includes(view)) document.querySelector('[data-workspace-view="' + (view === 'part' ? 'bin' : view) + '"]').click();
   if (['layout', 'open-walls'].includes(view)) {
     document.querySelector('.drawer-example').click();
     [...document.querySelectorAll('button')].find(button => button.textContent === 'Add bin').click();
+    document.querySelector('.drawer-options > details').open = true;
   }
   if (view === 'layout') document.getElementById('drawer-bin-stackable').click();
   if (view === 'open-walls') {
     document.querySelector('.drawer-wall-options summary').click();
     document.querySelector('[aria-label="Open right side"]').click();
     document.getElementById('drawer-close-gaps').click();
-    if (matchMedia('(min-width: 64rem)').matches) {
-      // Keep height, stacking and the expanded edge options in the visible pane.
-      const height = document.querySelector('[aria-label="Bin height"] [aria-pressed="true"]');
-      height.scrollIntoView({ block: 'start', inline: 'nearest' });
-      height.focus({ preventScroll: true });
-    }
   }
   document.body.dataset.uiReady = "true";
 `;

@@ -38,10 +38,11 @@
 .ai-generator { display: flex; flex-direction: column; flex: 1; gap: var(--ai-status-sectionGap); min-block-size: 0; min-inline-size: 0; }
 .ai-generator-header { display: flex; flex-direction: column; gap: var(--ai-status-panelGap); flex: none; }
 .ai-workflow-heading { display: grid; gap: var(--ai-status-gap); min-inline-size: 0; }
-.ai-workflow-heading h3, .ai-connection-intro h3 { font: 600 var(--ai-status-templateTitle)/var(--ai-status-panelSmallLine) var(--f-label); text-wrap: balance; }
+.ai-workflow-heading h3 { font: 600 var(--ai-status-templateTitle)/var(--ai-status-panelSmallLine) var(--f-label); text-wrap: balance; }
 .ai-template-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ai-status-gap); }
 .ai-template-mode .ai-settings-link { margin-inline-start: auto; }
-.ai-drawer-mode, .ai-generator-settings { display: grid; gap: var(--ai-status-panelGap); min-block-size: 0; min-inline-size: 0; }
+.ai-mode-short-label { display: none; }
+.ai-drawer-mode { display: grid; gap: var(--ai-status-panelGap); min-block-size: 0; min-inline-size: 0; }
 .ai-template-settings, .ai-template-review { display: grid; align-content: start; gap: var(--ai-status-panelGap); min-inline-size: 0; padding: var(--ai-status-panelPadding); background: var(--panel); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-workspaceRadius); }
 .ai-template-settings { position: relative; display: flex; flex-direction: column; container-type: inline-size; }
 .ai-controls { display: grid; align-content: start; gap: var(--ai-status-panelGap); min-inline-size: 0; }
@@ -98,8 +99,7 @@
 .ai-guide-opening { fill: var(--panel); stroke: currentColor; stroke-width: var(--ai-status-guideStroke); }
 .ai-guide-grid { stroke: currentColor; stroke-width: var(--ai-status-guideStroke); }
 .ai-guide-labels { fill: var(--ink); font: 500 var(--ai-status-bodyFont) var(--f-ui); }
-.drawer-settings, .drawer-review { align-content: start; }
-.drawer-inspector-header { position: static; inset-block-start: 0; z-index: 1; display: grid; gap: var(--ai-status-gap); padding-block: var(--ai-status-gap); background: var(--panel); }
+.drawer-inspector-header { display: grid; gap: var(--ai-status-gap); }
 .drawer-saved, .drawer-inspector, .drawer-advanced, .drawer-measure-fields { display: grid; gap: var(--ai-status-panelGap); }
 .drawer-divider-editor, .drawer-divider-fields, .drawer-divider-axis { display: grid; gap: var(--ai-status-panelGap); min-inline-size: 0; }
 .drawer-divider-editor { scroll-margin-block-start: calc(var(--drawer-inspector-height, 0rem) + var(--ai-status-gap)); }
@@ -112,7 +112,6 @@
 .drawer-divider-knob { fill: var(--panel); stroke: var(--accent); stroke-width: 8; vector-effect: non-scaling-stroke; pointer-events: none; }
 .drawer-divider-handle:focus-visible .drawer-divider-knob { stroke: var(--focus); stroke-width: 14; }
 .drawer-divider-axis h4 { margin: 0; font: 600 var(--ai-status-font)/var(--ai-status-panelBodyLine) var(--f-ui); color: var(--ink-2); }
-.drawer-measurements summary { color: var(--ink); }
 .drawer-swap-dimensions { align-self: end; }
 .drawer-stepper { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: var(--ai-status-gap); }
 .drawer-stepper > div { grid-column: 1 / -1; grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: var(--ai-status-gap); }
@@ -132,43 +131,41 @@
 .drawer-resize { position: absolute; inset-inline-end: 0; inset-block-end: 0; inline-size: var(--ai-status-target); block-size: var(--ai-status-target); background: var(--accent); clip-path: polygon(100% 0,100% 100%,0 100%); cursor: nwse-resize; }
 .drawer-ghost { position: absolute; z-index: 1; box-sizing: border-box; border: var(--ai-status-stroke) dashed var(--accent); background: var(--accent-soft); opacity: var(--ai-status-disabledOpacity); pointer-events: none; display: grid; place-content: center; font-size: var(--ai-status-font); }
 .drawer-ghost[data-invalid="true"], .ai-setup-panel .drawer-bin[data-invalid="true"] { border-color: var(--danger); background: var(--err-bg); color: var(--danger); }
-.ai-drawer-mode[data-measuring="true"] > .gridfinity-workbench-columns {
-  inline-size: 100%;
-  max-inline-size: calc(var(--ai-status-templateSettingsWidth) + var(--ai-status-workspaceSettingsWidth));
-  margin: auto;
-  background: var(--panel);
-  border: var(--ai-status-panelBorder) solid var(--line);
-  border-radius: var(--ai-status-workspaceCardRadius);
-}
-.ai-drawer-mode[data-measuring="true"] .gridfinity-workbench-columns > :is(.drawer-review,.ai-template-settings) {
-  background: transparent; border: 0;
-}
-.ai-drawer-mode[data-measuring="true"] .drawer-measure-card { border: 0; }
-.ai-drawer-mode[data-measuring="true"] .drawer-measurements > summary { display: none; }
-.ai-setup-panel .ai-drawer-mode[data-measuring="true"] .drawer-measure-fields { padding-inline: var(--ai-status-gap); }
-.ai-drawer-mode[data-measuring="true"] .drawer-layout-view { justify-content: center; }
-.ai-drawer-mode .ai-template-submit > button { inline-size: 100%; min-block-size: var(--ai-status-workspaceActionHeight); }
 .drawer-empty { inline-size: 100%; }
 .ai-setup-panel .drawer-empty .ai-dimension-guide h3 { font-size: var(--ai-status-sectionTitle); }
 .drawer-dimension-lines path {
-  fill: none; stroke: var(--ink-2); stroke-width: calc(var(--ai-status-guideStroke) * 1px);
+  fill: none; stroke: var(--ink-2); stroke-width: calc(var(--ai-status-guideStroke) * var(--ai-status-panelBorder));
   stroke-linecap: round; stroke-dasharray: 4 3;
 }
 .ai-drawer-mode:has(#drawer-width:focus) [data-measure="width"],
 .ai-drawer-mode:has(#drawer-depth:focus) [data-measure="depth"],
 .ai-drawer-mode:has(#drawer-height:focus) [data-measure="height"] {
-  stroke: var(--accent); stroke-width: calc(var(--ai-status-guideStroke) * 2px); stroke-dasharray: none;
+  stroke: var(--accent); stroke-width: calc(var(--ai-status-guideStroke) * var(--ai-status-stroke)); stroke-dasharray: none;
 }
 .drawer-front { font-size: var(--ai-status-font); }
 .ai-setup-panel #ai-connection-panel { display: grid; gap: var(--ai-status-sectionGap); inline-size: 100%; max-inline-size: var(--ai-status-connectionWidth); margin-inline: auto; box-sizing: border-box; }
 .ai-setup-panel #ai-connection-panel[hidden] { display: none; }
-.ai-connection-overview, .ai-connection-setup, .ai-connection-intro { display: grid; align-content: start; gap: var(--ai-status-sectionGap); min-inline-size: 0; }
-.ai-connection-intro p { color: var(--ink-2); line-height: var(--ai-status-panelBodyLine); }
+.ai-connection-setup { display: grid; align-content: start; gap: var(--ai-status-panelGap); min-inline-size: 0; }
 .ai-connection-setup { background: var(--panel); padding: var(--ai-status-panelPadding); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--r); }
-.ai-client-picker { display: flex; flex-wrap: wrap; gap: var(--ai-status-gap); }
-.ai-setup-current { background: var(--panel); padding: var(--ai-status-panelPadding); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--r); }
+.ai-client-picker { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ai-status-gap); }
+.ai-setup-current { background: var(--panel); padding: var(--ai-status-panelGap); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--r); }
+#ai-setup-state { justify-content: start; }
 .ai-setup-client { border: 0; padding: 0; }
-.ai-setup-client h3 { font-family: var(--f-ui); letter-spacing: normal; text-transform: none; font-size: var(--ai-status-sectionTitle); }
+.ai-setup-command { display: grid; gap: var(--ai-status-gap); }
+.ai-setup-command pre { min-inline-size: 0; }
+.ai-setup-command button { justify-self: start; min-block-size: var(--ai-status-workspaceControlHeight); }
+.ai-setup-client p, .ai-setup-local p { overflow-wrap: anywhere; }
+.ai-setup-local p { color: var(--ink-2); }
+#ai-connection-panel #ai-geometry-context:empty { display: none; }
+#ai-connection-panel .ai-setup-copy-status:empty { position: absolute; min-block-size: 0; }
+@media (width < 40rem) {
+  #ai-connection-panel { scroll-padding-block-start: calc(var(--ai-status-controlHeight) * 2); }
+  #ai-connection-panel .ai-setup-current { position: sticky; inset-block-start: 0; z-index: 1; }
+}
+@media (min-width: 40rem) {
+  .ai-client-picker { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .ai-setup-command:not(.ai-setup-config) { grid-template-columns: minmax(0,1fr) auto; }
+}
 @media (min-width: 40rem) {
   .ai-setup-header { display: flex; align-items: center; }
   .ai-setup-header h2 { flex: none; }
@@ -176,11 +173,8 @@
   .ai-generator-header { flex-direction: row; align-items: center; justify-content: space-between; }
 }
 @media (min-width: 64rem) {
-  .drawer-inspector-header { position: sticky; }
-  .drawer-settings { scroll-padding-block-start: calc(var(--drawer-inspector-height, 0rem) + var(--ai-status-gap)); }
   .ai-setup-panel { overflow: hidden; }
   .ai-setup-panel[data-active-tab="templates"] .ai-templates { display: flex; flex-direction: column; flex: 1; min-block-size: 0; overflow: hidden; }
-  .ai-generator-settings { grid-template-columns: minmax(0,min(var(--ai-status-templateSettingsWidth),var(--ai-status-templateSettingsShare))) minmax(0,1fr); flex: 1; }
   .ai-template-settings { overflow: hidden; }
   .ai-template-settings > .ai-controls, .ai-template-form > .ai-controls { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--ai-status-gap); margin: calc(-1 * var(--ai-status-gap)); }
   .ai-template-settings > .ai-template-form { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
@@ -192,10 +186,7 @@
   .ai-preview-content > .ai-preview-viewer { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
   .ai-preview-content .ai-preview-canvas { flex: 1; block-size: auto; min-block-size: calc(var(--ai-status-controlHeight) * 3); }
   .ai-preview-content > :not(.ai-preview-viewer), .ai-preview-viewer > :not(.ai-preview-canvas) { flex: none; }
-  .drawer-review:has(> .drawer-3d:not([hidden])) > :not(.drawer-3d) { flex: none; }
-  .ai-generator-settings { overflow: hidden; }
-  .ai-generator-settings > .ai-dimension-guide { align-self: center; }
-  .ai-setup-panel #ai-connection-panel { grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); padding-block: var(--ai-status-guideTitle); }
+  .ai-setup-panel #ai-connection-panel { padding-inline: var(--ai-status-workspaceGutter); }
 }
 
 .ai-with-pictogram { display: inline-flex; align-items: center; justify-content: center; gap: var(--ai-status-gap); }
@@ -225,7 +216,11 @@
 .drawer-bin[data-close-gaps="true"]:is([data-open-right="true"],[data-open-front="true"]) { border-bottom-right-radius: 0; }
 
 /* model settings card: saved parameter models under the selection */
-.model-params { inset-block-start: 10px; inset-inline-start: 10px; inline-size: 260px; max-block-size: calc(100% - 20px); display: flex; flex-direction: column; }
+.model-params {
+  inset-block-start: var(--ai-status-modelSettingsInset); inset-inline-start: var(--ai-status-modelSettingsInset);
+  inline-size: var(--ai-status-modelSettingsWidth); max-block-size: calc(100% - 2 * var(--ai-status-modelSettingsInset));
+  display: flex; flex-direction: column;
+}
 .model-params .body { gap: var(--ai-status-panelGap); }
 .model-params-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .model-params-note { margin: 0; padding: var(--ai-status-gap) var(--ai-status-panelGap); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--r); background: var(--panel-2); color: var(--ink-2); line-height: var(--ai-status-panelBodyLine); }
@@ -234,7 +229,7 @@
 .model-params-derived > div { display: flex; justify-content: space-between; gap: var(--ai-status-panelGap); }
 .model-params-derived dd { margin: 0; font-variant-numeric: tabular-nums; }
 .model-params-preview { display: grid; gap: var(--ai-status-gap); }
-.model-params-preview .ai-preview-canvas { block-size: 160px; }
+.model-params-preview .ai-preview-canvas { block-size: var(--ai-status-modelSettingsPreviewHeight); }
 .model-params-preview :is(.ai-template-actions, .ai-template-note) { display: none; }
 .model-params-dims { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .model-params-message { margin: 0; color: var(--ink-2); line-height: var(--ai-status-panelBodyLine); overflow-wrap: anywhere; }
@@ -261,27 +256,7 @@
 .ai-setup-panel .ai-template-mode button { position: relative; min-block-size: var(--ai-status-workspaceControlHeight); padding-inline: var(--ai-status-workspaceCardPadding); border: 0; border-radius: 0; background: transparent; color: var(--ink-2); font-size: var(--ai-status-sectionTitle); }
 .ai-setup-panel .ai-template-mode button[aria-pressed="true"] { background: transparent; color: var(--ink); font-weight: 600; }
 .ai-template-mode button + button::before { content: ""; position: absolute; inset-inline-start: 0; inset-block: var(--ai-status-panelGap); inline-size: var(--ai-status-panelBorder); background: var(--line); }
-.gridfinity-workbench-columns > :is(.ai-template-settings,.ai-template-review) { padding: var(--ai-status-workspaceCardPadding); border-radius: var(--ai-status-workspaceCardRadius); box-sizing: border-box; min-block-size: 0; }
-.ai-drawer-mode .drawer-settings { gap: calc(var(--ai-status-sectionGap) - var(--ai-status-gap)); scroll-padding-block: var(--ai-status-panelGap); }
-.drawer-settings > .drawer-view-toolbar { min-block-size: var(--ai-status-controlHeight); padding-inline: var(--ai-status-gap); }
-.ai-setup-panel .drawer-settings > .drawer-view-toolbar h3 { font-size: var(--ai-status-workspaceCardTitle); font-weight: 650; }
-.ai-setup-panel .drawer-settings > .drawer-view-toolbar > button { border: 0; background: transparent; color: var(--accent); }
-.drawer-measure-card { border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-workspaceCardRadius); }
-.ai-setup-panel .drawer-measurements > summary { min-block-size: var(--ai-status-workspaceActionHeight); padding-inline: var(--ai-status-panelPadding); border: 0; border-radius: var(--ai-status-workspaceCardRadius); font-size: var(--ai-status-sectionTitle); font-weight: 600; background: var(--panel-2); }
-.ai-setup-panel .drawer-measurements[open] > summary { border-radius: var(--ai-status-workspaceCardRadius) var(--ai-status-workspaceCardRadius) 0 0; }
-.drawer-measurements > summary .ai-pictogram { display: none; }
-.drawer-measurements > summary:focus-visible { outline-offset: calc(-1 * var(--ai-status-stroke)); }
-.ai-setup-panel .drawer-measurements[open] > .drawer-measure-fields { margin: 0; padding: var(--ai-status-sectionGap) var(--ai-status-panelPadding) var(--ai-status-panelPadding); gap: var(--ai-status-workspaceFieldGap); }
-.drawer-measure-fields .ai-template-fields { gap: var(--ai-status-workspaceFieldGap) var(--ai-status-panelPadding); }
-.drawer-measure-fields input { scroll-margin-block: var(--ai-status-panelGap); }
-.drawer-measure-fields label { gap: var(--ai-status-gap); font-size: var(--ai-status-bodyFont); }
-.drawer-measure-fields label[for="drawer-height"] { grid-column: 1 / -1; }
-.ai-setup-panel .drawer-measure-fields input { font-size: var(--ai-status-sectionTitle); min-block-size: var(--ai-status-workspaceControlHeight); }
 .ai-setup-panel .drawer-swap-dimensions { justify-self: start; min-block-size: var(--ai-status-workspaceControlHeight); background: var(--panel-2); }
-.drawer-review { display: flex; flex-direction: column; overflow: hidden; }
-.drawer-review-toolbar { flex: none; }
-.drawer-review > .drawer-layout-view:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-block-size: 0; overflow-y: auto; scroll-padding-block: var(--ai-status-panelGap); }
-.drawer-layout-view > * { flex: none; }
 .drawer-empty { display: grid; justify-items: center; gap: calc(var(--ai-status-sectionGap) + var(--ai-status-gap)); inline-size: 100%; margin: 0; padding-block: var(--ai-status-workspaceGuideOffset) var(--ai-status-panelGap); }
 .ai-setup-panel .drawer-measure-guide h3 { max-inline-size: 32ch; font-size: var(--ai-status-guideTitle); line-height: 1.25; font-weight: 650; letter-spacing: -.015em; text-wrap: balance; }
 .ai-setup-panel .drawer-example { margin-inline: var(--ai-status-gap); color: var(--accent); }
@@ -316,8 +291,6 @@
   .ai-generator-header { flex-direction: column; align-items: stretch; }
   .ai-workflow-heading { align-items: baseline; }
   .ai-template-mode { align-self: start; }
-  .ai-drawer-mode .drawer-settings { flex: none; overflow: visible; }
-  .drawer-review { min-block-size: var(--ai-status-drawerBoardHeight); }
   .drawer-empty { padding-block-start: var(--ai-status-sectionGap); }
 }
 @media (max-width: 40rem) {
@@ -326,74 +299,188 @@
   .ai-setup-panel .ai-setup-header .ai-setup-close { padding-inline: 0; font-size: var(--ai-status-font); }
   .ai-setup-panel .ai-workflow-heading h3 { font-size: var(--ai-status-workspaceCardTitle); }
   .ai-setup-panel[data-active-tab="templates"] .ai-templates { padding: var(--ai-status-sectionGap) var(--ai-status-panelPadding); }
-  .ai-template-mode { align-self: stretch; inline-size: 100%; }
-  .ai-template-mode button { flex: 1; }
+  .ai-template-mode { display: flex; align-self: stretch; inline-size: 100%; }
+  .ai-template-mode button { flex: 1; padding-inline: var(--ai-status-gap); font-size: var(--ai-status-bodyFont); }
+  .ai-template-mode .ai-pictogram { display: none; }
+  .ai-template-mode .ai-control-label { overflow-wrap: normal; word-break: normal; }
+}
+@media (max-width: 24rem) {
+  .ai-template-mode { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--ai-status-gap); }
+  .ai-template-mode button { min-inline-size: 0; }
+  .ai-template-mode button + button::before { display: none; }
+  .ai-mode-label { display: none; }
+  .ai-mode-short-label { display: inline; }
 }
 @media (forced-colors: active) {
   .ai-workspace-tabs button[aria-selected="true"]::after { forced-color-adjust: none; background: LinkText; }
 }
 
-@media (min-width: 64rem) and (max-height: 60rem) {
-  .ai-drawer-mode .drawer-settings { gap: var(--ai-status-panelGap); padding-block-end: var(--ai-status-panelGap); }
-  .ai-setup-panel .drawer-measurements > summary { min-block-size: var(--ai-status-controlHeight); }
-  .ai-setup-panel .drawer-measurements[open] > .drawer-measure-fields { padding-block: var(--ai-status-panelGap); gap: var(--ai-status-panelGap); }
-  .drawer-measure-fields .ai-template-fields { gap: var(--ai-status-panelGap) var(--ai-status-panelPadding); }
-  .ai-setup-panel .drawer-measure-fields input, .ai-setup-panel .drawer-swap-dimensions { min-block-size: var(--ai-status-controlHeight); }
-}
 
 .gridfinity-workbench { min-block-size: 0; gap: var(--ai-status-sectionGap); }
 .ai-setup-panel[data-active-tab="templates"] .ai-templates:has(.gridfinity-workbench:not([hidden])) {
   padding-block: var(--ai-status-panelGap);
 }
-.gridfinity-workbench-columns { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--ai-status-sectionGap); min-block-size: 0; min-inline-size: 0; }
 .gridfinity-compartment-fields { display: grid; gap: var(--ai-status-panelGap); min-inline-size: 0; margin: 0; border: 0; padding: 0; }
 .gridfinity-compartment-fields legend { margin-block-end: var(--ai-status-gap); padding: 0; font-weight: 600; }
 .gridfinity-compartment-fields > button { justify-self: start; }
 .gridfinity-compartment-stage { gap: var(--ai-status-panelGap); }
-.standalone-bin legend { margin-block-end: var(--ai-status-gap); padding: 0; font-weight: 600; }
-.standalone-bin .ai-template-fields:not(.gridfinity-footprint) { grid-template-columns: repeat(2,minmax(0,1fr)); }
-.standalone-bin .ai-template-submit { display: grid; gap: var(--ai-status-gap); }
-.standalone-bin .ai-template-preview:empty { display: none; }
-.standalone-bin-views, .standalone-bin-plan { display: grid; align-content: start; gap: var(--ai-status-panelGap); min-inline-size: 0; }
-.standalone-bin-live .ai-preview-canvas { block-size: min(48vh,var(--ai-status-templatePreviewHeight)); }
-.standalone-bin .ai-controls > details { overflow-wrap: anywhere; }
+.bin-toolbar, .bin-view-switch, .bin-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ai-status-gap); }
+.bin-toolbar { justify-content: space-between; }
+.bin-size-readout { color: var(--ink-2); font-size: var(--ai-status-font); font-variant-numeric: tabular-nums; }
+.bin-size-readout:empty, .bin-feedback:not(:has(button, .ai-template-message:not(:empty))) { display: none; }
+.bin-inputs, .bin-options { display: grid; gap: var(--ai-status-panelGap); }
+.bin-inputs fieldset { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: var(--ai-status-gap); min-inline-size: 0; margin: 0; padding: 0; border: 0; }
+.bin-inputs legend { margin-block-end: var(--ai-status-gap); padding: 0; font-weight: 600; }
+.bin-inputs .ai-template-field { grid-template-rows: 1fr auto; }
+.bin-options { align-items: start; }
+.bin-stage {
+  position: relative; display: grid; min-inline-size: 0; min-block-size: min(44dvh, var(--ai-status-templatePreviewHeight));
+  background: var(--vp-bg); border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-workspaceRadius);
+}
+.preview-progress {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none;
+}
+.preview-progress > span {
+  display: inline-flex; align-items: center; gap: var(--ai-status-gap);
+  padding: var(--ai-status-panelGap); border-radius: var(--r);
+  border: var(--ai-status-panelBorder) solid var(--line); background: var(--panel); color: var(--ink);
+}
+.preview-progress > span::before {
+  content: ""; inline-size: var(--ai-status-font); block-size: var(--ai-status-font); flex: none;
+  border: var(--ai-status-stroke) solid var(--line); border-block-start-color: var(--accent); border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .preview-progress > span::before { animation: preview-progress-turn var(--ai-status-previewSpinnerPeriod) linear infinite; }
+  .bin-model:not([hidden]) { animation: preview-fade var(--ai-status-pressDuration) ease-out; }
+  @keyframes preview-progress-turn { to { transform: rotate(1turn); } }
+  @keyframes preview-fade { from { opacity: .65; } }
+}
+.bin-plan, .bin-model { min-inline-size: 0; padding: var(--ai-status-panelGap); }
+.bin-plan { display: grid; align-content: safe center; }
+.bin-plan .drawer-divider-editor { max-inline-size: var(--ai-status-guideWidth); inline-size: 100%; justify-self: center; }
+.bin-plan .drawer-divider-diagram { inline-size: auto; block-size: min(36dvh, 18rem); max-inline-size: 100%; }
+.bin-plan .drawer-divider-fields:empty, .bin-model .ai-preview-viewer > .ai-template-note { display: none; }
+.bin-model, .bin-model .ai-preview-content { display: grid; align-items: stretch; }
+.bin-model .ai-preview-viewer { grid-template-rows: minmax(0,1fr) auto; }
+.bin-model .ai-preview-canvas { block-size: auto; min-block-size: min(36dvh, var(--ai-status-templatePreviewHeight)); border: 0; }
+.drawer-stage .drawer-layout-view { grid-template-rows: minmax(0,1fr); min-block-size: 0; }
+.drawer-stage .drawer-board-area { padding-inline: var(--ai-status-panelGap); }
+.drawer-stage .drawer-board { inline-size: min(100%,calc(min(32dvh,var(--ai-status-drawerBoardHeight)) * var(--drawer-columns) / var(--drawer-rows))); }
+.drawer-stage .drawer-empty { padding: 0; }
+.drawer-stage .drawer-empty svg { max-block-size: 24dvh; }
+.drawer-stage .drawer-3d img { inline-size: 100%; block-size: 100%; min-block-size: 0; object-fit: contain; }
+.drawer-compartment-view { gap: var(--ai-status-panelGap); }
+.drawer-readout { display: flex; flex-wrap: wrap; gap: var(--ai-status-gap) var(--ai-status-panelGap); }
+.drawer-readout:empty, .drawer-readout:not(:has(> :not(:empty))) { display: none; }
+.drawer-work-area { display: grid; gap: var(--ai-status-panelGap); min-inline-size: 0; }
+.drawer-sidebar { min-inline-size: 0; display: grid; align-content: start; gap: var(--ai-status-panelGap); }
+.drawer-sidebar .drawer-options { grid-template-columns: minmax(0,1fr); }
+.printer-toolbar > button { margin-inline-start: auto; }
+.printer-sidebar fieldset {
+  display: grid; gap: var(--ai-status-gap); min-inline-size: 0; margin: 0; padding: 0; border: 0;
+}
+.printer-sidebar legend { margin-block-end: var(--ai-status-gap); padding: 0; font-weight: 600; }
+.printer-sidebar .ai-template-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.printer-stage { align-content: center; padding: var(--ai-status-panelGap); gap: var(--ai-status-gap); }
+.printer-stage .ai-dimension-guide { padding: 0; gap: 0; }
+.printer-stage .ai-dimension-guide h3 { display: none; }
+.printer-readout {
+  display: flex; flex-wrap: wrap; justify-content: center;
+  gap: var(--ai-status-gap) var(--ai-status-sectionGap); margin: 0; text-align: center;
+}
+.printer-readout dt { color: var(--ink-2); font-size: var(--ai-status-font); }
+.printer-readout dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.drawer-bin-dividers { position: absolute; inset: 0; pointer-events: none; color: var(--ink-3); }
+.drawer-bin-dividers > span { position: absolute; opacity: .65; }
+.drawer-bin-divider-x { inset-block: 0; border-inline-start: var(--ai-status-panelBorder) solid currentColor; }
+.drawer-bin-divider-y { inset-inline: 0; border-block-start: var(--ai-status-panelBorder) solid currentColor; }
+.drawer-bin .drawer-bin-index, .drawer-bin strong, .drawer-bin small { position: relative; }
+.drawer-stage .drawer-front { text-align: center; overflow-wrap: anywhere; }
+.drawer-resize { inline-size: min(30%, var(--ai-status-target)); block-size: min(40%, var(--ai-status-target)); }
+@container drawer-workspace (min-width: 35rem) {
+  .bin-inputs { grid-template-columns: 3fr 2fr; }
+  .bin-options { grid-template-columns: repeat(3,minmax(0,1fr)); }
+  .bin-options > details { container-type: inline-size; }
+}
+
+@container drawer-workspace (min-width: 52rem) {
+  :is(.ai-drawer-mode,.printer-settings).single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
+  :is(.ai-drawer-mode,.printer-settings) .drawer-work-area {
+    flex: 1 1 0; min-block-size: 0;
+    grid-template-columns: minmax(0,1fr) minmax(16rem, 23%);
+    grid-template-rows: minmax(0,1fr);
+  }
+  .drawer-work-area > .drawer-stage { min-block-size: 0; grid-template-rows: minmax(0,1fr); }
+  .drawer-sidebar { overflow-y: auto; overscroll-behavior: contain; padding: var(--ai-status-gap); }
+  .drawer-stage .drawer-board-area { container-type: size; }
+  .drawer-stage .drawer-board { inline-size: min(100%,calc((100cqh - 3em) * var(--drawer-columns) / var(--drawer-rows))); }
+  .drawer-stage .drawer-layout-view, .drawer-stage .bin-plan { overflow: auto; }
+  .drawer-stage .bin-model, .drawer-stage .ai-preview-content { grid-template-rows: minmax(0,1fr); }
+  .drawer-stage :is(.ai-preview-content, .ai-preview-viewer, .ai-preview-canvas) { min-block-size: 0; }
+  .printer-settings .drawer-work-area { grid-template-columns: minmax(0,1fr) minmax(20rem, 25%); }
+  .printer-toolbar { order: -1; }
+  .printer-settings .printer-stage { min-block-size: 0; container-type: size; }
+  .printer-stage .ai-dimension-guide svg { max-block-size: min(60cqh, var(--ai-status-templatePreviewHeight)); }
+}
+@container drawer-workspace (width < 52rem) {
+  .drawer-work-area[data-setup="true"] > .drawer-sidebar { grid-row: 1; }
+  .drawer-work-area[data-setup="true"] > .drawer-stage { position: static; }
+  .drawer-work-area > .drawer-stage {
+    position: sticky; inset-block-start: 0; z-index: 2;
+    block-size: clamp(9rem, 30dvh, 16rem); min-block-size: 0;
+    grid-template-rows: minmax(0,1fr);
+  }
+  .drawer-stage .drawer-board-area { container-type: size; }
+  .drawer-stage .drawer-board { inline-size: min(100%,calc((100cqh - 3em) * var(--drawer-columns) / var(--drawer-rows))); }
+  .drawer-stage :is(.bin-plan,.bin-model) { overflow-y: auto; }
+  .drawer-stage .drawer-empty svg { max-block-size: 12dvh; }
+  .drawer-stage .ai-preview-canvas { min-block-size: 5rem; }
+  .drawer-sidebar :is(button,input,summary,[tabindex]) { scroll-margin-block-start: clamp(9rem, 30dvh, 16rem); }
+  .drawer-work-area[data-setup="true"] .drawer-sidebar :is(button,input,summary) { scroll-margin-block-start: var(--ai-status-gap); }
+  .printer-stage {
+    position: sticky; inset-block-start: 0; z-index: 2;
+    block-size: clamp(9rem, 30dvh, 16rem); min-block-size: 0; box-sizing: border-box;
+  }
+  .printer-stage .ai-dimension-guide svg { max-block-size: min(13dvh, 7rem); }
+  .printer-toolbar {
+    position: sticky; inset-block-end: 0; z-index: 3;
+    background: var(--panel-2); padding-block: var(--ai-status-gap);
+  }
+  .printer-sidebar input { scroll-margin-block-end: calc(var(--ai-status-controlHeight) * 2); }
+  .standalone-bin > .bin-stage {
+    grid-row: 2; position: sticky; inset-block-start: 0; z-index: 2;
+    block-size: clamp(9rem, 30dvh, 16rem); min-block-size: 0;
+    grid-template-rows: minmax(0,1fr);
+  }
+  .standalone-bin .bin-plan { overflow-y: auto; }
+  .standalone-bin .bin-model, .standalone-bin .ai-preview-content { grid-template-rows: minmax(0,1fr); }
+  .standalone-bin :is(.ai-preview-content,.ai-preview-viewer,.ai-preview-canvas) { min-block-size: 0; }
+  .standalone-bin :is(.bin-inputs,.bin-options) :is(input,button,summary) {
+    scroll-margin-block-start: calc(clamp(9rem, 30dvh, 16rem) + var(--ai-status-panelGap));
+  }
+}
+.ai-setup-panel[data-active-tab="templates"] .ai-templates:has(.single-stage-workbench:not([hidden])) {
+  flex: 1; min-block-size: 0;
+}
 .gridfinity-compartment-stage .drawer-divider-diagram { inline-size: auto; block-size: min(40vh,28rem); max-inline-size: min(100%,48rem); }
 @container drawer-workspace (width < 64rem) {
   .gridfinity-workbench { flex: none; align-content: start; }
-  .gridfinity-workbench-columns { align-content: start; }
-  .gridfinity-workbench-columns > :is(.ai-template-settings,.ai-template-review) { min-block-size: auto; overflow: visible; }
-  .ai-drawer-mode[data-measuring="true"] .drawer-review { grid-row: 2; min-block-size: auto; }
 }
 @media (64rem <= width < 70rem) {
   .ai-setup-panel[data-active-tab="templates"] .ai-templates:has(.gridfinity-workbench:not([hidden])) { overflow-y: auto; }
 }
 @container drawer-workspace (min-width: 64rem) {
   .gridfinity-workbench { display: flex; flex-direction: column; flex: 1; overflow: hidden; gap: var(--ai-status-gap); }
-  .gridfinity-workbench-columns {
-    grid-template-columns: minmax(0,min(var(--ai-status-templateSettingsWidth),var(--ai-status-templateSettingsShare))) minmax(0,1fr);
-    grid-template-rows: minmax(0,1fr);
-    gap: var(--ai-status-panelGap);
-    flex: 1;
-  }
-  .gridfinity-workbench-columns > .ai-template-settings { grid-area: 1 / 1; }
-  .gridfinity-workbench-columns > .ai-template-review { grid-area: 1 / 2; }
-  .ai-drawer-mode[data-measuring="true"] > .gridfinity-workbench-columns {
-    flex: none; grid-template: max-content / minmax(0,1fr) minmax(0,1fr);
-    max-block-size: 100%; overflow-y: auto;
-  }
-  .ai-drawer-mode[data-measuring="false"] .drawer-board-area {
-    flex: 1; min-block-size: var(--ai-status-workAreaHeight); container-type: size;
-  }
-  .drawer-board {
-    inline-size: min(100%,calc((100cqh - 2em) * var(--drawer-columns) / var(--drawer-rows)));
-  }
-  .standalone-bin-stage { display: flex; flex-direction: column; overflow: hidden; }
-  .standalone-bin-views { flex: 1; min-block-size: 0; grid-template: minmax(0,1fr) / minmax(0,1fr) minmax(0,2fr); }
-  .standalone-bin-plan { overflow: auto; padding: var(--ai-status-gap); }
-  .standalone-bin-live:not(:empty) { display: flex; flex-direction: column; min-block-size: 0; }
-  .standalone-bin-live .ai-preview-canvas { block-size: auto; }
-  .gridfinity-workbench-columns > .standalone-bin-stage { padding: var(--ai-status-gap); }
-  .standalone-bin-stage .drawer-divider-diagram { inline-size: min(100%,24rem); block-size: auto; }
+  .single-stage-workbench { overflow-y: auto; padding: var(--ai-status-gap); }
+  .single-stage-workbench > * { flex: none; }
+  .single-stage-workbench > .bin-stage { flex: 1 1 0; min-block-size: 12rem; grid-template-rows: minmax(0,1fr); }
+  .drawer-stage .drawer-board-area { container-type: size; }
+  .drawer-stage .drawer-board { inline-size: min(100%,calc((100cqh - 2em) * var(--drawer-columns) / var(--drawer-rows))); }
+  .drawer-stage .drawer-layout-view { overflow: auto; }
+  .drawer-stage .drawer-empty svg { max-block-size: min(24dvh, 45cqh); }
+  .bin-plan { overflow-y: auto; }
+  .bin-model, .bin-model .ai-preview-content { grid-template-rows: minmax(0,1fr); }
+  .bin-model :is(.ai-preview-content, .ai-preview-viewer, .ai-preview-canvas) { min-block-size: 0; }
   .gridfinity-workbench .ai-preview-viewer {
     display: grid; grid-template-columns: auto minmax(0,1fr);
     grid-template-rows: minmax(calc(var(--ai-status-controlHeight) * 3),1fr) auto; align-items: center;

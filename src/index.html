@@ -431,7 +431,8 @@ button { cursor: pointer; }
 .ai-geometry-indicator span { min-width: 0; overflow-wrap: anywhere; }
 .ai-geometry-indicator button { pointer-events: auto; }
 #viewport .vp-canvas.ai-picking { cursor: crosshair !important; }
-.insp-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.insp-actions { display: grid; gap: 6px; }
+.insp-actions .btn { text-align: left; }
 .insp-fonts { display: grid; gap: 6px; }
 .inspector .insp-timeline { text-align: left; padding-inline: 8px; }
 .cmd.wide { width: 330px; }
@@ -1444,17 +1445,11 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
       <button id="ai-setup-close" class="ai-setup-close" type="button">Back to editor</button>
     </header>
     <div id="ai-connection-panel" class="ai-setup-body" role="tabpanel" aria-labelledby="ai-connection-tab" hidden>
-      <div class="ai-connection-overview">
-      <div class="ai-connection-intro"><h3>Connect your AI assistant</h3><p>Ask your assistant to build and edit models here. You can also create Gridfinity parts without connecting.</p></div>
-      <section class="ai-setup-current" aria-live="polite">
-        <span class="ai-setup-kicker">Connection status</span>
-        <strong id="ai-setup-state">Checking AI bridge</strong>
-        <p id="ai-setup-detail">Checking the local MCP bridge.</p>
+      <section class="ai-setup-current" aria-label="Connection status" aria-live="polite">
+        <strong id="ai-setup-state" class="ai-with-pictogram">Checking AI bridge</strong>
+        <p id="ai-setup-detail" hidden></p>
       </section>
-      <div id="ai-geometry-context"></div>
-      </div>
       <div class="ai-connection-setup">
-      <p class="ai-setup-note">Install JumpStart on your computer from <a href="https://github.com/martin-gomola/jumpstart-3d-studio#start-the-app" target="_blank" rel="noopener">GitHub</a>, start it with <code>make up</code>, then sign in to your AI client. No model API key is needed.</p>
       <div class="ai-client-picker" role="group" aria-label="Choose your AI client">
         <button type="button" data-client-choice="codex" aria-pressed="true">Codex</button>
         <button type="button" data-client-choice="claude" aria-pressed="false">Claude Code</button>
@@ -1462,29 +1457,23 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
         <button type="button" data-client-choice="antigravity" aria-pressed="false">Antigravity CLI</button>
       </div>
       <section class="ai-setup-client" data-ai-client="codex">
-        <h3>Codex</h3>
-        <p>From the JumpStart project root, run:</p>
-        <pre><code id="ai-setup-codex">make codex-install</code></pre>
-        <div class="ai-setup-copy-row"><button class="ai-setup-copy" type="button" data-copy-target="ai-setup-codex">Copy command</button></div>
-        <p>Restart Codex or open a new chat to load the plugin.</p>
+        <div class="ai-setup-command"><pre><code id="ai-setup-codex">make codex-install</code></pre>
+          <button class="ai-setup-copy" type="button" data-copy-target="ai-setup-codex">Copy command</button></div>
+        <p>Run in the JumpStart folder, then restart Codex or open a new chat.</p>
       </section>
       <section class="ai-setup-client" data-ai-client="claude" hidden>
-        <h3>Claude Code</h3>
-        <p>From the JumpStart project root, run:</p>
-        <pre><code id="ai-setup-claude">make claude-install</code></pre>
-        <div class="ai-setup-copy-row"><button class="ai-setup-copy" type="button" data-copy-target="ai-setup-claude">Copy command</button></div>
-        <p>Start a new Claude Code session to load the server and skill. Check the entry with <code>claude mcp get jumpstart</code>.</p>
+        <div class="ai-setup-command"><pre><code id="ai-setup-claude">make claude-install</code></pre>
+          <button class="ai-setup-copy" type="button" data-copy-target="ai-setup-claude">Copy command</button></div>
+        <p>Run in the JumpStart folder, then start a new Claude Code session.</p>
       </section>
       <section class="ai-setup-client" data-ai-client="cursor" hidden>
-        <h3>Cursor</h3>
-        <p>From the JumpStart project root, run:</p>
-        <pre><code id="ai-setup-cursor">make cursor-install</code></pre>
-        <div class="ai-setup-copy-row"><button class="ai-setup-copy" type="button" data-copy-target="ai-setup-cursor">Copy command</button></div>
-        <p>Restart Cursor or reload MCP servers in Cursor Settings to load the server and skill.</p>
+        <div class="ai-setup-command"><pre><code id="ai-setup-cursor">make cursor-install</code></pre>
+          <button class="ai-setup-copy" type="button" data-copy-target="ai-setup-cursor">Copy command</button></div>
+        <p>Run in the JumpStart folder, then restart Cursor or reload its MCP servers.</p>
       </section>
       <section class="ai-setup-client" data-ai-client="antigravity" hidden>
-        <h3>Antigravity CLI</h3>
-        <p>Add this entry to <code>~/.gemini/config/mcp_config.json</code>. Replace the sample path with the absolute path to this checkout:</p>
+        <div class="ai-setup-command ai-setup-config">
+        <button class="ai-setup-copy" type="button" data-copy-target="ai-setup-antigravity">Copy config</button>
         <pre><code id="ai-setup-antigravity">{
   "mcpServers": {
     "jumpstart": {
@@ -1493,11 +1482,16 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
     }
   }
 }</code></pre>
-        <div class="ai-setup-copy-row"><button class="ai-setup-copy" type="button" data-copy-target="ai-setup-antigravity">Copy config</button></div>
-        <p>In <code>agy</code>, run <code>/mcp</code> to check the connection.</p>
+        </div>
+        <p>Merge into <code>~/.gemini/config/mcp_config.json</code> and replace the sample with the absolute path to your JumpStart folder. Check with <code>/mcp</code> in <code>agy</code>.</p>
       </section>
       <p id="ai-setup-copy-status" class="ai-setup-copy-status" role="status" aria-live="polite"></p>
+      <details class="ai-setup-local">
+        <summary>Local setup</summary>
+        <p><a href="https://github.com/martin-gomola/jumpstart-3d-studio#start-the-app" target="_blank" rel="noopener">Install JumpStart</a>, run <code>make up</code>, and sign in to your AI client.</p>
+      </details>
       </div>
+      <div id="ai-geometry-context"></div>
     </div>
     <div id="ai-templates-panel" class="ai-setup-body ai-templates" role="tabpanel" aria-labelledby="ai-templates-tab"></div>
   </aside>

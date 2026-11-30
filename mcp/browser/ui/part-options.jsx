@@ -78,11 +78,11 @@ export function CompartmentFields({ id, texts, onText, onCommit, onEdit, invalid
   </div>;
 }
 
-export function PartDividerPositions({ id, message, draft, disabled, onCommit, showEmptyPlan = false }) {
+export function PartDividerPositions({ id, message, draft, disabled, onCommit, showEmptyPlan = false, quiet = false }) {
   if (!["columns", "rows", "wall", "compartmentsX", "compartmentsY"].every(key => numberValid(draft.fields[key], PART_LIMITS[key]))) return null;
   const bin = partState(draft);
   const dividers = { x: bin.compartmentsX - 1, y: bin.compartmentsY - 1 };
-  return <DividerPositionEditor id={id} message={message} bin={{ ...bin, dividers }} wall={bin.wall} disabled={disabled} onCommit={onCommit} showEmptyPlan={showEmptyPlan} />;
+  return <DividerPositionEditor id={id} message={message} bin={{ ...bin, dividers }} wall={bin.wall} disabled={disabled} onCommit={onCommit} showEmptyPlan={showEmptyPlan} quiet={quiet} />;
 }
 
 // `onPatch(patch, commit)` commits discrete choices at once; typed text commits through `onCommit` when the field changes.

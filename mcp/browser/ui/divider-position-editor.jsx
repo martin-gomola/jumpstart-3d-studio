@@ -13,7 +13,7 @@ function dividerBounds(values, index, span, wall) {
   return { min, max };
 }
 
-export function DividerPositionEditor({ id, message, bin, wall, disabled, onCommit, showEmptyPlan = false }) {
+export function DividerPositionEditor({ id, message, bin, wall, disabled, onCommit, showEmptyPlan = false, quiet = false }) {
   const positions = bin.dividerPositions || evenDividerPositions(bin.dividers);
   const spans = { x: axisSpan(bin, wall, "x"), y: axisSpan(bin, wall, "y") };
   const viewHeight = 1000 * bin.rows / bin.columns;
@@ -113,7 +113,9 @@ export function DividerPositionEditor({ id, message, bin, wall, disabled, onComm
       {positions.x.map((_, index) => line("x", index))}
       {positions.y.map((_, index) => line("y", index))}
     </svg>
-    <p id={`${id}-note`} className="ai-template-note">{xCount || yCount ? "Drag a divider or edit its distance from the inside wall. Front is at the bottom; each compartment needs at least 2 mm clear width." : "Set either compartment count above 1 to add a divider. New dividers start evenly spaced."}</p>
+    {(!quiet || xCount || yCount) ? <p id={`${id}-note`} className="ai-template-note">{xCount || yCount
+      ? quiet ? "Minimum clear width: 2 mm per compartment." : "Drag a divider or edit its distance from the inside wall. Front is at the bottom; each compartment needs at least 2 mm clear width."
+      : "Set either compartment count above 1 to add a divider. New dividers start evenly spaced."}</p> : null}
     <div className="drawer-divider-fields">
       {(["x", "y"]).map(axis => positions[axis].length > 0 && <section key={axis} className="drawer-divider-axis">
         <h4>{dividerAxis[axis].heading}</h4>

@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matrixForTransform } from "../plans/plan-geometry.js";
-import { binFootprint } from "../../shared/gridfinity-walls.js";
 import { numberValid } from "./field-text.js";
-import { MagnetControls, NumberField, WallControls, LabelWallControl } from "./controls.jsx";
-import { BinDimensions, CompartmentFields, FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
+import { MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress } from "./controls.jsx";
+import { FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
 import { createPartPlanner, PART_LIMITS, partFit, partReady, partState, partSummary, templatePlan } from "./part-planner.js";
 
 function supportedBaseplates(document) {
@@ -67,14 +66,16 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
   const baseplates = useMemo(() => active ? supportedBaseplates(document) : [], [active, document]);
   const [selection, setSelection] = useState(null);
   const [cell, setCell] = useState({ column: "1", row: "1" });
+  const [view, setView] = useState("3d");
   const [result, setResult] = useState(null), [retry, setRetry] = useState(0);
   const [lastValid, setLastValid] = useState(null);
   const [applying, setApplying] = useState(false), [notice, setNotice] = useState(null);
   const pending = useRef(null), camera = useRef({}), applyLock = useRef(false);
   const baseplateId = selection?.documentId === document.id ? selection.id : "";
   const baseplate = baseplates.find(entry => entry.id === baseplateId);
+  const accessSummary = [draft.openSides.length && `Open: ${draft.openSides.map(side => side[0].toUpperCase() + side.slice(1)).join(", ")}`, draft.labelWall && "Label wall", draft.fingerScoop && `Finger scoop: ${draft.fingerScoop}`].filter(Boolean).join(" · ") || "Open sides & access";
   const bin = partState(draft);
-  const summary = partSummary(draft);
+  const summary = partSummary(draft, magnets.valid);
   const fit = partFit(draft, magnets.valid, printArea);
   let formError = "", plan;
   if (!magnets.valid) formError = "Enter valid magnet pocket dimensions.";
@@ -139,7 +140,6 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
 
   const chooseBaseplate = id => { setSelection({ documentId: document.id, id }); setCell({ column: "1", row: "1" }); setNotice(null); };
   const setField = (key, value) => { planner.setField(key, value); setNotice(null); };
-  const fitsPrinter = (key, value) => !partFit({ ...draft, fields: { ...draft.fields, [key]: String(value) } }, magnets.valid, printArea).error;
   const location = (key, label, max) => <NumberField id={`standalone-bin-${key}`} label={label} text={cell[key]} limits={{ min: 1, max, step: 1 }}
     describedBy="standalone-bin-status" disabled={applying} onText={text => { setCell(old => ({ ...old, [key]: text })); setNotice(null); }} />;
 
@@ -158,67 +158,69 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
     </> : <p className="ai-template-note">Add or open a native upright Gridfinity baseplate to place this bin on its grid.</p>}
     {baseplateId && !baseplates.length && <button type="button" disabled={applying} onClick={() => chooseBaseplate("")}>No baseplate</button>}
   </details>;
-  const settings = <div className="ai-controls">
-    <fieldset><legend>Dimensions</legend>
-      <BinDimensions bin={bin} envelope={binFootprint(bin)} limits={{ columns: PART_LIMITS.columns.max, rows: PART_LIMITS.rows.max }}
-        disabled={applying} canIncrease={fitsPrinter} canUseHeight={units => fitsPrinter("heightUnits", units)}
-        onChange={(key, value) => setField(key, String(value))}
-        heightField={<NumberField id="standalone-bin-heightUnits" label="Body height (7 mm steps)" text={draft.fields.heightUnits}
-          limits={PART_LIMITS.heightUnits} describedBy="standalone-bin-status" disabled={applying}
-          invalid={!numberValid(draft.fields.heightUnits, PART_LIMITS.heightUnits) || undefined} onText={text => setField("heightUnits", text)} />} />
-      <p className="ai-template-note">{summary.dimensions}</p>
-      <label className="ai-template-field"><input type="checkbox" checked={draft.lip} disabled={applying}
-        onChange={event => { planner.setLip(event.target.checked); setNotice(null); }} />Stackable rim</label>
-    </fieldset>
-    <fieldset className="gridfinity-compartment-fields"><legend>Compartments</legend>
-      <CompartmentFields id="standalone-bin-compartments" texts={{ x: draft.fields.compartmentsX, y: draft.fields.compartmentsY }}
-        disabled={applying} describedBy="standalone-bin-status"
-        invalid={axis => !numberValid(draft.fields[`compartments${axis.toUpperCase()}`], PART_LIMITS.compartmentsX) || undefined}
-        onText={(axis, text) => setField(`compartments${axis.toUpperCase()}`, text)} />
-    </fieldset>
-    <WallControls id="standalone-bin-close-gaps" heading="Open sides" value={draft.openSides} closeGaps={draft.closeGaps} disabled={applying}
-      onChange={(sides, closeGaps) => { planner.setWalls(sides, closeGaps); setNotice(null); }}
-      onCloseGaps={value => { planner.setCloseGaps(value); setNotice(null); }} />
-    <LabelWallControl id="standalone-bin-label-wall" value={draft.labelWall} disabled={applying} frontOpen={draft.openSides.includes("front")} onChange={planner.setLabelWall} />
-    <FingerScoopControl value={draft.fingerScoop} slope={draft.fingerScoopSlope} openSides={draft.openSides} disabled={applying}
-      onChange={(side, slope) => { planner.setFingerScoop(side, slope); setNotice(null); }} />
+  const field = (key, label, id = key) => <NumberField id={`standalone-bin-${id}`} label={label} text={draft.fields[key]}
+    limits={PART_LIMITS[key]} describedBy="standalone-bin-status" disabled={applying}
+    invalid={!numberValid(draft.fields[key], PART_LIMITS[key]) || undefined} onText={text => setField(key, text)} />;
+  const { width, depth, height } = summary.guide;
+
+  return <form className="ai-template-form standalone-bin gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Standalone bin" onSubmit={event => event.preventDefault()} noValidate>
+    <div className="bin-toolbar">
+      <div className="bin-view-switch" role="group" aria-label="Preview view">
+        <button type="button" aria-pressed={view === "2d"} onClick={() => setView("2d")}>2D</button>
+        <button type="button" aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D</button>
+      </div>
+      <p className="bin-size-readout">{summary.validSize && `${width} × ${depth} × ${height.toFixed(1)} mm overall`}</p>
+      <button type="button" className="ai-template-primary" onClick={add} disabled={!current || !result?.preview || !!error || applying}>Add bin to document</button>
+    </div>
+    <div className="bin-inputs">
+      <fieldset><legend>Dimensions</legend>
+        {field("columns", "Width (cells)")}
+        {field("rows", "Depth (cells)")}
+        {field("heightUnits", "Height (× 7 mm)")}
+      </fieldset>
+      <fieldset><legend>Compartments</legend>
+        {field("compartmentsX", "Across width", "compartments-x")}
+        {field("compartmentsY", "Along depth", "compartments-y")}
+      </fieldset>
+    </div>
+    <div className="bin-stage" aria-label="Bin preview" role="region">
+      {active && view === "3d" && building && <PreviewProgress />}
+      <div className="bin-plan" hidden={view !== "2d"}>
+        <PartDividerPositions id="standalone-bin-divider" message="standalone-bin-status" draft={draft} disabled={applying}
+          showEmptyPlan quiet onCommit={value => { planner.setDividerPositions(value); setNotice(null); }} />
+      </div>
+      <div className="bin-model" hidden={view !== "3d"}>
+        {active && shown && <LiveBin preview={shown.preview} createPreviewView={createPreviewView}
+          camera={camera.current} baseplateId={shown.baseplateId} />}
+      </div>
+    </div>
+    <div className="bin-feedback">
+      <p id="standalone-bin-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>
+        {status}
+        {error && shown && shown !== result && view === "3d" ? " Showing the last valid model." : ""}
+      </p>
+      {current && result.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
+    </div>
+    <div className="bin-options" aria-label="Bin options" role="group">
+    <details className="ai-template-group">
+      <summary>{accessSummary}</summary>
+      <WallControls id="standalone-bin-close-gaps" heading="Open sides" value={draft.openSides} closeGaps={draft.closeGaps} disabled={applying}
+        onChange={(sides, closeGaps) => { planner.setWalls(sides, closeGaps); setNotice(null); }}
+        onCloseGaps={value => { planner.setCloseGaps(value); setNotice(null); }} />
+      <LabelWallControl id="standalone-bin-label-wall" value={draft.labelWall} disabled={applying} frontOpen={draft.openSides.includes("front")} onChange={planner.setLabelWall} />
+      <FingerScoopControl value={draft.fingerScoop} slope={draft.fingerScoopSlope} openSides={draft.openSides} disabled={applying}
+        onChange={(side, slope) => { planner.setFingerScoop(side, slope); setNotice(null); }} />
+    </details>
     <details className="ai-template-group">
       <summary>Construction &amp; magnets</summary>
+      <label className="ai-template-field"><input type="checkbox" checked={draft.lip} disabled={applying}
+        onChange={event => { planner.setLip(event.target.checked); setNotice(null); }} />Stackable rim</label>
       <ThicknessFields id="standalone-bin" texts={draft.fields} disabled={applying} describedBy="standalone-bin-status" onText={setField}
         invalid={name => !numberValid(draft.fields[name], PART_LIMITS[name]) || undefined} />
       <MagnetControls id="standalone-bin-magnets" value={state.draft.magnets} disabled={applying}
         onChange={planner.setMagnets} onValid={(valid, value) => { setMagnets({ valid, value }); setNotice(null); }} />
     </details>
     {baseplateChoice}
-  </div>;
-  const dividerEditor = <PartDividerPositions id="standalone-bin-divider" message="standalone-bin-status" draft={draft} disabled={applying}
-    showEmptyPlan onCommit={value => { planner.setDividerPositions(value); setNotice(null); }} />;
-
-  return <form className="ai-template-form standalone-bin gridfinity-workbench" hidden={hidden} aria-label="Standalone bin" onSubmit={event => event.preventDefault()} noValidate>
-    <div className="gridfinity-workbench-columns">
-      <section className="ai-template-review standalone-bin-stage gridfinity-compartment-stage" aria-label="Compartment design">
-        <div className="standalone-bin-views">
-          <div className="standalone-bin-plan">
-            <h3>Compartment layout</h3>
-            {dividerEditor}
-          </div>
-          <div className="ai-template-preview standalone-bin-live" aria-label="Live bin model">
-            {active && shown && <LiveBin preview={shown.preview} createPreviewView={createPreviewView}
-              camera={camera.current} baseplateId={shown.baseplateId} />}
-            {(building || shown && (!current || shown !== result)) && <p className="ai-template-note" role="status">
-              {building ? "Updating 3D model…" : "Showing the last valid model."}
-            </p>}
-          </div>
-        </div>
-      </section>
-      <section className="ai-template-settings" aria-label="Bin design settings">
-        {settings}
-        <div className="ai-template-submit">
-          {current && result.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
-          <p id="standalone-bin-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>{status}</p>
-          <button type="button" className="ai-template-primary" onClick={add} disabled={!current || !result?.preview || !!error || applying}>Add bin to document</button>
-        </div>
-      </section>
     </div>
   </form>;
 }

@@ -154,6 +154,13 @@ export function normalizeDrawerLayout(raw) {
   for (const stop of cornerSpacerParts(result, metrics)) checkPrintFit(result.printArea, Math.max(...stop.rectangles.map(rect => rect.width)), Math.max(...stop.rectangles.map(rect => rect.depth)), stop.height, stop.name);
   return result;
 }
+export function drawerBaseplateTile(drawer, metrics) {
+  const limit = baseplateTileLimits(drawer.printArea, metrics);
+  return drawer.cornerSpacers?.integrated && drawer.printArea
+    ? { columns: Math.max(1, limit.columns - 1), rows: Math.max(1, limit.rows - 1) }
+    : limit;
+}
+
 export function drawerParts(raw) {
   const drawer = normalizeDrawerLayout(raw), m = drawerMetrics(drawer), parts = [];
   const part = (id, kind, x, y, columns, rows, extra = {}) => ({ id, type: "gridfinity", kind, columns, rows,
@@ -163,10 +170,7 @@ export function drawerParts(raw) {
       ...(bin.fingerScoop ? { fingerScoop: bin.fingerScoop, ...(bin.fingerScoopSlope ? { fingerScoopSlope: bin.fingerScoopSlope } : {}) } : {}),
       ...(bin.dividerPositions ? { dividerPositions: bin.dividerPositions } : {}),
       ...(bin.pockets ? { pockets: bin.pockets.map(pocket => binPocketOperation(drawer, bin, pocket)) } : {}) }));
-  const tileLimit = drawer.includeBaseplate ? baseplateTileLimits(drawer.printArea, m) : { columns: 4, rows: 4 };
-  const tile = drawer.cornerSpacers?.integrated && drawer.printArea
-    ? { columns: Math.max(1, tileLimit.columns - 1), rows: Math.max(1, tileLimit.rows - 1) }
-    : tileLimit;
+  const tile = drawer.includeBaseplate ? drawerBaseplateTile(drawer, m) : { columns: 4, rows: 4 };
   const clips = baseplateClipLayout(drawer, m, tile);
   const integratedSpacers = drawer.cornerSpacers?.integrated ? cornerSpacerParts(drawer, m) : [];
   if (drawer.includeBaseplate) for (let y = 0; y < m.rows; y += tile.rows) for (let x = 0; x < m.columns; x += tile.columns) {

@@ -14,13 +14,25 @@ const views = ["drawer", "layout", "part", "settings", "connection", "open-walls
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const view of views) {
-    const page = await browser.newPage(), errors = [];
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } }), errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(pathToFileURL(`${harness}/${view}.html`).href);
     await page.waitForFunction(() => document.body.dataset.uiReady === "true");
     assert(await page.getByRole("dialog").isVisible(), `${view}: panel did not render`);
     assert(await page.getByRole("button").count() > 0, `${view}: no controls rendered`);
     assert.deepEqual(errors, [], `${view}: panel startup errors`);
+    if (view === "open-walls") {
+      const sidebar = page.getByRole("complementary", { name: "Drawer settings" });
+      await sidebar.locator("#drawer-close-gaps").scrollIntoViewIfNeeded();
+      assert(await sidebar.evaluate(element => element.scrollTop > 0), "Expected the open-walls sidebar to scroll");
+      const close = page.getByRole("button", { name: "Back to editor" });
+      assert(await close.evaluate(button => {
+        const { left, right, top, bottom } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+      }), "Scrolled drawer settings obscured Back to editor");
+      await close.click();
+      assert(await page.getByRole("dialog").isHidden(), "Back to editor did not close the workspace");
+    }
     await page.close();
   }
 } finally { await browser.close(); }

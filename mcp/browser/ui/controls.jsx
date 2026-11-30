@@ -13,6 +13,10 @@ export function Labelled({ icon, children }) {
   </>;
 }
 
+export function PreviewProgress() {
+  return <div className="preview-progress" role="status"><span>Building 3D preview…</span></div>;
+}
+
 export function WorkspaceViewSwitch({ label, value, onChange, previewDisabled = false }) {
   return <div className="ai-template-shapes" role="group" aria-label={label}>
     <button type="button" className="ai-with-pictogram" aria-pressed={String(value === "design")} onClick={() => onChange("design")}>
@@ -115,7 +119,7 @@ export function WallControls({ id, heading, value = [], closeGaps = false, disab
   const sides = normalizeOpenSides(value), flush = closeGaps && sides.length > 0;
   return <section className="ai-template-group ai-wall-controls">
     {heading && <h4>{heading}</h4>}
-    <p className="ai-template-note">Open matching sides on neighbouring bins for long items. Each part prints separately. Standard edges retain a small seam.</p>
+    <p className="ai-template-note">Match facing openings for long items. Each bin prints separately.</p>
     <div className="ai-template-fields ai-wall-choices" role="group" aria-label="Open sides">
       {BIN_SIDES.map(side => {
         const open = sides.includes(side);
@@ -134,7 +138,7 @@ export function WallControls({ id, heading, value = [], closeGaps = false, disab
       <input id={id} type="checkbox" checked={flush} disabled={disabled || !sides.length} aria-describedby={`${id}-note`} onChange={event => onCloseGaps(event.target.checked)} />
       <span>Close gaps on open sides</span>
     </label>
-    <p id={`${id}-note`} className="ai-template-note">Square ends meet at the grid boundary above the base. Enable on both neighbours. No connector; printed fit needs checking.</p>
+    <p id={`${id}-note`} className="ai-template-note">Square the ends at the grid boundary. Enable on both bins; no connector is added.</p>
   </section>;
 }
 
@@ -215,6 +219,6 @@ export function DimensionGuide({ title, note, width, depth, height, edgeMargin =
         <text x="260" y="325" textAnchor="middle">{heightText}</text>
       </g>
     </svg>
-    <p className="ai-template-note">{note}</p>
+    {note && <p className="ai-template-note">{note}</p>}
   </section>;
 }

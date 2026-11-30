@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDrawerPlanner, drawerStatus } from "../browser/ui/drawer-planner.js";
 import { numberValid } from "../browser/ui/field-text.js";
+import { drawerParts } from "../shared/drawer-layout.js";
 
 const memoryStorage = () => { const data = new Map(); return { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }; };
 
@@ -11,6 +12,16 @@ test("number validity follows HTML min, max and step rules", () => {
   assert.equal(numberValid("0.25", { min: 0, max: 1, step: 0.1 }), false);
   assert.equal(numberValid("881.99", { min: 42, max: 881.99 }), true);
   assert.equal(numberValid("13", { min: 14 }), false);
+});
+
+test("valid drawer measurements collapse into an editable summary before the first bin", () => {
+  const planner = createDrawerPlanner({ request: async () => { throw new Error("unused"); }, storage: memoryStorage() });
+  planner.example();
+  assert.equal(planner.getState().measureOpen, false);
+  assert.equal(planner.getState().measurementsCollapsed, true);
+
+  planner.setMeasureOpen(true);
+  assert.equal(planner.getState().measureOpen, true);
 });
 
 test("drawer planner edits a draft with undo, redo and placement checks without the DOM", () => {
@@ -92,4 +103,42 @@ test("drawer planner keeps bin limits and printer area as browser preferences", 
   const next = createDrawerPlanner({ request: async () => ({}), storage });
   assert.deepEqual(next.getBinLimits(), { columns: 3, rows: 3 });
   assert.equal(next.getPrintArea().width, 256);
+});
+
+test("new drawer drafts default to top clips only when baseplates have joints", async () => {
+  const definitions = [];
+  const planner = createDrawerPlanner({
+    storage: memoryStorage(),
+    request: async (action, args) => {
+      if (action === "get_document") return { revision: 1 };
+      if (action === "preview_model") {
+        definitions.push(args.plan.operations[0]);
+        return { valid: true, previewId: "test", bodies: [] };
+      }
+      throw new Error(action);
+    },
+  });
+  const status = () => drawerStatus(planner.getState().draft);
+  planner.example();
+  assert.equal(status().clips, true);
+  await planner.preview();
+  assert.ok(drawerParts(definitions.at(-1)).some(part => part.type === "baseplateClip"));
+
+  planner.setDimension("width", 168);
+  planner.setDimension("depth", 168);
+  assert.equal(status().canJoinBaseplates, false);
+  assert.equal(status().clips, false);
+  await planner.preview();
+  assert.equal(definitions.at(-1).baseplateClips, false);
+
+  planner.setDimension("width", 210);
+  assert.equal(status().clips, true);
+  planner.setClips(false);
+  planner.setBaseplate(false);
+  planner.setBaseplate(true);
+  planner.setDimension("width", 252);
+  assert.equal(status().canJoinBaseplates, true);
+  assert.equal(status().clips, false);
+  await planner.preview();
+  assert.equal(definitions.at(-1).baseplateClips, false);
 });

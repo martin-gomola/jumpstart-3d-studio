@@ -1,32 +1,26 @@
 # AI workspace
 
-The desktop AI workspace separates client connection setup from feature generators.
-Gridfinity serves makers arranging useful storage in a measured drawer or creating
-individual bins, baseplates and inserts. Drawer and standalone-bin creation share
-a workbench layout. The drawer grid handles placement and the standalone bin
-plan handles compartment editing beside the live 3D model. The inspector
-keeps the same labels and order for shared bin settings. A current, inspected 3D
-preview precedes the explicit action that adds the result to the document.
+The Maker workspace supports measured drawer layouts, standalone Gridfinity
+parts, printer setup, and AI client connection. Its design belongs to this
+workspace; the CAD editor's ribbon and manual-tool composition are not its visual
+template. Start each task with its essential decisions and keep the plan or live
+model prominent. Group less frequent options by the physical change they make.
+Show only copy that clarifies a constraint, a result, an error, or recovery.
 
-Use the existing editor theme variables and `mcp/tokens/ai-status.json`. Keep the
-CAD palette, typefaces, control states, and keyboard focus conventions. The
-desktop workspace has independently scrollable settings and model-review columns.
-The AI workspace fills the viewport below the main app header, with a 28 rem
-settings column and an expanding layout/preview area on desktop. Cap the column
-against the available workspace at intermediate widths and enlarged text sizes;
-let field groups respond to their container width instead of the window alone.
-Create and AI connection share this full width. Create opens by default; no AI
-connection is required to use the generators. On wide desktop, keep the workspace
-title, tabs, current generator title, workflow switch and Back to editor action on
-one compact header row at 90 rem and wider, matching the editor toolbar height.
-Hide generator context on the AI connection tab without
-changing the header height. At narrower widths, keep generator context in its own
-content row and retain the explanatory lead. Switching tabs must not resize or
-shift the panel.
-Keep the main mode switch available. Covered CAD regions are inert until the
-workspace closes; preserve their prior inert state, scene and document. Back to
-editor, Escape and choosing a CAD mode restore access. Workspace keys must not
-trigger hidden CAD edits; the explicit project Save shortcut remains available.
+Use `mcp/tokens/ai-status.json` as the AI workspace's visual token owner. It may
+use a different layout and density from the CAD editor while preserving readable
+theme contrast, keyboard focus, and clear selected/disabled/error states. Let task
+content and available space determine panel width, grouping, and scroll behavior;
+do not enforce a fixed column size or copy the editor's control density. Keep the
+canvas flexible on wide screens. On narrow screens, keep primary controls close
+to the plan or model and keep the main action reachable without covering focused content.
+
+Create and AI connection remain separate. Create opens by default, and no AI
+connection is required to use the local generators. The current task stays clear
+in the header; changing tasks must not resize or shift the workspace. Keep Back to
+editor, Escape, and selecting a CAD mode as reliable exit paths. Covered CAD
+regions stay inert until exit; preserve their prior inert state, scene, document,
+and project Save shortcut. Workspace keys must not trigger hidden CAD edits.
 
 Disclosure rows use full-row pointer targets, a trailing chevron, and distinct
 open/hover/focus states. Inputs use the stronger neutral boundary on a recessed
@@ -87,26 +81,28 @@ choosing a CAD mode closes the AI workspace.
 - Reveal the selected bin's name, footprint, height and Stackable rim option initially.
   Keep compartment counts in the settings panel. New divider positions start evenly
   spaced; show a top-down editor with draggable, keyboard-operable
-  handles and explicit millimetre fields measured from the left/front inside walls. Put
-  construction settings under Advanced. Show physical millimetres alongside cells.
-- Selecting a bin collapses drawer measurements and reveals the inspector near the
-  top of the settings column. Keep its bin name and Rotate/Duplicate/Remove actions
-  sticky while scrolling. Do not move the layout or steal board keyboard focus,
-  and do not reset inspector scrolling during field edits.
-- Both creation tasks show a narrow settings panel beside the work area. On wide
-  screens the panel is on the left. On narrow screens it follows the canvas. Keep the
-  drawer's Design / 3D preview switch close to the canvas and document actions
-  in the settings panel. Standalone bin puts optional baseplate placement in
-  settings and keeps Add bin to document in the action footer. Keep
+  handles and explicit millimetre fields measured from the left/front inside walls.
+  Keep infrequent construction settings under a named disclosure. Show physical
+  millimetres alongside cells.
+- Activating a bin opens its editor beside the preview on wide screens and
+  beneath a pinned preview on narrow screens. Keep its
+  Rotate/Duplicate/Remove actions within that editor and keep the drawer
+  measurements available in the drawer settings.
+- Let the task set the balance between controls and work area. Put controls beside
+  the canvas on wide screens; show the plan or model before settings on narrow
+  screens. Avoid competing nested scroll areas. Keep document actions in a stable
+  footer and preserve the drawer's Design / 3D preview switch near the canvas.
+  Standalone bin keeps optional baseplate placement below the preview and Add bin to
+  document in the preview toolbar. Keep
   the last valid model visible during rebuilding, label it while out of date,
   and highlight the scoop wall on the plan and the rendered geometry.
   Edit compartment layout opens the selected drawer bin on the canvas with the
   same drag handles, arrow keys and millimetre fields as Standalone bin.
-- Use the same width and depth steppers and body height presets for drawer bins
-  and standalone bins. Show footprint measurements in millimetres beside the
-  cell counts and keep exact height in 7 mm steps under More heights.
-- Collapse measured drawer dimensions into an editable summary after bins are
-  added, so selected-bin controls stay near the grid instead of below setup fields.
+- Keep width and depth in cells and body height in 7 mm steps. The drawer
+  inspector offers steppers and presets. Standalone bin offers direct entry with
+  the overall footprint and height in millimetres in the preview toolbar.
+- Open all three dimension fields during setup. After setup, show their values
+  in a compact disclosure in the settings panel.
 - Keep draft undo separate from native document undo. Planner navigation must not
   trigger editing shortcuts on CAD objects behind the panel.
 - Keep layout and 3D review in the same workspace. Geometry is generated by typed
@@ -120,17 +116,16 @@ choosing a CAD mode closes the AI workspace.
   imply an unapplied draft is already saved in the project.
 - Keep magnet pockets optional and off by default. Show pocket dimensions, not
   ambiguous magnet diameters, and account for the magnetic carrier's added height
-  in drawer-fit checks. Place these controls under More bin options/Advanced.
+  in drawer-fit checks. Place these controls under construction settings.
 
 ## Pictograms and control width
 
-Use the wider shared control-column token for the drawer, part and printer views.
-Keep the working canvas flexible and retain the stacked narrow layout. Supplement
-main navigation, drawer measurements and common spatial actions with the editor's
-SVG pictograms. Keep their text labels and accessible names; hide decorative
-icons from assistive technology and inherit each control's theme/state color.
-Use a consistent icon box and label alignment. Numeric entry and height choices
-remain text controls, rather than accumulating decorative icons.
+Size control groups to their labels and decisions instead of a shared fixed column.
+Keep the working canvas flexible. Use the editor's SVG pictograms only where they
+help distinguish navigation or spatial actions; retain text labels and accessible
+names, hide decorative icons from assistive technology, and inherit theme/state
+colors. Keep icon boxes aligned. Numeric entry and height choices remain text
+controls.
 
 ## Beginner controls and review
 
@@ -247,10 +242,6 @@ invalidation. The note reports the extra 4.4 mm and actual bin height; the compl
 stack must still be checked against the drawer. Opening all sides removes every
 rim, which the note states explicitly. Insert blanks do not expose this option.
 
-The desktop settings scroller reserves the measured sticky bin-header height so
-keyboard-focused controls remain visible even when the header wraps.
-
-
 ## Flush joins for open-sided bins
 
 Open sides includes **Close gaps on open sides** in both drawer and single-part
@@ -270,16 +261,62 @@ Use Width (X), Depth (Y) and Height (Z), with stronger tabular numbers. Keep the
 summary at its intrinsic width and let pairs wrap on narrow screens or enlarged
 text. Preserve the numeric value and its millimetre unit together.
 
-## Drawer workspace hierarchy
+## AI workspace hierarchy
 
-The user-approved 1586 × 992 drawer-workspace reference is the visual contract for this screen. Use system UI type, the shared 32 rem `workspaceSettingsWidth` column, aligned full-height outer panels, and a bordered measurement card containing the initial Preview action. Width/depth share a row; usable height and drawer name have full rows. Swap remains a secondary action. The completed-layout Preview action stays in the existing fixed action footer.
+The workspace opens on a creation task. Each task owns one main work area,
+the controls needed to change it, and one primary action for the current state.
+Printer settings and AI connection are separate tasks.
 
-Create/AI connection use text tabs with an active underline; retain labels, keyboard navigation and ids. Drawer/printer settings use one quiet segmented group. The three progress labels sit below numbered circles, connected between steps. Place the large open-drawer illustration, guidance and labelled example at a stable offset beneath the steps; never vertically center the whole guide in an arbitrarily tall pane.
+| Task | Main work area | Primary action |
+| --- | --- | --- |
+| Standalone bin | Bin preview with switchable 2D plan and 3D model | Add bin to document |
+| Drawer layout | One preview with a measurement diagram, 2D grid or 3D review | Add bin in 2D, Add or Update layout after 3D review |
+| Printer settings | Build envelope and usable area | Save settings |
+| AI connection | Connection state and the selected client's configuration | Copy setup command |
 
-Use the generated open-drawer asset as an illustration, not validated model geometry. Preserve the actual Studio branding and working CAD app bar, the native plan/preview/apply/undo contracts, saved layouts, field ids, and selected-bin inspection. Input boundaries retain the existing accessible contrast even where the visual reference is fainter. Other generator dimension diagrams are unchanged.
+AI connection places live status above the client picker. Show one setup
+command or configuration at a time with its copy action. Keep local install
+steps and geometry context accessible below the client setup.
 
-Stack the workspace based on its container width in rem units. Narrow screens and enlarged text use content scrolling; short windows must allow each field and Preview to be scrolled into view without overlap. Both preview buttons share one renderer and only the action appropriate to the current measurement state is visible.
+Switching sections keeps drafts for the current document and reuses any valid
+drawer preview. Selecting Create again returns to the workflow controls, even
+after scrolling on a narrow screen.
 
-The narrow header owns both rows of navigation; keep tab/close labels on one line and allow whole groups to wrap at enlarged text sizes. Progress and layout controls stay outside the scrolling board area, so they cannot be clipped or cover one another. Reset the guide scroll only when measurement readiness becomes false; do not move the board when selecting bins. At shorter desktop heights, use compact field spacing and a bottom scroller inset to keep Preview reachable.
+Printer settings keeps the print area fields and bin limits in one panel. Its
+preview shows the usable area after edge reserve, the baseplate tile size, and
+the maximum bin footprint. The panel scrolls beside the preview on wide screens.
+On narrow screens the preview stays pinned while the fields scroll past it.
 
-The CAD toolbar height consumes the same `panelTop` token as the workspace overlay, so enlarged text cannot leave the ribbon visible between them. Normal-size toolbar geometry remains 46 px.
+Standalone bin uses a single preview with 2D and 3D views. The 2D view edits
+divider positions and the 3D view displays the generated model. The preview
+toolbar shows the overall dimensions and Add bin to document. Width, depth,
+height and both compartment counts sit above the preview in either view.
+Access, construction and baseplate placement open below it.
+
+Drawer layout uses the same preview and toolbar. Add bin and Fill gaps stay
+above the preview. The 3D switch builds or
+reopens a review. Drawer details, the selected bin, baseplates, spacers and saved
+layouts scroll independently of the preview on wide screens. On narrow screens
+the preview stays pinned while the user scrolls through settings.
+
+There is no screenshot-composition contract. Build around the active task: keep
+dimensions and compartments easy to scan, reveal access and construction options
+in clearly named groups, and place fit/geometry feedback beside the result it
+describes. Remove step-by-step copy when visible controls already communicate the
+next action. Keep units, actual constraints, errors, and recovery instructions.
+
+The task layout adapts to the available container. On wide views, controls and
+plan/model review sit side by side; on narrow views, the working object comes
+first. Use one intentional scroll region per panel and keep the current action
+visible. A selected option remains identifiable when its group is collapsed.
+
+Keep Create and AI connection separate. Within Create, Drawer layout, Standalone
+bin, and Printer & settings are distinct tasks. Use the same labels and order for
+shared bin settings across entry points. Put only task-critical controls on the
+main path; less frequent controls stay available under concise, outcome-based
+disclosures. Feedback and primary action follow the current state.
+
+Preserve Studio branding and the working CAD app bar, saved layouts, field ids,
+selected-bin inspection, theme contrast, keyboard behavior, and the native
+plan/preview/inspect/apply/undo contracts. Generated diagrams remain guides, not
+validated geometry. Keep stale-preview guards and never imply physical print fit.
