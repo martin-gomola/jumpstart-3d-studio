@@ -277,24 +277,29 @@ const isSolidPanel = file => /^Panel-[\d.]+U-Solid$/.test(file);
 // and a circle would not stair-step here either. The hexagon buys a consistent design language, a
 // stiffer web between holes, and an opening that still prints clean if a wall is ever stood up,
 // where a circle's top arc would need bridging.
-// The layout is the design: a square-pitch field, cut as a HUD window whose corners step in at
-// 45 degrees, `corner` holes deep, the same chamfer the rack's vertical edges carry. Across flats
-// 10 mm on a 14 mm pitch leaves a 2.4 mm web at the hex points and 4 mm at the flats, several
-// perimeters at any sane nozzle. The 24 mm margin keeps clear of the screw bosses and the stacking
-// rims, and the tallest 6U wall stays under the 200 holes one pattern allows.
+// The layout is the design: a honeycomb (every other row shifted half a pitch), cut as a window
+// whose corners step in at 60 degrees, `corner` holes deep. Every hole sits 14 mm from all six
+// neighbours, so for the same web it fits more holes than a square grid, and the webs run three
+// ways, which stiffens the wall. Across flats 10 mm leaves a 2.4 mm web at the hex points and
+// 4 mm at the flats, several perimeters at any sane nozzle. The 24 mm margin keeps clear of the
+// screw bosses and the stacking rims, and the tallest 6U wall stays under the 200 holes one
+// pattern allows.
 export const VENT = { width: 10, pitch: 14, margin: 24, corner: 2, max: 200 };
+const VENT_ROW = VENT.pitch * Math.sqrt(3) / 2;
 
 // Hole centres [across, up] from the middle of a width x height face, whole holes only.
 export function ventPoints(width, height) {
-  const reach = VENT.width / Math.sqrt(3), fit = span => Math.max(0, Math.floor((span - 2 * (VENT.margin + reach)) / VENT.pitch) + 1);
-  const cols = fit(width), rows = fit(height);
-  if (cols < 2 || rows < 2) return [];
-  // A corner never eats more than leaves a straight run of at least one hole on every side.
-  const corner = Math.min(VENT.corner, Math.floor((Math.min(cols, rows) - 1) / 2));
+  const reach = VENT.width / Math.sqrt(3), room = span => span - 2 * (VENT.margin + reach);
+  const cols = Math.max(0, Math.floor(room(width) / VENT.pitch) + 1);
+  // An odd row count puts a full row on both edges, so the window is symmetric top to bottom.
+  let rows = Math.max(0, Math.floor(room(height) / VENT_ROW) + 1);
+  if (rows % 2 === 0) rows--;
+  if (cols < 3 || rows < 1) return [];
+  const corner = Math.min(VENT.corner, (rows - 1) / 2, Math.floor((cols - 1) / 2));
   const points = [];
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    if (Math.min(i, cols - 1 - i) + Math.min(j, rows - 1 - j) < corner) continue;
-    points.push([(i - (cols - 1) / 2) * VENT.pitch, (j - (rows - 1) / 2) * VENT.pitch]);
+  for (let j = 0; j < rows; j++) {
+    const n = j % 2 ? cols - 1 : cols, drop = Math.max(0, corner - Math.min(j, rows - 1 - j));
+    for (let i = drop; i < n - drop; i++) points.push([(i - (n - 1) / 2) * VENT.pitch, (j - (rows - 1) / 2) * VENT_ROW]);
   }
   return points.slice(0, VENT.max);
 }
@@ -305,6 +310,39 @@ const FACE_DIR = { 0: "-y", 90: "+x", 180: "+y", "-90": "-x" };
 // so a run is that much shorter than its slot count. Print it skin side down: the bed face is
 // the one that comes out smooth, and on this part that face is the one people see.
 export function shellFootprint(run) { return run.units * MICROLAB.unit - 0.05; }
+
+// The shell prints show face down, so its face edges are first layers. A 0.5 mm reveal on all four
+// takes off the elephant's foot that would otherwise flare into the column beside it, and leaves
+// the thin shadow line that hides a height step between neighbours. The grooves are the accent
+// lines, in shadow rather than colour: on the bed they are a 1 mm gap in the first layers under a
+// 1 mm bridge, so they print clean with no filament change.
+export const REVEAL = 0.5;
+export const GROOVE = { width: 1, depth: 0.6, inset: 12, length: 140 };
+function faceFinish(prefix, run, angle, at) {
+  const half = MICROLAB.footprint / 2, edge = SHELL.width / 2, s = REVEAL * Math.SQRT2;
+  const bottom = FRAME.slotBase + run.z * MICROLAB.unit, h = shellFootprint(run);
+  const alongX = angle % 180 === 0, axis = alongX ? "X" : "Y", k = alongX ? 0 : 1;
+  // Each cut is one primitive patterned twice; a box turns about its base centre, so the
+  // 45 degree ones are stepped back by half their height to centre them on the edge.
+  const primitives = [], operations = [], members = [];
+  const twice = (id, axisName, spacing) => { operations.push({ id: `${id}-pair`, type: "pattern", source: id, mode: "linear", axis: axisName, count: 2, spacing }); members.push(`${id}-pair`); };
+  // Vertical edges: start from the one nearer the world origin side of the pattern axis.
+  const sides = [at([-edge, -half], bottom - 1), at([edge, -half], bottom - 1)].sort((p, q) => p[k] - q[k]);
+  primitives.push({ id: `${prefix}reveal-side`, kind: "box", parameters: { w: s, d: s, h: h + 2 }, position: sides[0], rotation: [0, 0, 45] });
+  twice(`${prefix}reveal-side`, axis, SHELL.width);
+  const e = at([0, -half], bottom), lift = s / 2 * Math.SQRT1_2;
+  primitives.push({ id: `${prefix}reveal-edge`, kind: "box",
+    parameters: alongX ? { w: SHELL.width + 2, d: s, h: s } : { w: s, d: SHELL.width + 2, h: s },
+    position: alongX ? [e[0], e[1] + lift, e[2] - lift] : [e[0] - lift, e[1], e[2] - lift], rotation: alongX ? [45, 0, 0] : [0, 45, 0] });
+  twice(`${prefix}reveal-edge`, "Z", h);
+  if (h - 2 * GROOVE.inset > GROOVE.width * 4) {
+    primitives.push({ id: `${prefix}groove`, kind: "box", parameters: { w: GROOVE.length, d: GROOVE.depth * 2, h: GROOVE.width },
+      position: at([0, -half], bottom + GROOVE.inset - GROOVE.width / 2), rotation: [0, 0, angle] });
+    twice(`${prefix}groove`, "Z", h - 2 * GROOVE.inset);
+  }
+  operations.push({ id: `${prefix}finish`, type: "group", members, operation: "union" });
+  return { primitives, operations, tool: `${prefix}finish` };
+}
 
 export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0 } = {}) {
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
@@ -323,6 +361,9 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   const target = `${prefix}panel-1`;
   for (let i = 2; i <= n; i++) operations.push({ id: `${prefix}join-panel-${i}`, type: "combine", target, tool: `${prefix}panel-${i}`, operation: "join" });
   operations.push({ id: `${prefix}join-skin`, type: "combine", target, tool: skin, operation: "join" });
+  const finish = faceFinish(prefix, run, angle, at);
+  primitives.push(...finish.primitives);
+  operations.push(...finish.operations, { id: `cut-${finish.tool}`, type: "combine", target, tool: finish.tool, operation: "cut" });
   // One pattern instead of a primitive per hole: the plan caps primitives at 64.
   const points = ventPoints(SHELL.width, run.units * MICROLAB.unit - SHELL.gap);
   if (points.length) operations.push({ id: `${prefix}vents`, type: "holePattern", target, face: FACE_DIR[angle],
@@ -481,7 +522,19 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6) {
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
     put(entry.file, [...turn([0, -half + depth / 2], angle), slot(entry.z)], [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)]);
   }
-  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", primitives, operations };
+  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", ...shareCornerTrim(primitives, operations) };
+}
+
+// Every part is trimmed by the same diamond, so the assembly keeps one and reuses it: each use but
+// the last keeps the tool. Eight copies would otherwise eat an eighth of the plan's 64 primitives.
+function shareCornerTrim(primitives, operations) {
+  const trims = new Set(primitives.filter(p => p.id.endsWith("corner-trim")).map(p => p.id));
+  if (trims.size < 2) return { primitives, operations };
+  const [shared] = trims, uses = operations.filter(op => op.type === "combine" && trims.has(op.tool));
+  return {
+    primitives: primitives.filter(p => p.id === shared || !trims.has(p.id)),
+    operations: operations.map(op => uses.includes(op) ? { ...op, tool: shared, ...(op === uses.at(-1) ? {} : { keepTool: true }) } : op),
+  };
 }
 
 export function assemblyFiles(plan) {

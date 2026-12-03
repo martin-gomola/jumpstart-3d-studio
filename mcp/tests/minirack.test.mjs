@@ -205,8 +205,34 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     const span = k => Math.max(...world.map(p => p[k])) - Math.min(...world.map(p => p[k]));
     const across = angle === 0 || angle === 180 ? 0 : 1;
     assert.ok(Math.abs(span(across) - 140) < 0.1, `angle ${angle} width span ${span(across)}`);
-    assert.ok(Math.abs(span(2) - (new Set(points.map(p => p[1])).size - 1) * 14) < 0.1, `angle ${angle} height span ${span(2)}`);
+    const up = points.map(p => p[1]);
+    assert.ok(Math.abs(span(2) - (Math.max(...up) - Math.min(...up))) < 0.1, `angle ${angle} height span ${span(2)}`);
     assert.ok(span(1 - across) < 0.1, `angle ${angle}: holes leave the face plane`);
+  }
+
+  // The reveal and the grooves take material off the show face only: same outside size, less volume.
+  {
+    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
+    for (const angle of [0, -90]) {
+      const full = shellPlan(run, ids, { angle });
+      const plain = { ...full, primitives: full.primitives.filter(p => !/reveal|groove/.test(p.id)),
+        operations: full.operations.filter(op => !/reveal|groove|finish/.test(op.id)) };
+      const volume = plan => {
+        const doc = { id: "finish", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+        const compiled = buildModelPlan(doc, plan);
+        const body = compiled.document.bodies.find(entry => entry.id === compiled.createdBodyIds[0]);
+        const [result] = kernel.buildBodies([{ id: `finish-${angle}`, rev: Math.random().toString(), node: body.node }]);
+        assert.equal(result.ok, true, result.error);
+        const mesh = inspectTriangleMesh(result.mesh);
+        assert.equal(mesh.disconnectedComponents, 1, `finish ${angle}`);
+        return { bbox: result.mesh.bbox, volume: Math.abs(mesh.signedVolume) };
+      };
+      const cut = volume(full), base = volume(plain);
+      for (let k = 0; k < 3; k++) assert.ok(Math.abs((cut.bbox.max[k] - cut.bbox.min[k]) - (base.bbox.max[k] - base.bbox.min[k])) < 0.05, `angle ${angle} axis ${k} moved`);
+      // Four 0.5 mm reveals and two 140 x 1 x 0.6 mm grooves: roughly 0.6 cm3, never more than a few.
+      const removed = base.volume - cut.volume;
+      assert.ok(removed > 100 && removed < 3000, `angle ${angle} removed ${removed} mm3`);
+    }
   }
 
   // The cable panel: hex notches cut through the top edge, so a moulded plug can pass.
@@ -367,4 +393,18 @@ test("the cable panel is a screwed stock panel with a chosen number of hex openi
     const centres = notches.map(notch => notch.position[0]).sort((a, b) => a - b);
     for (let i = 1; i < centres.length; i++) assert.ok(centres[i] - centres[i - 1] > 22, `notch spacing ${centres}`);
   }
+});
+
+test("the heaviest rack stays inside one plan's primitive and operation budget", () => {
+  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, shell: "mono", columns: "6U", fan: true });
+  assert.deepEqual(plan.errors, []);
+  const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
+  const assembly = rackAssemblyPlan(plan, ids);
+  assert.ok(assembly.primitives.length <= 64, `${assembly.primitives.length} primitives`);
+  assert.ok(assembly.operations.length <= 128, `${assembly.operations.length} operations`);
+  // One shared corner trim, consumed only by its last use.
+  const trims = assembly.primitives.filter(p => p.id.endsWith("corner-trim"));
+  assert.equal(trims.length, 1);
+  const uses = assembly.operations.filter(op => op.tool === trims[0].id);
+  assert.ok(uses.length >= 8 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
 });
