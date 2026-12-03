@@ -412,8 +412,8 @@
 .drawer-resize { inline-size: min(30%, var(--ai-status-target)); block-size: min(40%, var(--ai-status-target)); }
 @container drawer-workspace (min-width: 52rem) {
   .sidebar-toggle { display: inline-flex; }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings).single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings) .drawer-work-area {
+  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace).single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
+  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace) .drawer-work-area {
     flex: 1 1 0; min-block-size: 0;
     grid-template-columns: minmax(0,1fr) minmax(16rem, 23%);
     grid-template-rows: minmax(0,1fr);
@@ -426,7 +426,7 @@
   .drawer-stage .bin-model, .drawer-stage .ai-preview-content { grid-template-rows: minmax(0,1fr); }
   .drawer-stage :is(.ai-preview-content, .ai-preview-viewer, .ai-preview-canvas) { min-block-size: 0; }
   .printer-settings .drawer-work-area { grid-template-columns: minmax(0,1fr) minmax(20rem, 25%); }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings) .drawer-work-area[data-sidebar-open="false"] {
+  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace) .drawer-work-area[data-sidebar-open="false"] {
     grid-template-columns: minmax(0,1fr);
   }
   .drawer-work-area[data-sidebar-open="false"] > .drawer-sidebar { display: none; }
@@ -491,3 +491,13 @@
   }
   .gridfinity-workbench .ai-preview-canvas { grid-column: 1 / -1; align-self: stretch; }
 }
+
+/* Mini rack */
+.rack-elevation { width: min(100%, 26rem); max-height: 100%; margin: auto; display: block; color: var(--ink); }
+.rack-elevation .rack-cap { fill: var(--panel-2); stroke: var(--line); }
+.rack-elevation .rack-grid { stroke: var(--line); stroke-dasharray: 2 3; }
+.rack-elevation .rack-tray { fill: var(--panel); stroke: var(--ink-2); }
+.rack-elevation .rack-tray-generated { fill: var(--accent-soft); stroke: var(--accent); }
+.rack-elevation .rack-label { fill: currentColor; font: 600 6.5px var(--f-ui); }
+.rack-list { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: calc(var(--ai-status-gap) / 2); font-size: var(--ai-status-font); }
+.rack-list a { color: var(--accent); }

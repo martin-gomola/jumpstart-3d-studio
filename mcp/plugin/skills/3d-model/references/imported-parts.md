@@ -7,7 +7,7 @@ Load this reference for managed imports, mesh scaling, or STEP revisions.
   `import` operation with that `assetId`; never request or invent a host path or
   send file bytes. STL requires explicit `units` (`mm`, `cm`, or `in`). Leave
   `units` out for 3MF and STEP so file semantics are preserved. Plans support at
-  most four imports and 24 MiB total. STL and 3MF remain editable mesh bodies;
+  most 16 distinct imported files (one file may be placed many times) and 24 MiB total. STL and 3MF remain editable mesh bodies;
   STEP/STP become native STEP bodies. Use `jumpstart_preview_resize_body` for
   resizing an imported body, and do not claim parametric reconstruction.
   After the preview, compare its dimensions with the object it represents. A

@@ -87,6 +87,13 @@ JumpStart 3D includes the open-source software and fonts below. Their full licen
 - License: ISC (`LICENSES/ISC-flatqueue.txt`)
 - Project: https://github.com/mourner/flatqueue
 
+## Microlab 2 (rack parts, revision db9c009)
+
+- Used for: Mini rack STEP downloads and the starter tray that generated rack trays build on (`third_party/microlab-2/`).
+- Copyright (c) 2025 Can Berk DURMUS
+- License: MIT (`LICENSES/MIT-microlab-2.txt`)
+- Project: https://github.com/canberkdurmus/microlab-2
+
 ## Build tool (not included in the app)
 
 - esbuild 0.28.2, MIT license, https://github.com/evanw/esbuild — only used to build the app, not shipped inside it.

@@ -8,12 +8,13 @@ import { numberValid } from "./field-text.js";
 import { useInvalidMarks } from "./part-form.jsx";
 import { DrawerPlanner } from "./drawer-panel.jsx";
 import { BinWorkspace } from "./bin-workspace.jsx";
+import { RackWorkspace } from "./rack-workspace.jsx";
 import { Labelled, NumberField, DimensionGuide, SidebarToggle, revealInvalid } from "./controls.jsx";
 import { iconLabel } from "./pictograms.js";
 
-const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["settings", "Printer & settings", "gear"]];
-const HEADINGS = { drawer: "Drawer layout", bin: "Standalone bin", settings: "Printer & settings" };
-const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", settings: "Printer" };
+const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["settings", "Printer & settings", "gear"]];
+const HEADINGS = { drawer: "Drawer layout", bin: "Standalone bin", rack: "Mini rack", settings: "Printer & settings" };
+const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", settings: "Printer" };
 const PRINTER_FIELDS = [["width", "Print width (mm)", 1, 2000], ["depth", "Print depth (mm)", 1, 2000], ["height", "Print height (mm)", 1, 2000], ["edgeMargin", "Reserve per bed edge (mm)", 0, 20]];
 const BIN_LIMITS = { columns: { min: 1, max: GRIDFINITY_LIMITS.columns, step: 1 }, rows: { min: 1, max: GRIDFINITY_LIMITS.rows, step: 1 } };
 
@@ -95,6 +96,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
     {desktopContext && createPortal(<WorkflowHeader className="ai-generator-header--desktop" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={!wideHeader} />, desktopContext)}
     <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
     <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
+    <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} createPreviewView={createPreviewView} />
     <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
   </section>;
 }

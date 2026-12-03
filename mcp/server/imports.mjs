@@ -4,7 +4,8 @@ import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 export const MAX_IMPORT_FILE_BYTES = 24 * 1024 * 1024;
-export const MAX_IMPORTS_PER_PLAN = 4;
+export { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
+import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
 export const MAX_IMPORT_BYTES_PER_PLAN = 24 * 1024 * 1024;
 export const MAX_IMPORT_CATALOG_FILES = 128;
 export const CAD_FORMATS = new Set(["stl", "3mf", "step"]);

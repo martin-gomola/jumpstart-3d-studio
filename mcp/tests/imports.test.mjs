@@ -95,7 +95,7 @@ test("managed import resolution rejects changed content and plans over the impor
   const [{ assetId }] = (await listManagedImports(directory)).assets;
   await writeFile(path, Buffer.concat([bytes, Buffer.from("changed")]));
   await assert.rejects(resolveManagedImports(directory, [assetId]), /unavailable, changed/);
-  await assert.rejects(resolveManagedImports(directory, Array(5).fill("0".repeat(64))), /at most 4 assets/);
+  await assert.rejects(resolveManagedImports(directory, Array(17).fill("0".repeat(64))), /at most 16 assets/);
 });
 
 test("managed import root must be a directory rather than a symbolic link", async () => {

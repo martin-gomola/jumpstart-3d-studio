@@ -859,8 +859,8 @@ async function executeTool(name, args) {
     case "jumpstart_preview_new_document": return await run("preview_new_document", { ...args, editorId: host(args) });
     case "jumpstart_preview_model": {
       if (args.viewportSelectionId && !args.expectedRevision) throw new Error("expectedRevision is required for an attached viewport selection");
-      const imports = (args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId);
-      if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} assets`);
+      const imports = [...new Set((args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId))];
+      if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} distinct assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
       return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
     }

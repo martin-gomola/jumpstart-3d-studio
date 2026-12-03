@@ -48,6 +48,8 @@ writeFileSync(join(site, "index.html"), shell);
 writeFileSync(join(site, "version.json"), JSON.stringify(productInfo, null, 2) + "\n");
 cpSync(wasm, join(site, "occt-gz.wasm"));
 cpSync(join(src, "favicon.svg"), join(site, "favicon.svg"));
+// Microlab 2 rack parts (MIT) for the Mini rack downloads and generated trays.
+cpSync(join(tp, "microlab-2", "step"), join(site, "microlab"), { recursive: true });
 // Share pages use the same React and theme tokens but ship as HTML, without a client bundle.
 const shareBuild = await build({ ...common, entryPoints: [join(root, "mcp/browser/ui/ar-share-page.jsx")],
   platform: "node", format: "esm", write: false,

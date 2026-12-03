@@ -28,6 +28,7 @@ import { compileLathePlan } from "./plans/lathe-plan.js";
 import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
+import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER, X2D_PROCESS } from "../../src/bambu-project.js";
 
@@ -599,13 +600,18 @@ export function initMcp(app) {
       if (importAssets?.length) throw new Error("Unexpected managed import bytes were supplied without import operations");
       return store.doc;
     }
-    if (!Array.isArray(importAssets) || importAssets.length !== operations.length || operations.length > 4) throw new Error("Managed import payload does not match the typed import operations");
+    const wanted = new Set(operations.map((operation) => operation.assetId));
+    if (!Array.isArray(importAssets) || importAssets.length !== wanted.size || wanted.size > MAX_IMPORTS_PER_PLAN) throw new Error("Managed import payload does not match the typed import operations");
     const byId = new Map(importAssets.map((asset) => [asset.assetId, asset]));
-    if (byId.size !== operations.length || operations.some((operation) => !byId.has(operation.assetId))) throw new Error("Managed import payload ids do not match the typed plan");
+    if (byId.size !== wanted.size || [...wanted].some((assetId) => !byId.has(assetId))) throw new Error("Managed import payload ids do not match the typed plan");
     const document = clone(store.doc);
     document.assets ||= {};
     let total = 0;
+    const seen = new Set();
     for (const operation of operations) {
+      // A repeated asset is decoded once; the import check still validates each operation's units.
+      if (seen.has(operation.assetId)) continue;
+      seen.add(operation.assetId);
       const asset = byId.get(operation.assetId);
       if (!/^[a-f0-9]{64}$/.test(asset.assetId) || typeof asset.name !== "string" || asset.name.includes("/") || asset.name.includes("\\") || !Number.isSafeInteger(asset.sizeBytes) || typeof asset.base64 !== "string") throw new Error("Managed import metadata is invalid");
       const format = String(asset.format).toLowerCase();

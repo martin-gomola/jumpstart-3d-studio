@@ -274,8 +274,8 @@ import, and SVG or tool JSON outlines for cutouts, in its `imports/` subdirector
 host paths or file bytes. `jumpstart_save_document` still saves native projects
 to browser-local storage; this Docker data mount does not back up browser data.
 Each file and
-each plan's combined imports are limited to 24 MiB, with at most four files per
-plan. The catalog lists up to 128 files and reports when it is truncated. STL
+each plan's combined imports are limited to 24 MiB, with at most 16 distinct files per
+plan; one file may be placed by several import operations. The catalog lists up to 128 files and reports when it is truncated. STL
 plans require explicit `mm`, `cm`, or `in` units. 3MF and STEP retain units
 encoded in the file. Stop the container with `make down`; use `make logs` to
 inspect its output.
