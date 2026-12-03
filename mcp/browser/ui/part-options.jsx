@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { numberValid } from "./field-text.js";
 import { POCKET_LIMITS, COMPARTMENT_LIMITS, pocketFieldUsed } from "./pocket-draft.js";
-import { NumberField } from "./controls.jsx";
+import { EDGE_PATHS, NumberField } from "./controls.jsx";
 import { DividerPositionEditor } from "./divider-position-editor.jsx";
 import { PART_LIMITS, partState } from "./part-planner.js";
 
@@ -10,19 +10,45 @@ const SHAPES = [["roundedRect", "Rounded"], ["circle", "Circle"], ["capsule", "C
 const EVIDENCE = [["estimate", "Estimate"], ["measured", "Measured"], ["manufacturer", "Published"], ["model", "Model"]];
 export const THICKNESS_LIMITS = { floor: { min: 0.8, max: 6 }, wall: { min: 0.8, max: 4 } };
 
+// A choice that draws what it does. The label stays, so screen readers and search read the same words as before.
+function ShapeChoice({ label, hint, viewBox = "0 0 48 32", pressed, disabled, onClick, children }) {
+  return <button type="button" className="ai-shape-choice" aria-pressed={String(pressed)} disabled={disabled} onClick={onClick}>
+    <svg className="ai-shape-icon" viewBox={viewBox} aria-hidden="true" focusable="false">{children}</svg>
+    <span>{label}</span>
+    {hint && <small>{hint}</small>}
+  </button>;
+}
+
+// Cross-section through a bin: the floor rises into a ramp against the closed wall.
+const SCOOP_RAMPS = [null, "M20 26 C31 26 37 22 41 11", "M31 26 C36 26 39 21 41 9"];
+const scoopIcon = level => <>
+  <path className="ai-shape-outline" d="M7 6 V26 H41 V6" />
+  {SCOOP_RAMPS[level] && <path className="ai-shape-fill" d={`${SCOOP_RAMPS[level]} V26 Z`} />}
+</>;
+
+const SHAPE_ICONS = {
+  roundedRect: <rect className="ai-shape-fill" x="8" y="6" width="32" height="20" rx="4" />,
+  circle: <circle className="ai-shape-fill" cx="24" cy="16" r="11" />,
+  capsule: <rect className="ai-shape-fill" x="6" y="8" width="36" height="16" rx="8" />,
+};
+
 export function FingerScoopControl({ value, slope, openSides, disabled, onChange }) {
   const walls = ["front", "back", "left", "right"];
   const firstClosed = walls.find(side => !openSides.includes(side));
   return <div className="ai-template-group">
     <span>Finger scoop</span>
     <div className="ai-template-shapes" role="group" aria-label="Finger scoop">
-      {["0 Off", "1 Standard", "2 Steep"].map((label, level) => <button key={level} type="button"
-        aria-pressed={level === (value ? slope ?? 1 : 0)} disabled={disabled || level > 0 && !firstClosed}
-        onClick={() => onChange(level ? value || firstClosed : undefined, level === 2 ? 2 : undefined)}>{label}</button>)}
+      {["Off", "Standard", "Steep"].map((label, level) => <ShapeChoice key={level} label={label} hint="cross-section"
+        pressed={level === (value ? slope ?? 1 : 0)} disabled={disabled || level > 0 && !firstClosed}
+        onClick={() => onChange(level ? value || firstClosed : undefined, level === 2 ? 2 : undefined)}>{scoopIcon(level)}</ShapeChoice>)}
     </div>
     {value && <div className="ai-template-shapes" role="group" aria-label="Finger scoop wall">
-      {walls.map(side => <button key={side} type="button" aria-pressed={side === value} disabled={disabled || openSides.includes(side)}
-        onClick={() => onChange(side, slope)}>{side[0].toUpperCase() + side.slice(1)}</button>)}
+      {walls.map(side => <ShapeChoice key={side} viewBox="0 0 24 24" label={side[0].toUpperCase() + side.slice(1)}
+        hint={openSides.includes(side) ? "open" : undefined} pressed={side === value} disabled={disabled || openSides.includes(side)}
+        onClick={() => onChange(side, slope)}>
+        <path className="ai-shape-outline" d={walls.filter(name => name !== side).map(name => EDGE_PATHS[name]).join(" ")} />
+        <path className="ai-shape-edge" d={EDGE_PATHS[side]} />
+      </ShapeChoice>)}
     </div>}
     <p className="ai-template-note">{firstClosed ? "Full-width ramp along a closed wall." : "Close a wall to add a finger scoop."}</p>
   </div>;
@@ -52,8 +78,15 @@ export function BinDimensions({ bin, envelope, limits, disabled, canIncrease, ca
     </div>
     <span>Height</span>
     <div className="ai-template-shapes" role="group" aria-label="Bin height">
-      {heights.map(units => <button key={units} type="button" disabled={disabled || !canUseHeight(units)}
-        aria-pressed={String(bin.heightUnits === units)} onClick={() => onChange("heightUnits", units)}>{`${units * 7} mm`}</button>)}
+      {/* Drawn to scale against the tallest offered height, so the steps are visible rather than read. */}
+      {heights.map(units => {
+        const tallest = Math.max(...heights), height = 4 + 40 * units / tallest;
+        return <ShapeChoice key={units} viewBox="0 0 32 48" label={`${units * 7} mm`} hint={`${units}U`} disabled={disabled || !canUseHeight(units)}
+          pressed={bin.heightUnits === units} onClick={() => onChange("heightUnits", units)}>
+          <path className="ai-shape-outline" d="M2 46 H30" />
+          <path className="ai-shape-fill" d={`M6 44 V${44 - height} H26 V44 Z`} />
+        </ShapeChoice>;
+      })}
     </div>
     {heightField}
   </>;
@@ -106,7 +139,10 @@ export function PocketForm({ pocket, id, titleId, describedBy, disabled, referen
       <button type="button" className="ai-template-remove" aria-label={`Remove pocket ${index}`} disabled={disabled} onClick={onRemove}>Remove</button>
     </header>
     {shape === "contour" ? <p className="ai-template-note">{`Traced outline, ${pocket.profile.segments.length} segments. Its shape is fixed here; position, depth and fit stay editable.`}</p>
-      : choices(`Pocket ${index} shape`, SHAPES, shape, "shape")}
+      : <div className="ai-template-shapes" role="group" aria-label={`Pocket ${index} shape`}>
+        {SHAPES.map(([value, label]) => <ShapeChoice key={value} label={label} pressed={value === shape} disabled={disabled}
+          onClick={() => onPatch({ shape: value }, true)}>{SHAPE_ICONS[value]}</ShapeChoice>)}
+      </div>}
     <div className="ai-template-fields">{field("width", "Width / diameter (mm)")}{field("height", "Length (mm)")}{field("depth", "Pocket depth (mm)")}</div>
     <details>
       <summary>Position &amp; fit</summary>

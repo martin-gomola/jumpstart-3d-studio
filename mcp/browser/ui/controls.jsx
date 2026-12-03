@@ -121,7 +121,7 @@ export function MagnetControls({ id, label = "Magnet pockets", value, disabled, 
   </div>;
 }
 
-const EDGE_PATHS = { left: "M4 4v16", right: "M20 4v16", front: "M4 20h16", back: "M4 4h16" };
+export const EDGE_PATHS = { left: "M4 4v16", right: "M20 4v16", front: "M4 20h16", back: "M4 4h16" };
 
 export function WallControls({ id, heading, value = [], closeGaps = false, disabled, onChange, onCloseGaps }) {
   const sides = normalizeOpenSides(value), flush = closeGaps && sides.length > 0;

@@ -153,7 +153,6 @@ third_party/      Pinned libraries and their licenses
 ## Guides
 
 - [MCP guide](mcp/README.md): setup, tools, plan schemas and limits
-- [Design notes](DESIGN.md)
 - [Sources and licenses](SOURCES.md)
 - [Agent rules for this repo](AGENTS.md)
 
