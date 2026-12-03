@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { DEVICES, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY } from "../shared/minirack.js";
+import { ACCENT, CORNER, DEVICES, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
+import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectTriangleMesh } from "../shared/geometry.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -26,8 +27,10 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   assert.deepEqual(plan.levels.map(level => [level.id, level.z, level.devices]), [["lrs75", 0, 1], ["flexMini", 1, 1], ["rpi4b", 2, 2], ["rpi4b", 2.5, 2]]);
   const qty = Object.fromEntries(plan.parts.map(part => [part.file, part.qty]));
   assert.equal(qty["Tray-0.5U-RPi4x2.step"], 2);
-  assert.equal(qty["Structure-Col-4U.step"], 4);
-  assert.equal(qty["Top-Panel-Fan-120.step"], 1);
+  assert.equal(qty["Structure-Col-4U.step"], undefined);
+  assert.deepEqual(plan.corners.map(part => [part.file, part.qty]), [["Structure-Col-4U", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1]]);
+  assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
+  assert.equal(qty["Top-Panel-Fan-120.step"], undefined);
   assert.equal(qty["Panel-1U-Solid.step"], 2); // the cable panel is generated, so it is not a stock part
   // Front 1U spare, two 4U sides, 3U back above the passthrough.
   assert.equal(qty["Panel-2U-Solid.step"], 5);
@@ -92,23 +95,39 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   const assets = Object.fromEntries(Object.entries(ids).map(([file, id]) => [id, { kind: "step", name: file, data: "" }]));
   const assembly = buildModelPlan({ id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, rackAssemblyPlan(rack, ids));
   const world = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }, boxes = {};
+  const lidTop = 25.15 + 4 * 44.5 + 0.35 + 24.8 + 4;
+  let above = 0;
   for (const body of assembly.document.bodies) {
     const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: body.node }]);
     assert.equal(result.ok, true, `${body.name}: ${result.error}`);
     const v = result.mesh.vertices, m = body.m, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < v.length; i += 3) for (let k = 0; k < 3; k++) {
-      const value = m[k] * v[i] + m[4 + k] * v[i + 1] + m[8 + k] * v[i + 2] + m[12 + k];
-      lo[k] = Math.min(lo[k], value); hi[k] = Math.max(hi[k], value);
+    let diagonal = 0;
+    for (let i = 0; i < v.length; i += 3) {
+      const p = [0, 1, 2].map(k => m[k] * v[i] + m[4 + k] * v[i + 1] + m[8 + k] * v[i + 2] + m[12 + k]);
+      for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
+      diagonal = Math.max(diagonal, Math.abs(p[0]) + Math.abs(p[1]));
+      // Above the lid's top face only the accent rim exists, so one filament change colours it alone.
+      if (p[2] > lidTop + 0.01) {
+        above++;
+        const fromEdge = Math.min(106 - Math.max(Math.abs(p[0]), Math.abs(p[1])), (212 - CORNER.bevel - Math.abs(p[0]) - Math.abs(p[1])) / Math.SQRT2);
+        assert.ok(fromEdge < ACCENT.width + 0.01, `${body.name} has material above the lid ${fromEdge} mm in from the edge`);
+      }
     }
-    (boxes[body.name] ||= []).push({ lo, hi });
+    // Every vertical edge is one 45 degree bevel: nothing, cap or lid included, sits outside it.
+    assert.ok(diagonal < 212 - CORNER.bevel + 0.05, `${body.name} pokes past the corner bevel: ${diagonal}`);
+    (boxes[body.name] ||= []).push({ lo, hi, diagonal });
     for (let k = 0; k < 3; k++) { world.min[k] = Math.min(world.min[k], lo[k]); world.max[k] = Math.max(world.max[k], hi[k]); }
   }
+  assert.ok(above > 0, "the lid carries an accent rim");
   assert.equal(assembly.document.bodies.length, 20); // 2 caps, 4 columns, 2 top panels, 4 trays, 8 side panels
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
-  assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4)) < 0.2, `height ${world.max[2]}`);
+  assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.height)) < 0.2, `height ${world.max[2]}`);
   // Columns span both caps; each front part stays between the caps.
   for (const column of boxes["Structure-Col-4U"]) assert.ok(Math.abs(column.lo[2] - 5) < 0.1 && column.hi[2] > 203.5);
+  // The corner filler carries each column out to the cap edge on both walls, so no notch shows.
+  for (const cap of boxes["Structure-Cap-v2"]) assert.ok(cap.diagonal > 212 - CORNER.bevel - 0.1, "the cap reaches the bevel");
+  for (const column of boxes["Structure-Col-4U"]) assert.ok([0, 1].every(k => Math.abs(column.lo[k] + 106) < 0.1 || Math.abs(column.hi[k] - 106) < 0.1), JSON.stringify(column));
   for (const panel of boxes["Panel-2U-Solid"]) assert.ok(panel.lo[2] >= 25 && panel.hi[2] <= 203.6, JSON.stringify(panel));
   // The Mac Mini is deeper than the starter floor, so its tray grows backwards and must still be one solid.
   for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 131.4]]) {
@@ -141,8 +160,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.equal(mesh.disconnectedComponents, 1, run.name);
     assert.equal(mesh.boundaryEdges, 0, run.name);
     const size = result.mesh.bbox.max.map((value, axis) => value - result.mesh.bbox.min[axis]);
-    // One continuous face the height of the run, and no deeper than a panel. The corner chamfers
-    // only take skin off the corners, so they must not move any of these extents.
+    // One continuous face the height of the run, and no deeper than a panel.
     assert.ok(Math.abs(size[2] - (run.units * 44.5 - 0.05)) < 0.3, `${run.name} height ${size}`);
     assert.ok(Math.abs(size[0] - 199.6) < 0.3, `${run.name} width ${size}`);
     assert.ok(size[1] <= 4.2, `${run.name} depth ${size}`);
@@ -166,31 +184,29 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     }
   }
 
-  // The corner chamfers have to actually bite, and bite only the skin.
-  {
+  // The vents land on the real shell face as one HUD window: across the full width, up the
+  // height, corners stepped in. Resolved here with the browser's own pattern builder.
+  for (const angle of [0, -90, 180]) {
     const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
-    const build = plan => {
-      const doc = { id: "chamfer", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
-      const compiled = buildModelPlan(doc, plan);
-      const body = compiled.document.bodies.find(entry => entry.id === compiled.createdBodyIds[0]);
-      const [result] = kernel.buildBodies([{ id: "chamfer", rev: Math.random().toString(), node: body.node }]);
-      assert.equal(result.ok, true, result.error);
-      return result.mesh;
-    };
-    const full = shellPlan(run, ids, { angle: -90 });
-    const square = { ...full, primitives: full.primitives.filter(part => !part.id.includes("chamfer")),
-      operations: full.operations.filter(op => !op.id.includes("chamfer")) };
-    const cut = build(full), plain = build(square);
-    const count = mesh => mesh.triangles?.length ?? mesh.vertices.length;
-    assert.notEqual(count(cut), count(plain), "the chamfers removed nothing");
-    const checked = inspectTriangleMesh(cut);
-    assert.equal(checked.disconnectedComponents, 1, "chamfered shell");
-    assert.equal(checked.boundaryEdges, 0, "chamfered shell");
-    // Corners only: the overall extents must be identical to the unchamfered wall.
-    for (let axis = 0; axis < 3; axis++) {
-      const a = cut.bbox.max[axis] - cut.bbox.min[axis], b = plain.bbox.max[axis] - plain.bbox.min[axis];
-      assert.ok(Math.abs(a - b) < 0.05, `chamfer moved axis ${axis}: ${a} vs ${b}`);
-    }
+    const doc = { id: "vents", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle }));
+    const pattern = compiled.pendingHolePatterns[0];
+    const body = compiled.document.bodies.find(entry => entry.id === pattern.bodyId);
+    const [result] = kernel.buildBodies([{ id: `vents-${angle}`, rev: `vents-${angle}`, node: body.node }]);
+    assert.equal(result.ok, true, result.error);
+    const generated = buildHolePattern(body, result.mesh, pattern);
+    const points = ventPoints(199.6, run.units * 44.5 - 0.7);
+    assert.equal(generated.holes, points.length, `angle ${angle}`);
+    assert.equal(generated.dropped, 0, `angle ${angle}`);
+    // Hex centres in world space: sketch x is U, sketch y is n x U.
+    const { o, x, n } = generated.sketch.plane, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
+    const local = generated.tool.profiles.map(({ pt }) => [0, 1, 2].map(k => o[k] + x[k] * pt[0] + y[k] * pt[1]));
+    const m = body.m, world = local.map(p => [0, 1, 2].map(r => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]));
+    const span = k => Math.max(...world.map(p => p[k])) - Math.min(...world.map(p => p[k]));
+    const across = angle === 0 || angle === 180 ? 0 : 1;
+    assert.ok(Math.abs(span(across) - 140) < 0.1, `angle ${angle} width span ${span(across)}`);
+    assert.ok(Math.abs(span(2) - (new Set(points.map(p => p[1])).size - 1) * 14) < 0.1, `angle ${angle} height span ${span(2)}`);
+    assert.ok(span(1 - across) < 0.1, `angle ${angle}: holes leave the face plane`);
   }
 
   // The cable panel: hex notches cut through the top edge, so a moulded plug can pass.
@@ -267,13 +283,8 @@ test("every generated tray closes its slot with a face plate and a port window",
     // The window must be cut, never joined, or the slot would be blanked off.
     assert.ok(plan.operations.some(op => op.tool === window.id && op.operation === "cut"), id);
     assert.ok(!plan.operations.some(op => op.tool === window.id && op.operation === "join"), id);
-    // Four corner chamfers, the same detail every other panel gets, and only skin deep.
-    const corners = plan.primitives.filter(part => part.id.includes("chamfer"));
-    assert.equal(corners.length, 4, `${id} corners`);
-    assert.ok(corners.every(part => part.parameters.d < 4), `${id} chamfer must not reach through the panel`);
-    assert.ok(corners.every(part => plan.operations.some(op => op.tool === part.id && op.operation === "cut")), id);
-    // One per corner, swung the right way round for each.
-    assert.deepEqual(corners.map(part => part.rotation[1]).sort((a, b) => a - b), [-135, -45, 45, 135]);
+    // No corner cut-outs: a triangle through the plate only weakens it.
+    assert.ok(!plan.primitives.some(part => part.id.includes("chamfer")), id);
   }
 });
 
@@ -290,11 +301,16 @@ test("side shells get a hex vent field on their outer face, within the pattern l
       assert.equal(vents.shape, "hex");
       // Pointing at the inner face would vent into the rack and leave the show side blank.
       assert.equal(vents.face, outward[run.side], run.name);
-      assert.ok(vents.layout.cols * vents.layout.rows <= 200, `${run.name} ${vents.layout.cols}x${vents.layout.rows}`);
-      // The kernel rejects a pattern whose pitch is under the hex's circumscribed diameter,
-      // so compare against that and not against the width across flats.
-      assert.ok(vents.layout.stagger, run.name);
-      assert.ok(Math.min(...vents.layout.pitch) > vents.width * 2 / Math.sqrt(3), `${run.name} pitch ${vents.layout.pitch} vs hex ${vents.width}`);
+      const points = vents.layout.points;
+      assert.ok(points.length <= 200, `${run.name} ${points.length} holes`);
+      assert.equal(vents.layout.up, "+z", run.name);
+      // Whole hexes only: the builder rejects centres closer than the hex's circumscribed diameter.
+      const gap = Math.min(...points.flatMap((p, i) => points.slice(i + 1).map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+      assert.ok(gap > vents.width * 2 / Math.sqrt(3), `${run.name} pitch ${gap} vs hex ${vents.width}`);
+      // A window with stepped corners: the outer rows are shorter than the middle row.
+      const row = b => points.filter(p => Math.abs(p[1] - b) < 1e-6).length, bs = points.map(p => p[1]);
+      assert.ok(row(Math.max(...bs)) < row(0) || row(Math.max(...bs)) < row(7), run.name);
+      assert.ok(!shellPlan(run, ids, { angle }).primitives.some(part => part.id.includes("chamfer")), run.name);
     }
   }
 });

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CABLE, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, shellFootprint, assemblyFiles, planRack, rackAssemblyPlan, shellPanels, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { CABLE, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, shellFootprint, assemblyFiles, bevelledPlan, columnPlan, planRack, rackAssemblyPlan, shellPanels, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { numberValid } from "./field-text.js";
 import { savedPrintArea } from "../../shared/print-area.js";
@@ -121,6 +121,20 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
       if (!inspection.meshValidation?.valid || inspection.meshValidation.disconnectedComponents !== 1) throw new Error("The shell did not fuse into one connected part.");
       setPreview({ id: run.id, previewId: result.previewId, name: run.name });
       setStatus({ text: `${run.name}: one piece. The document is unchanged.`, error: false });
+    } catch (failure) { setStatus({ text: failure.message, error: true }); }
+    finally { setBusy(false); }
+  }
+  async function previewCorner(part) {
+    if (busy) return;
+    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
+    try {
+      const file = `${part.file}.step`, importAsset = await partAsset(file), ids = { [file]: importAsset.assetId };
+      const result = await request("preview_model", { plan: part.column ? columnPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent }), expectedRevision: getRevision(), includeImage: false, importAssets: [importAsset] });
+      if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
+      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
+      if (!inspection.meshValidation?.valid || inspection.meshValidation.disconnectedComponents !== 1) throw new Error(`${part.name} did not come out as one connected part.`);
+      setPreview({ id: part.id, previewId: result.previewId, name: part.name });
+      setStatus({ text: `${part.name}: one piece, print ${part.qty}. The document is unchanged.`, error: false });
     } catch (failure) { setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
@@ -255,7 +269,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             <ul className="rack-list">{COUNT_IDS.filter(id => counts[id] > 0).map(id => <li key={id}><strong>{DEVICES[id].name}:</strong> {DEVICES[id].power}</li>)}
               {fan && <li><strong>Fan:</strong> {FAN.power}</li>}</ul>
           </section>}
-          {!error && (plan.trays.length > 0 || plan.shells.length > 0) && <section className="drawer-section" aria-label="Generated parts">
+          {!error && (plan.corners.length > 0 || plan.trays.length > 0 || plan.shells.length > 0) && <section className="drawer-section" aria-label="Generated parts">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="sketch">Generated parts</Labelled></h3></div>
             <p className="ai-template-note">No stock Microlab tray exists for these. Each is the 1U starter tray with device stops; measure your unit first.</p>
             <NumberField id="rack-clearance" label="Fit clearance per side (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
@@ -264,11 +278,14 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               onClick={() => previewTray(tray.id)}><Labelled icon="box">{`Preview ${tray.name}${tray.qty > 1 ? ` (print ${tray.qty})` : ""}`}</Labelled></button>)}
             {plan.shells.map(run => <button key={run.id} type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === run.id)} disabled={busy}
               onClick={() => previewShell(run)}><Labelled icon="box">{`Preview ${run.name}`}</Labelled></button>)}
+            {plan.corners.map(part => <button key={part.id} type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === part.id)} disabled={busy}
+              onClick={() => previewCorner(part)}><Labelled icon="box">{`Preview ${part.name} (print ${part.qty})`}</Labelled></button>)}
           </section>}
           {!error && <section className="drawer-section" aria-label="Parts to print">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="printsim">Parts to print</Labelled></h3></div>
             <ul className="rack-list">
               {plan.parts.map(part => <li key={part.file}>{part.qty} × <a href={PARTS_URL + part.file} download>{part.file.replace(/\.step$/, "")}</a></li>)}
+              {plan.corners.map(part => <li key={part.id}>{part.qty} × {part.name} (generated)</li>)}
               {plan.trays.map(tray => <li key={tray.id}>{tray.qty} × {tray.name} (generated)</li>)}
               {plan.shells.map(run => <li key={run.id}>1 × {run.name} (generated)</li>)}
               {plan.passthrough && <li>1 × {plan.passthrough.name} (generated)</li>}

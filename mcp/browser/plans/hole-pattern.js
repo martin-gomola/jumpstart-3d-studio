@@ -134,6 +134,21 @@ function spotsOnFace(frame, layout, radius) {
     }
     if (layout.cols > 1 && px < 2 * radius - 1e-9 || layout.rows > 1 && py < 2 * radius - 1e-9) throw new Error("Hole pattern pitch is smaller than the hole diameter");
     if (impossible) candidates.length = 0;
+  } else if (layout.type === "points") {
+    total = layout.points.length;
+    // With `up`, b runs along that world direction and a across it (up × normal), whichever way the
+    // face frame happens to lie: the frame takes U from the longest mesh edge, which is not stable.
+    const B = layout.upLocal || null, A = B ? cross(B, frame.n) : null;
+    if (B && length(A) < 0.5) throw new Error("Hole pattern up direction must lie in the face");
+    candidates.push(...layout.points.map(([a, b]) => {
+      if (!B) return [a, b];
+      const w = [0, 1, 2].map((i) => a * A[i] + b * B[i]);
+      return [dot(w, frame.U), dot(w, frame.V)];
+    }));
+    // No pitch to check, so check every pair: overlapping outlines would merge into one cut.
+    for (let i = 0; i < candidates.length; i++) for (let j = i + 1; j < candidates.length; j++) {
+      if (Math.hypot(candidates[i][0] - candidates[j][0], candidates[i][1] - candidates[j][1]) < 2 * radius - 1e-9) throw new Error("Hole pattern points overlap; space them at least a hole width apart");
+    }
   } else {
     total = layout.count;
     const [cx, cy] = layout.center ? frame.toOffset(layout.center) : [0, 0];
@@ -156,7 +171,9 @@ export function buildHolePattern(body, data, pattern) {
   const shape = pattern.shape || { type: "round" };
   const hole = pattern.hole;
   const radius = shape.type === "round" ? outerRadius(hole) : shapeRadius(shape);
-  const layout = spotsOnFace(frame, { ...pattern.layout, kind: hole?.kind || "simple" }, radius);
+  // `up` is a world direction; the face frame lives in the body's own coordinates.
+  const m = body.m, upLocal = pattern.layout.up && unit([0, 4, 8].map((k) => dot([m[k], m[k + 1], m[k + 2]], dirs[pattern.layout.up])));
+  const layout = spotsOnFace(frame, { ...pattern.layout, upLocal, kind: hole?.kind || "simple" }, radius);
   if (shape.type !== "round") return buildShapedPattern(data, pattern, frame, face, layout, shape);
   const tapped = hole.kind === "tapped";
   return {

@@ -162,7 +162,7 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "c
   }
   const bom = new Map(), add = (file, qty = 1) => bom.set(file, (bom.get(file) || 0) + qty);
   for (const entry of placements) if (entry.file) add(entry.file);
-  if (column) { add(column.file, 4); add("Structure-Cap-v2", 2); add(fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"); add("Top-Panel-Slots"); add("Structure-Feet-Round-10mm", 4); }
+  if (column) add("Structure-Feet-Round-10mm", 4);
   const parts = [...bom].map(([file, qty]) => ({ file: `${file}.step`, qty }));
   const trays = [...generated].map(([id, qty]) => ({ id, qty, name: `${DEVICES[id].name} tray` }));
   const shells = placements.filter(entry => entry.shell).map(entry => ({
@@ -186,7 +186,16 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "c
     ...(fan && column ? [{ item: FAN.name, qty: 1 }] : []),
   ];
   if (screws) warnings.push(`Heat-set inserts go in the columns, screws pass through the panels. The stock Microlab holes are drawn for M3 screws and nuts, so check a column hole against the ${INSERT.outer} mm insert before melting one in: ream it out where it is tighter, and skip the insert where the column already has a nut trap.`);
-  return { levels, used, height, column: column?.file ?? null, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
+  // Every part on a vertical edge is printed with the bevelled corner, so none comes from the stock list.
+  const corners = [];
+  if (column) {
+    corners.push({ id: "corner-column", file: column.file, qty: 4, column: true, name: `Corner column ${column.units}U (${column.file}, bevelled corner)` });
+    corners.push({ id: "corner-cap", file: "Structure-Cap-v2", qty: 2, name: "Structure-Cap-v2, bevelled corners" });
+    corners.push({ id: "corner-lid", file: fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", qty: 1, accent: true,
+      name: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"} lid, accent rim (change filament at ${FRAME.panel.toFixed(1)} mm)` });
+    corners.push({ id: "corner-floor", file: "Top-Panel-Slots", qty: 1, name: "Top-Panel-Slots floor, bevelled corners" });
+  }
+  return { levels, used, height, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
 }
 
 // A native plan that imports the starter tray and adds corner stops. The front lip stays
@@ -242,13 +251,6 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
   operations.push(...primitives.map(p => ({ id: `join-${p.id}`, type: "combine", target: tray, tool: p.id, operation: "join" })));
   operations.push({ id: `cut-${port.id}`, type: "combine", target: tray, tool: port.id, operation: "cut" });
   primitives.push(port);
-  // The same corner detail as the shells, taken out of the plate's outer skin depth only.
-  for (const cut of chamferCuts(prefix, { width: SHELL.width, bottom: 0.025, top: plateH,
-    depthFrom: t.front + CHAMFER_DEPTH / 2 - 0.25, depth: CHAMFER_DEPTH, angle: 0,
-    at: ([cx, cy], cz) => [cx + offset[0], cy + offset[1], cz + offset[2]] })) {
-    primitives.push(cut);
-    operations.push({ id: `cut-${cut.id}`, type: "combine", target: tray, tool: cut.id, operation: "cut" });
-  }
   return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", primitives, operations };
 }
 
@@ -257,29 +259,7 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
 // disappear, and the Microlab screw bosses stay where they are, so nothing needs measuring.
 // `width` is measured from Panel-1U-Solid.step: the skin covers the whole panel face, columns included,
 // so no stacking seam is left showing. Panels are 44.45 tall on a 44.5 pitch, so the skin bridges 0.05 gaps.
-export const SHELL = { skin: 2, gap: 0.7, width: 199.6, chamfer: 6 };
-// How deep a corner chamfer reaches into a panel: the outer skin only, never the full 4 mm.
-const CHAMFER_DEPTH = SHELL.skin + 0.5;
-
-// A 45 degree corner taken out of the skin only, never out of the stock panel behind it: the
-// mounting bosses sit about 10 mm in from the edges and must stay whole. Every wall gets the same
-// four corners, so the screwed-together box reads as one object instead of a stack of plates.
-// Each cut is a big box whose near face is the chamfer plane: it is swung in the panel's own
-// plane (about the panel normal) and then turned with the wall.
-function chamferCuts(prefix, { width, top, bottom, depthFrom, depth, angle, at }) {
-  const c = SHELL.chamfer, cuts = [];
-  for (const sx of [-1, 1]) for (const [sz, z] of [[-1, bottom], [1, top]]) {
-    // Swing so the box points out along the corner diagonal, then step it back half a chamfer.
-    const theta = sx > 0 ? (sz > 0 ? 45 : 135) : (sz > 0 ? -45 : -135);
-    cuts.push({
-      id: `${prefix}chamfer-${sx > 0 ? "r" : "l"}${sz > 0 ? "t" : "b"}`, kind: "box",
-      parameters: { w: 60, d: depth, h: 60 },
-      position: at([sx * width / 2 - sx * c / 2, depthFrom], z - sz * c / 2),
-      rotation: [0, theta, angle],
-    });
-  }
-  return cuts;
-}
+export const SHELL = { skin: 2, gap: 0.7, width: 199.6 };
 // Face plate on a generated tray: as wide as a stock panel, thin enough to clear the device behind it.
 export const FACE = { thickness: 2, frame: 4 };
 // Brass heat-set inserts: the 4 mm panels are too thin to thread, and the columns would crack.
@@ -296,12 +276,28 @@ const isSolidPanel = file => /^Panel-[\d.]+U-Solid$/.test(file);
 // Hex vents, not round ones. Honest reason: this wall prints flat, so the holes run up the Z axis
 // and a circle would not stair-step here either. The hexagon buys a consistent design language, a
 // stiffer web between holes, and an opening that still prints clean if a wall is ever stood up,
-// where a circle's top arc would need bridging. Across flats 10 mm on a 14 mm staggered pitch
-// leaves about a 2 mm web, several perimeters at any sane nozzle, and keeps the tallest 6U wall
-// under the 200 holes one pattern allows. The kernel measures a hex by its circumscribed diameter
-// (width * 2 / sqrt(3) = 11.5 mm), which has to stay under the 12.1 mm row pitch.
-export const VENT = { width: 10, pitch: 14, margin: 24, max: 200 };
-const VENT_ROW = VENT.pitch * Math.sqrt(3) / 2;
+// where a circle's top arc would need bridging.
+// The layout is the design: a square-pitch field, cut as a HUD window whose corners step in at
+// 45 degrees, `corner` holes deep, the same chamfer the rack's vertical edges carry. Across flats
+// 10 mm on a 14 mm pitch leaves a 2.4 mm web at the hex points and 4 mm at the flats, several
+// perimeters at any sane nozzle. The 24 mm margin keeps clear of the screw bosses and the stacking
+// rims, and the tallest 6U wall stays under the 200 holes one pattern allows.
+export const VENT = { width: 10, pitch: 14, margin: 24, corner: 2, max: 200 };
+
+// Hole centres [across, up] from the middle of a width x height face, whole holes only.
+export function ventPoints(width, height) {
+  const reach = VENT.width / Math.sqrt(3), fit = span => Math.max(0, Math.floor((span - 2 * (VENT.margin + reach)) / VENT.pitch) + 1);
+  const cols = fit(width), rows = fit(height);
+  if (cols < 2 || rows < 2) return [];
+  // A corner never eats more than leaves a straight run of at least one hole on every side.
+  const corner = Math.min(VENT.corner, Math.floor((Math.min(cols, rows) - 1) / 2));
+  const points = [];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    if (Math.min(i, cols - 1 - i) + Math.min(j, rows - 1 - j) < corner) continue;
+    points.push([(i - (cols - 1) / 2) * VENT.pitch, (j - (rows - 1) / 2) * VENT.pitch]);
+  }
+  return points.slice(0, VENT.max);
+}
 // World direction the outer face of a shell points once the run is turned onto its side.
 const FACE_DIR = { 0: "-y", 90: "+x", 180: "+y", "-90": "-x" };
 
@@ -327,18 +323,10 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   const target = `${prefix}panel-1`;
   for (let i = 2; i <= n; i++) operations.push({ id: `${prefix}join-panel-${i}`, type: "combine", target, tool: `${prefix}panel-${i}`, operation: "join" });
   operations.push({ id: `${prefix}join-skin`, type: "combine", target, tool: skin, operation: "join" });
-  // One fitted pattern instead of a primitive per hole: the plan caps primitives at 64.
-  const ventH = run.units * MICROLAB.unit - SHELL.gap - VENT.margin * 2;
-  const cols = Math.floor((SHELL.width - VENT.margin * 2) / VENT.pitch);
-  const rows = Math.min(Math.floor(ventH / VENT_ROW), Math.floor(VENT.max / Math.max(cols, 1)));
-  if (cols >= 2 && rows >= 2) operations.push({ id: `${prefix}vents`, type: "holePattern", target, face: FACE_DIR[angle],
-    layout: { type: "grid", cols, rows, pitch: [VENT.pitch, VENT_ROW], margin: VENT.margin, stagger: true }, shape: "hex", width: VENT.width });
-  const skinTop = slot(run.z) + SHELL.gap / 2 + run.units * MICROLAB.unit - SHELL.gap;
-  for (const cut of chamferCuts(prefix, { width: SHELL.width, bottom: slot(run.z) + SHELL.gap / 2, top: skinTop,
-    depthFrom: -half + (SHELL.skin - 0.5) / 2, depth: SHELL.skin + 0.5, angle, at })) {
-    primitives.push(cut);
-    operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
-  }
+  // One pattern instead of a primitive per hole: the plan caps primitives at 64.
+  const points = ventPoints(SHELL.width, run.units * MICROLAB.unit - SHELL.gap);
+  if (points.length) operations.push({ id: `${prefix}vents`, type: "holePattern", target, face: FACE_DIR[angle],
+    layout: { type: "points", points, up: "+z" }, shape: "hex", width: VENT.width });
   return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations };
 }
 
@@ -369,14 +357,87 @@ export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 
       position: [across + offset[0], half + 1 + offset[1], base + MICROLAB.unit + offset[2]], rotation: [90, 0, 0] });
     operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
   }
-  const at = ([cx, cy], cz) => { const [tx, ty] = turn([cx, cy], angle); return [tx + offset[0], ty + offset[1], cz + offset[2]]; };
-  for (const cut of chamferCuts(prefix, { width: SHELL.width, bottom: base + 0.025, top: base + MICROLAB.unit - 0.05,
-    depthFrom: -half + CHAMFER_DEPTH / 2 - 0.25, depth: CHAMFER_DEPTH, angle, at })) {
-    primitives.push(cut);
-    operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
-  }
   return { name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80), mode: "advanced", primitives, operations };
 }
+// The stock column stands 4.2 mm inside the cap edge and the panels stop 6.2 mm short of it, so
+// every vertical rack edge shows a notch. Each column gets a filler that runs from panel edge to
+// cap edge on both walls, and every part that reaches a vertical edge (columns, caps, top and bottom
+// panels) has its corners taken off at 45 degrees on the same plane, so the walls meet in one flat
+// bevel from foot to lid. `fill` stops at the 199.8 mm generated trays, which sit 0.1 mm wider than
+// the 199.6 mm panels, so a tray never runs into a column. `bevel` is the leg of the 45 degree cut
+// (equal to `fill` meets both walls at their edges; 0 keeps the corner square).
+export const CORNER = { fill: 6.1, bevel: 6.1 };
+// Kept: the part inside |x| + |y| <= footprint - bevel, which is a box turned 45 degrees about the
+// rack axis. One intersect trims all four corners, so each part spends a single primitive.
+// `inset` moves every bevel plane inward by that much, for an outline parallel to the rack's own.
+function cornerTrim(id, inset = 0) {
+  const w = (MICROLAB.footprint - CORNER.bevel - inset * Math.SQRT2) * Math.SQRT2;
+  return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
+}
+// The accent rim stands proud on the lid's top face and nothing else reaches that high, so it is
+// the last layers of the lid's print: one filament change at `FRAME.panel` mm and one purge, never
+// a swap per layer. It traces the bevelled outline, `width` in from the edge.
+export const ACCENT = { width: 2.5, height: 0.6 };
+function accentRim(prefix, z) {
+  const primitives = [], operations = [];
+  const ring = (id, inset, h, base) => {
+    const side = MICROLAB.footprint - 2 * inset;
+    primitives.push({ id, kind: "box", parameters: { w: side, d: side, h }, position: [0, 0, base] }, cornerTrim(`${id}-trim`, inset));
+    operations.push({ id: `trim-${id}`, type: "combine", target: id, tool: `${id}-trim`, operation: "intersect" });
+  };
+  // The rim sinks 0.2 mm into the lid so the two fuse; the colour change still lands on the lid's top face.
+  ring(`${prefix}accent`, 0, ACCENT.height + 0.2, z - 0.2);
+  ring(`${prefix}accent-hole`, ACCENT.width, ACCENT.height + 2, z - 1);
+  operations.push({ id: `cut-${prefix}accent-hole`, type: "combine", target: `${prefix}accent`, tool: `${prefix}accent-hole`, operation: "cut" });
+  return { primitives, operations, id: `${prefix}accent` };
+}
+// A stock part trimmed to the bevelled corners, placed in rack coordinates.
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false } = {}) {
+  const id = assetIds[`${file}.step`];
+  if (!id) throw new Error(`Missing ${file}.step.`);
+  const target = `${prefix}part`, trim = `${prefix}corner-trim`;
+  const operations = [{ id: target, type: "import", assetId: id, position, rotation }];
+  const primitives = CORNER.bevel > 0 ? [cornerTrim(trim)] : [];
+  if (CORNER.bevel > 0) operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
+  if (accent) {
+    const rim = accentRim(prefix, position[2] + FRAME.panel);
+    primitives.push(...rim.primitives);
+    operations.push(...rim.operations, { id: `join-${rim.id}`, type: "combine", target, tool: rim.id, operation: "join" });
+  }
+  return { name: `Microlab ${file} · bevelled${accent ? ", accent rim" : ""}`.slice(0, 80), mode: "advanced", primitives, operations };
+}
+export function columnPlan(file, assetIds, { prefix = "", angle = 0 } = {}) {
+  const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
+  if (!column) throw new Error(`Unknown column ${file}.`);
+  const id = assetIds[`${column.file}.step`];
+  if (!id) throw new Error(`Missing ${column.file}.step.`);
+  const half = MICROLAB.footprint / 2, size = CORNER.fill;
+  const bottom = FRAME.capHeight, top = FRAME.slotBase + column.units * MICROLAB.unit + FRAME.capGap, h = top - bottom;
+  const at = ([x, y], z) => [...turn([x, y], angle), z];
+  const target = `${prefix}column`, fill = `${prefix}corner-fill`, trim = `${prefix}corner-trim`;
+  const primitives = [{ id: fill, kind: "box", parameters: { w: size, d: size, h }, position: at([-half + size / 2, -half + size / 2], bottom), rotation: [0, 0, angle] }];
+  const operations = [
+    { id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] },
+    { id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" },
+  ];
+  if (CORNER.bevel > 0) {
+    primitives.push(cornerTrim(trim));
+    operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
+  }
+  return { name: `Microlab corner column · ${column.units}U`, mode: "advanced", primitives, operations };
+}
+// Every part that reaches a vertical rack edge, where it sits, and how many to print.
+function edgeParts(plan) {
+  const top = FRAME.slotBase + plan.height * MICROLAB.unit + FRAME.capGap + FRAME.capHeight;
+  const lid = plan.fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots";
+  return [
+    { file: "Structure-Cap-v2", position: [0, 0, 0] },
+    { file: "Structure-Cap-v2", position: [0, 0, top], rotation: [180, 0, 0] },
+    { file: lid, position: [0, 0, top], accent: true },
+    { file: "Top-Panel-Slots", position: [0, 0, -FRAME.panel] },
+  ];
+}
+
 const turn = ([x, y], degrees) => {
   const a = degrees * Math.PI / 180, round = value => Math.round(value * 1e6) / 1e6;
   return [round(x * Math.cos(a) - y * Math.sin(a)), round(x * Math.sin(a) + y * Math.cos(a))];
@@ -392,11 +453,14 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6) {
   const put = (file, position, rotation = [0, 0, 0]) => operations.push({ id: `part-${++n}`, type: "import", assetId: asset(file), position, rotation });
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const half = MICROLAB.footprint / 2, top = slot(plan.height) + FRAME.capGap;
-  put("Structure-Cap-v2", [0, 0, 0]);
-  put("Structure-Cap-v2", [0, 0, top + FRAME.capHeight], [180, 0, 0]);
-  for (const angle of [0, 90, 180, -90]) put(plan.column.replace(/\.step$/, ""), [...turn([-FRAME.columnCentre, -FRAME.columnCentre], angle), FRAME.columnBase], [0, 0, angle]);
-  put(plan.fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", [0, 0, top + FRAME.capHeight]);
-  put("Top-Panel-Slots", [0, 0, -FRAME.panel]);
+  for (const part of edgeParts(plan)) {
+    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent });
+    primitives.push(...built.primitives); operations.push(...built.operations);
+  }
+  for (const angle of [0, 90, 180, -90]) {
+    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle });
+    primitives.push(...built.primitives); operations.push(...built.operations);
+  }
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {

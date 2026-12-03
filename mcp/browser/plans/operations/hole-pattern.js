@@ -23,7 +23,18 @@ export function normalize(operation, label, { type, id }) {
     const count = number(layout.count, `${label}.layout.count`, { min: 2, max: MCP_PLAN_LIMITS.holePatternPositions });
     if (!Number.isInteger(count)) fail(`${label}.layout.count must be an integer`);
     normalizedLayout = { type: "circle", count, radius: number(layout.radius, `${label}.layout.radius`, { min: 0.001, max: MCP_PLAN_LIMITS.coordinate }), start: number(layout.start ?? 0, `${label}.layout.start`, { min: -360, max: 360 }), center: layout.center === undefined ? undefined : triple(layout.center, `${label}.layout.center`), margin: number(layout.margin ?? 0, `${label}.layout.margin`, { min: 0, max: MCP_PLAN_LIMITS.coordinate }) };
-  } else fail(`${label}.layout.type must be grid or circle`);
+  } else if (layout.type === "points") {
+    // Explicit hole centres, offset from the face centre along its width and height axes.
+    strictObject(layout, `${label}.layout`, ["type", "points", "margin", "up"]);
+    const up = layout.up === undefined ? undefined : text(layout.up, `${label}.layout.up`).toLowerCase();
+    if (up !== undefined && !["+x", "-x", "+y", "-y", "+z", "-z"].includes(up)) fail(`${label}.layout.up must be +x, -x, +y, -y, +z, or -z`);
+    if (!Array.isArray(layout.points) || !layout.points.length || layout.points.length > MCP_PLAN_LIMITS.holePatternPositions) fail(`${label}.layout.points must hold 1 to ${MCP_PLAN_LIMITS.holePatternPositions} positions`);
+    const points = layout.points.map((point, j) => {
+      if (!Array.isArray(point) || point.length !== 2) fail(`${label}.layout.points[${j}] must be [a, b]`);
+      return point.map((value, k) => number(value, `${label}.layout.points[${j}][${k}]`, { min: -MCP_PLAN_LIMITS.coordinate, max: MCP_PLAN_LIMITS.coordinate }));
+    });
+    normalizedLayout = { type: "points", points, ...(up ? { up } : {}), margin: number(layout.margin ?? 0, `${label}.layout.margin`, { min: 0, max: MCP_PLAN_LIMITS.coordinate }) };
+  } else fail(`${label}.layout.type must be grid, circle, or points`);
   const shapeType = text(operation.shape, `${label}.shape`, "round").toLowerCase();
   if (!["round", "square", "hex", "slot"].includes(shapeType)) fail(`${label}.shape must be round, square, hex, or slot`);
   let shape = { type: shapeType };
