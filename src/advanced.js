@@ -8834,7 +8834,8 @@ export function initAdvanced(app) {
         el("div", { style: { display: "flex", gap: "6px", marginTop: "8px", flexWrap: "wrap" } },
           el("button", { class: "btn", disabled: !!b.locked, onclick: () => editBody(b) }, "Edit"),
           el("button", { class: "btn", id: "prop-lock", onclick: () => toggleLock([b.id]) }, b.locked ? "Unlock" : "Lock"),
-          el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"))));
+          el("button", { class: "btn danger", disabled: !!b.locked, onclick: () => deleteSelected() }, "Delete"),
+          ...(app.bodyActions || []).map((make) => make(b))))); // jumpstart-3d: body actions (Attach to AI)
     } else if (sel.length > 1) {
       const fs = doc.folders || [];
       const pick = el("tool-choice", { class: "num", id: "prop-folder", "aria-label": "Folder" }, el("option", { value: "" }, "Not in a folder"), ...fs.map((f) => el("option", { value: f.id }, f.name)), el("option", { value: "+" }, "+ New folder"));
@@ -9156,6 +9157,8 @@ export function initAdvanced(app) {
     if (!beg && has) items.push({ sep: true },
       { id: "cm-move", label: "Move/Copy", kbd: "M", icon: "move", fn: () => moveCmd() },
       { id: "cm-appear", label: "Appearance…", icon: "appearance", fn: () => appearanceCmd() });
+    // jumpstart-3d: one body under the cursor can be handed to the connected assistant
+    if (app.sel.length === 1 && app.contextActions) items.push({ sep: true }, ...app.contextActions(app.sel[0]));
     showContext(e, items);
   };
   function showContext(e, items) {
@@ -9191,6 +9194,7 @@ export function initAdvanced(app) {
     lattice: () => { if (app.command) closeCmd(false); latticeCmd(); },
     setWorkspace,
     handler: defaultHandler,
+    nativeBase: baseOf, // jumpstart-3d: attach a whole part to AI
     pickNativeGeometry(event, kind, eligible) {
       return kind === "edge" ? pickBaseEdge(event, eligible) : pickBaseFace(event, eligible);
     },

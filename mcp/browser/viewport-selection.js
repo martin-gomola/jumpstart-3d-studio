@@ -15,6 +15,7 @@ const nearPoint = (a, b) => a?.length === 3 && b?.length === 3 &&
   a.every((value, axis) => Math.abs(value - b[axis]) <= 1e-7);
 
 export function validateViewportModifier(plan, selected, replaceBodyIds) {
+  if (selected.kind === "body") throw new Error("An attached part only names a body. Target viewportSelection.bodyId directly and leave viewportSelectionId out.");
   const [operation] = plan.operations || [];
   if (plan.operations?.length !== 1 || operation.type !== "modifier" || operation.target !== selected.bodyId ||
       replaceBodyIds.length || plan.primitives?.length || plan.sketches?.length || plan.features?.length || plan.planes?.length) {
@@ -101,12 +102,15 @@ export function createViewportSelection(app, { revision, geometryFingerprint, id
       try { assertPickable(); }
       catch (error) { stopPicking({ message: error.message }); return; }
       const kind = state.kind;
-      const hit = app.advanced.pickNativeGeometry(event, kind, eligible);
-      if (!hit?.info || hit[kind] < 0) {
-        update({ message: `No selectable ${kind} there. Pick a visible ${kind} on an unlocked solid.` });
+      // A part is picked through any of its faces; only the body matters.
+      const pick = kind === "body" ? "face" : kind;
+      const hit = app.advanced.pickNativeGeometry(event, pick, eligible);
+      if (!hit?.info || hit[pick] < 0) {
+        update({ message: kind === "body" ? "No part there. Click a visible, unlocked solid." : `No selectable ${kind} there. Pick a visible ${kind} on an unlocked solid.` });
         return;
       }
       const { body, data } = hit.base;
+      if (kind === "body") { attachBase(hit.base); return; }
       const point = kind === "edge" ? "m" : "c";
       const entities = kind === "edge" ? data.edgeInfo : data.faceInfo;
       if (entities.some((entry, index) => index !== hit[kind] && nearPoint(entry[point], hit.info[point]))) {
@@ -123,6 +127,26 @@ export function createViewportSelection(app, { revision, geometryFingerprint, id
       stopPicking({ selection, message: "" });
     },
   };
+
+  // A whole part: no signature, just the body, lit on every face.
+  function attachBase(base) {
+    const { body, data } = base;
+    const selection = { id: id(), kind: "body", editorMode: app.mode, documentId: store.doc.id, revision: revision(),
+      bodyId: body.id, bodyName: body.name, geometryFingerprint: geometryFingerprint(body, store.doc) };
+    removeHighlight();
+    data.faceInfo.forEach((_, face) => app.advanced.highlightNativeGeometry(highlight, { base, face }, "face"));
+    stopPicking({ selection, message: "" });
+  }
+
+  // The selected body from the Browser, without picking it again in the viewport.
+  function attachBody(bodyId) {
+    try { assertPickable(); }
+    catch (error) { update({ message: error.message }); return false; }
+    const body = store.doc.bodies.find(entry => entry.id === bodyId), base = body && eligible(body) && app.advanced.nativeBase(bodyId);
+    if (!base) { update({ message: "Only a visible, unlocked, built solid can be attached." }); return false; }
+    attachBase(base);
+    return true;
+  }
 
   function start(kind) {
     try { assertPickable(); }
@@ -145,7 +169,7 @@ export function createViewportSelection(app, { revision, geometryFingerprint, id
   }
 
   return {
-    start, read, clear, sync,
+    start, read, clear, sync, attachBody,
     cancel() { if (state.kind) { stopPicking({ message: "" }); return true; } return false; },
     getState: () => state,
     subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify); },

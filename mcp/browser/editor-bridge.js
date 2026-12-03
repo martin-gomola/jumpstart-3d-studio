@@ -15,7 +15,7 @@ import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
 import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
-import { mountViewportSelection } from "./ui/viewport-selection.jsx";
+import { mountViewportSelection, partReference } from "./ui/viewport-selection.jsx";
 import { initTemplatePanel } from "./ui/template-panel.jsx";
 import { initParameterCard } from "./ui/parameter-card.jsx";
 import { previewViewer } from "./preview-viewer.js";
@@ -393,6 +393,23 @@ export function initMcp(app) {
   const viewportSelection = enabled && createViewportSelection(app, { revision: currentRevision, geometryFingerprint, id, assertIdle });
   if (viewportSelection) {
     mountViewportSelection(viewportSelection, workspace, app.vp.canvas);
+    // Right-click on a part: only the clipboard. The reference carries the bodyId, so nothing gets
+    // attached or highlighted; Attach to AI in the properties is the explicit, highlighted route.
+    app.contextActions = bodyId => {
+      const body = store.doc.bodies.find(entry => entry.id === bodyId);
+      return body ? [{ id: "cm-ai-part", label: "Copy part reference for AI", icon: "copy2",
+        fn: () => navigator.clipboard.writeText(partReference({ kind: "body", bodyId: body.id, bodyName: body.name })) }] : [];
+    };
+    // In the Browser's body properties, beside Edit / Lock / Delete.
+    app.bodyActions = [body => {
+      const attached = () => viewportSelection.read()?.kind === "body" && viewportSelection.read().bodyId === body.id;
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "btn";
+      button.textContent = attached() ? "Attached to AI" : "Attach to AI";
+      button.title = "Let the connected assistant read this part over MCP, as the attached part";
+      button.onclick = () => { if (viewportSelection.attachBody(body.id)) button.textContent = "Attached to AI"; };
+      return button;
+    }];
     app.uiListeners.add(viewportSelection.sync);
     document.getElementById("ai-setup-panel")?.addEventListener("workspaceopen", () => viewportSelection.cancel());
     window.addEventListener("keydown", event => {

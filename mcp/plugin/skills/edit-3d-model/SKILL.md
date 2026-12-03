@@ -24,8 +24,11 @@ part exists. Read only the references needed for the edit:
    revision. If none is connected, open the local MCP editor and relist.
    Verify the document again after reconnecting. Resolve named targets or a clear user selection. Ask which target
    when several fit the request. Apply may select its resulting bodies
-   automatically. For “this edge” or “this face”, read `viewportSelection`;
+   automatically. For “this part”, “this edge” or “this face”, read `viewportSelection`;
    ask the user to attach the element if the target is otherwise ambiguous.
+   A `kind: "body"` attachment names a whole part: target its `bodyId` directly,
+   without `viewportSelectionId`. A pasted reference such as
+   `Part "Back shell" (bodyId b_1)` names a body in `jumpstart_get_document`.
 2. Read only the relevant bodies and focused tool schemas. For a native feature
    edit, use `editing`, the geometry fingerprint and the feature id as needed.
    Establish baseline dimensions and the interfaces, bodies or material that
