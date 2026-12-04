@@ -153,7 +153,12 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
     // and the passthrough sits under the supply at the bottom, so those runs survive new devices.
     const monoSide = side => shell === "mono" && side !== "front";
     for (const run of runs) {
-      if (monoSide(run.side)) { place(null, run.side, run.z, run.units); Object.assign(placements.at(-1), { shell: "solid" }); }
+      if (monoSide(run.side)) {
+        place(null, run.side, run.z, run.units);
+        // The back run that starts on top of the passthrough carries its bubbles.
+        const above = run.side === "back" && cableLevel && Math.abs(run.z - cableLevel.z - 1) < 1e-9;
+        Object.assign(placements.at(-1), { shell: "solid", ...(above ? { ports } : {}) });
+      }
       else fillPanels(run.z, run.z + run.units, (file, at, units) => place(file, run.side, at, units));
     }
     // Microlab 2 README: 4 M3 pairs per screwed U on each side and 8 per cap (112 for a full 6U build).
@@ -167,11 +172,17 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
     if (cableLevel && monoSide("back")) screws += 4;
   }
   const bom = new Map(), add = (file, qty = 1) => bom.set(file, (bom.get(file) || 0) + qty);
-  for (const entry of placements) if (entry.file) add(entry.file);
-  const parts = [...bom].map(([file, qty]) => ({ file: `${file}.step`, qty }));
+  // Stock 2U panels are replaced by the generated 2U panel: 4 corner screws instead of 8, plus magnets.
+  const panels2U = placements.filter(entry => entry.file === "Panel-2U-Solid");
+  screws -= 4 * panels2U.length;
+  for (const entry of placements) if (entry.file && !panels2U.includes(entry)) add(entry.file);
+  // Every stock wall part is printed with the chamfered corners, so none is printed as downloaded.
+  const chamfered = [...bom].map(([file, qty]) => ({ id: `chamfer-${file}`, file, qty, chamfer: true, units: placements.find(entry => entry.file === file).units,
+    name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}` }));
+  const parts = [];
   const trays = [...generated].map(([id, qty]) => ({ id, qty, name: `${DEVICES[id].name} tray` }));
   const shells = placements.filter(entry => entry.shell).map(entry => ({
-    id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units,
+    id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units, ...(entry.ports ? { ports: entry.ports } : {}),
     name: `${entry.side[0].toUpperCase() + entry.side.slice(1)} shell ${entry.units}U`,
   }));
   // A one-piece side wall is printed flat, so its whole face has to land on the bed.
@@ -188,7 +199,9 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
   // Lengths come from JOINTS: a panel screw needs 9.1 mm to clear its nut, a lid or floor screw
   // only has 9 mm before it bottoms on the column. One length cannot do both.
   // One magnet in the shell and one in the column at every pocket the shell carries.
-  const magnets = 2 * shells.reduce((sum, run) => sum + 2 * magnetLevels(run.z, run.units).length, 0);
+  // Only the plate pockets that face a column pocket get a magnet.
+  const step = column ? columnMagnetStep(column.file) : MAGNET.step;
+  const magnets = 2 * [...shells, ...panels2U, ...(cablePanel ? [{ z: cablePanel.z, units: 1 }] : [])].reduce((sum, run) => sum + 2 * magnetLevels(run.z, run.units, step).length, 0);
   const hardware = [
     ...(screws ? [{ id: "screw-panel", item: `M3 × ${JOINTS.panel.length} socket head screw (ISO 4762), panels and trays`, qty: screws }] : []),
     ...(screws ? [{ id: "nut", item: `M3 hex nut (ISO 4032 / DIN 934)`, qty: screws }] : []),
@@ -199,7 +212,7 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
       { id: "screw-feet", item: `M4 × ${FEET.screw} socket head screw (ISO 4762), rubber feet`, qty: 4 },
       { id: "washer-feet", item: "M4 washer (ISO 7089), on the cap's boss under the foot nut", qty: 4 },
       { id: "nut-feet", item: "M4 hex nut (ISO 4032 / DIN 934), rubber feet", qty: 4 }] : []),
-    ...(magnets ? [{ id: "magnet", item: `Ø${MAGNET.d} × ${MAGNET.t} mm disc magnet, shells to columns (optional, instead of the shell screws); glue every column magnet with the same pole out and every shell magnet with the other`, qty: magnets }] : []),
+    ...(magnets ? [{ id: "magnet", item: `Ø${MAGNET.d} × ${MAGNET.t} mm disc magnet, shells, 2U panels and the cable panel to columns (optional, instead of their screws); glue every column magnet with the same pole out and every shell magnet with the other`, qty: magnets }] : []),
     ...(fan && column ? [{ id: "fan", item: FAN.name, qty: 1 },
       // The lid's 90° countersink (8.1 mm) takes a DIN 7991 head; 2 mm lid + 27 mm fan at its pads + 3.2 mm nut.
       { id: "screw-fan", item: "M4 × 35 countersunk screw (DIN 7991), fan through the lid", qty: 4 },
@@ -215,7 +228,10 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
       name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, print top face down` });
     corners.push({ id: "corner-accent", qty: 1, ring: true, name: "Accent ring", note: "print flat in the accent colour, press into the lid's groove" });
     corners.push({ id: "corner-floor", file: "Top-Panel-Slots", qty: 1, feet: true, name: "Floor", note: "Top-Panel-Slots, bevelled, M4 holes for the feet, print top face down" });
+    if (panels2U.length) corners.push({ id: "panel-2u", qty: panels2U.length, panel: true,
+      name: "Panel 2U, screws or magnets", note: "solid plate, 4 corner screws, magnet pockets every half U, print outer face down" });
   }
+  corners.push(...chamfered);
   return { levels, used, height, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
 }
 
@@ -305,7 +321,7 @@ export function costRows(plan, grams, prices = {}) {
 // same screw bosses, width and thickness as every other panel on the rack. Nothing is measured.
 export function trayFacePanels(id) { return shellPanels({ z: 0, units: DEVICES[id].units }); }
 
-export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = [0, 0, 0] } = {}) {
+export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = [0, 0, 0], chamfer = true } = {}) {
   const asset = file => { const found = assetIds?.[`${file}.step`]; if (!found) throw new Error(`Missing ${file}.step.`); return found; };
   const device = DEVICES[id];
   if (!device?.generated) throw new Error("This device uses a stock Microlab tray.");
@@ -366,7 +382,40 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
       { id: `${hole}-set`, type: "group", members: [`${hole}-pair`], operation: "union" },
       { id: `cut-${hole}`, type: "combine", target: tray, tool: `${hole}-set`, operation: "cut" });
   }
-  return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", primitives, operations };
+  const corners = chamfer ? wallChamfer(`${prefix}chamfer`, 0, [0, device.units * MICROLAB.unit], [offset[0], t.front + MICROLAB.footprint / 2 + offset[1], offset[2]]) : null;
+  if (corners) operations.push({ id: `cut-${corners.id}`, type: "combine", target: tray, tool: corners.id, operation: "cut" });
+  return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", primitives, operations, ...(corners ? { sketches: [corners.sketch], features: [corners.feature] } : {}) };
+}
+
+// Every wall plate (stock panels, trays, shells) has its four face corners cut at 45 degrees, the
+// angle of the rack's vertical bevel, instead of the stock R 2 rounding (measured in Panel-1U-Solid.step).
+// A 2.5 mm leg clears that arc everywhere (it reaches 2 mm along the diagonal). The cut is square
+// to the face, so a plate printed face down only gets a short straight wall on the bed.
+export const CHAMFER = 2.5;
+// One sketch per wall: a comb outside the plates, a bar under them, and a 45 degree tooth into the
+// corners at every plate boundary in `bounds` (rack z). Extruded through the wall's thickness, so a
+// whole wall costs one feature and no primitive. Each wall's plates are symmetric across it, and
+// both XZ and YZ sketches put b along +Z, so one polygon serves all four walls. `offset` moves the
+// wall the way a plan's own offset does.
+function wallChamfer(id, angle, bounds, offset = [0, 0, 0]) {
+  const e = SHELL.width / 2, c = CHAMFER, d = 0.5, z = [...new Set(bounds)].sort((a, b) => a - b), reach = c + d;
+  const teeth = side => (side > 0 ? [...z].reverse() : z).flatMap(at => side > 0
+    ? [[e + d, at + reach], [e - c, at], [e + d, at - reach]]
+    : [[-e - d, at - reach], [-e + c, at], [-e - d, at + reach]]);
+  const top = z.at(-1) + reach, out = e + 10, bottom = z[0] - reach - 10;
+  const points = [[out, bottom], [out, top], ...teeth(1), ...teeth(-1), [-out, top], [-out, bottom]];
+  const [x, y] = turn([0, -MICROLAB.footprint / 2 + FRAME.panel / 2], angle);
+  return { id, sketch: { id: `${id}-profile`, plane: angle % 180 === 0 ? "XZ" : "YZ", origin: [x + offset[0], y + offset[1], offset[2]], profile: { type: "polygon", points } },
+    feature: { id, type: "extrude", sketch: `${id}-profile`, mode: "sym", distance: FRAME.panel + 2 } };
+}
+// A stock wall part (solid panel or stock tray) with the chamfered corners, front pose, z from 0.
+export function chamferedPlan(file, assetIds, units) {
+  const id = assetIds[`${file}.step`];
+  if (!id) throw new Error(`Missing ${file}.step.`);
+  const depth = FRAME.depth[file] ?? FRAME.panel, corners = wallChamfer("chamfer", 0, [0, units * MICROLAB.unit]);
+  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", sketches: [corners.sketch], features: [corners.feature],
+    operations: [{ id: "part", type: "import", assetId: id, position: [0, -MICROLAB.footprint / 2 + depth / 2, 0], rotation: [0, 0, isSolidPanel(file) ? PANEL.flip : 0] },
+      { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }] };
 }
 
 // One printed shell per open run: the stock panels for that run, bridged by a skin that
@@ -397,11 +446,122 @@ const isSolidPanel = file => /^Panel-[\d.]+U-Solid$/.test(file);
 // 4 mm at the flats, several perimeters at any sane nozzle. The 24 mm margin keeps clear of the
 // screw bosses and the stacking rims, and the tallest 6U wall stays under the 200 holes one
 // pattern allows.
-export const VENT = { width: 10, pitch: 14, margin: 24, corner: 2, max: 200 };
+export const VENT = { width: 10, pitch: 14, margin: 24, corner: 2, max: 200, style: "camo" };
+export const VENT_STYLES = { camo: "Hex camo", honeycomb: "Honeycomb", rosette: "Rosette" };
+// Hex camo: one honeycomb grid whose hole size follows a smooth field (four summed sine waves, fixed
+// phases, so every print of a wall is the same), from none through 2.5 mm to 8 mm across flats.
+// The hexes are cut points sideways, so the grid runs in columns: every neighbour then faces a flat,
+// and an 8 mm hex on a 10 mm pitch leaves the 2 mm web. One hole pattern per size, so the primitive
+// budget is untouched.
+// On a wall tall enough to read it (3U and up) the field draws a shark head, side on, facing the
+// rack's front edge of the face: the head is the biggest hexes with an edge of the next size, the
+// open mouth is a solid wedge with small hexes along both jaws for teeth, and the eye and the gill
+// band stay solid. An original drawing on a unit box, scaled to the vent window.
+export const CAMO = { pitch: 10, sizes: [2.5, 4.5, 6.5, 8], cuts: [0.45, 0.6], headMinHeight: 80 };
+const SHARK_HEAD = [[-1, 0.5], [-0.3, 0.75], [0.4, 0.62], [0.85, 0.42], [1, 0.25], [0.8, 0.12], [0.3, 0.02], [-0.05, -0.08],
+  [0.3, -0.22], [0.75, -0.45], [0.82, -0.58], [0.45, -0.78], [-0.3, -0.82], [-1, -0.7]];
+const SHARK_MOUTH = [[1.05, 0.25], [-0.05, -0.08], [0.86, -0.58]];
+const camoField = (x, y) => (Math.sin(x / 23 + 1.3) + Math.sin(y / 17 - 0.4) + Math.sin((x + y) / 31 + 2.1) + Math.sin((x - 1.7 * y) / 41)) / 8 + 0.5;
+// Distance from a point to a polygon's outline, negative inside.
+function signedDistance(poly, [px, py]) {
+  let inside = false, d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i];
+    if ((ay > py) !== (by > py) && px < ax + (py - ay) / (by - ay) * (bx - ax)) inside = !inside;
+    const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    d = Math.min(d, Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)));
+  }
+  return inside ? -d : d;
+}
+// Size class 0 (no hole) to 4 at one grid point.
+function camoClass(x, y, shark) {
+  const noise = camoField(x, y), background = noise > CAMO.cuts[1] ? 2 : noise > CAMO.cuts[0] ? 1 : 0;
+  if (!shark) return background;
+  const { s, head, mouth, eye, gills } = shark;
+  if (Math.hypot(x - eye[0], y - eye[1]) < 0.1 * s) return 0;
+  if (gills.some(g => Math.abs(x - g) < 3) && Math.abs(y) < 0.38 * s) return 0;
+  const d = signedDistance(head, [x, y]);
+  if (signedDistance(mouth, [x, y]) < 0) return d < 7 ? 1 : 0;
+  return d < -4 ? 4 : d < 2 ? 3 : background;
+}
+function camoFields(width, height) {
+  const row = CAMO.pitch * Math.sqrt(3) / 2, fields = CAMO.sizes.map(size => ({ width: size, points: [] }));
+  const winW = width - 2 * VENT.margin, winH = height - 2 * VENT.margin;
+  const s = 0.85 * Math.min(winW / 2, winH / 1.6), scale = poly => poly.map(([x, y]) => [x * s, y * s]);
+  const shark = winH >= CAMO.headMinHeight ? { s, head: scale(SHARK_HEAD), mouth: scale(SHARK_MOUTH), eye: [0.42 * s, 0.32 * s],
+    gills: [-0.5, -0.64, -0.78].map(g => g * s) } : null;
+  const cols = Math.ceil(width / row / 2), rows = Math.ceil(height / CAMO.pitch / 2);
+  for (let i = -cols; i <= cols; i++) for (let j = -rows; j <= rows; j++) {
+    const x = i * row, y = (j + (i % 2 ? 0.5 : 0)) * CAMO.pitch;
+    if (Math.abs(x) > winW / 2 || Math.abs(y) > winH / 2) continue;
+    const k = camoClass(x, y, shark);
+    if (k) fields[k - 1].points.push([x, y]);
+  }
+  return fields.filter(field => field.points.length).map(field => ({ ...field, points: field.points.slice(0, VENT.max) }));
+}
+// Bubbles for the back wall: a column of hexes rises from each cable notch of the passthrough
+// below, biggest at the bottom, shrinking and spreading out as they climb, each with a small fixed
+// sideways wobble. Around them a sparse field of small camo hexes. Spacing uses the hexes'
+// corner-to-corner size, so bubbles at any angle to each other keep the 2 mm web.
+// `start` puts the first bubble just over the accent groove (12 mm up, 1 mm wide): a hole across the
+// groove would not sit on one flat face, and the builder drops it.
+export const BUBBLES = { sizes: [8, 8, 6.5, 6.5, 4.5, 4.5, 4.5, 2.5, 2.5, 2.5, 2.5, 2.5], start: 20, gap: 2, spread: 0.9, wobble: 3.5, background: [0.62, 0.72] };
+function bubbleFields(width, height, ports) {
+  const corner = size => size * 2 / Math.sqrt(3), holes = [];
+  for (let i = 0; i < ports; i++) {
+    const across = (i - (ports - 1) / 2) * CABLE.pitch;
+    let y = -height / 2 + BUBBLES.start;
+    BUBBLES.sizes.forEach((size, k) => {
+      if (k) y += corner(BUBBLES.sizes[k - 1]) / 2 + corner(size) / 2 + BUBBLES.gap + k * BUBBLES.spread;
+      if (y + corner(size) / 2 < height / 2 - VENT.margin / 2) holes.push([across + BUBBLES.wobble * Math.sin(1.9 * k + 2.3 * i) * Math.min(1, k / 2), y, size]);
+    });
+  }
+  // The sparse field: small hexes on the camo grid, kept a web clear of every bubble.
+  const row = CAMO.pitch * Math.sqrt(3) / 2, winW = width - 2 * VENT.margin, winH = height - 2 * VENT.margin;
+  const bubbles = [...holes];
+  for (let i = -Math.ceil(width / row / 2); i <= Math.ceil(width / row / 2); i++) for (let j = -Math.ceil(height / CAMO.pitch / 2); j <= Math.ceil(height / CAMO.pitch / 2); j++) {
+    const x = i * row, y = (j + (i % 2 ? 0.5 : 0)) * CAMO.pitch, noise = camoField(x, y);
+    if (Math.abs(x) > winW / 2 || Math.abs(y) > winH / 2 || noise <= BUBBLES.background[0]) continue;
+    const size = noise > BUBBLES.background[1] ? 4.5 : 2.5;
+    if (bubbles.every(([bx, by, b]) => Math.hypot(x - bx, y - by) >= corner(size) / 2 + corner(b) / 2 + BUBBLES.gap)) holes.push([x, y, size]);
+  }
+  return [...new Set(holes.map(hole => hole[2]))].sort((a, b) => a - b)
+    .map(size => ({ width: size, points: holes.filter(hole => hole[2] === size).map(([x, y]) => [x, y]).slice(0, VENT.max) }));
+}
+
+// Every vent field of a face: [{ width across flats, points }], one hole pattern each.
+export function ventFields(width, height, style = VENT.style, ports = 0) {
+  if (!style) return [];
+  if (style === "camo") return camoFields(width, height);
+  if (style === "bubbles") return bubbleFields(width, height, ports);
+  return [{ width: style === "rosette" ? ROSETTE.width : VENT.width, points: ventPoints(width, height, style) }].filter(field => field.points.length);
+}
+// Rosette holes are smaller, so a 45 degree wedge holds a real field: 6 mm across flats on an 8.5 mm
+// pitch leaves a 2.5 mm web at the flats. The wedge edges run on the axes and the diagonals.
+export const ROSETTE = { width: 6, pitch: 8.5, sectors: 8, web: 2 };
 const VENT_ROW = VENT.pitch * Math.sqrt(3) / 2;
 
+// The rosette: the same honeycomb, kept only inside a circle and in every other one of 8 wedges,
+// with an empty hub. A hole stays only if it clears its wedge's edges by half a web, so each solid
+// wedge reads as a clean spoke. An original radial motif, not anyone's logo.
+function rosettePoints(width, height) {
+  const { pitch, sectors, web } = ROSETTE, row = pitch * Math.sqrt(3) / 2;
+  const reach = ROSETTE.width / Math.sqrt(3), radius = Math.min(width, height) / 2 - VENT.margin / 2;
+  const wedge = 2 * Math.PI / sectors, points = [];
+  const rows = Math.ceil(radius / row), cols = Math.ceil(radius / pitch) + 1;
+  for (let j = -rows; j <= rows; j++) for (let i = -cols; i <= cols; i++) {
+    const x = (i + (j % 2 ? 0.5 : 0)) * pitch, y = j * row, r = Math.hypot(x, y);
+    if (r < 2 * pitch || r + reach > radius) continue;
+    const a = (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI), k = Math.floor(a / wedge), off = a - k * wedge;
+    if (k % 2 || r * Math.sin(Math.min(off, wedge - off)) < reach + web / 2) continue;
+    points.push([x, y]);
+  }
+  return points.slice(0, VENT.max);
+}
+
 // Hole centres [across, up] from the middle of a width x height face, whole holes only.
-export function ventPoints(width, height) {
+export function ventPoints(width, height, style = VENT.style) {
+  if (style === "rosette") return rosettePoints(width, height);
   const reach = VENT.width / Math.sqrt(3), room = span => span - 2 * (VENT.margin + reach);
   const cols = Math.max(0, Math.floor(room(width) / VENT.pitch) + 1);
   // An odd row count puts a full row on both edges, so the window is symmetric top to bottom.
@@ -464,100 +624,114 @@ function faceFinish(prefix, run, angle, at) {
 // solid there (16 mm between nut traps), and the 6U dual-magnet column keeps its own 8 mm pockets
 // at mid-U. `hole` and `depth` are the pocket, not the magnet: printed holes come out tight, so
 // tune them with a coupon. A shell carries one per inner U boundary on each edge.
-export const MAGNET = { d: 4.05, t: 1.68, hole: 4.3, depth: 1.8, boss: 8 };
+export const MAGNET = { d: 4.05, t: 1.68, hole: 4.3, depth: 1.8, step: 0.5 };
 // Slot numbers (from the rack floor) of the U boundaries strictly inside a run.
-export function magnetLevels(z, units) {
+export function magnetLevels(z, units, step = MAGNET.step) {
   const levels = [];
-  for (let k = Math.floor(z) + 1; k < z + units - 1e-9; k++) levels.push(k);
+  for (let k = Math.floor(z / step + 1e-9) + 1; k * step < z + units - 1e-9; k++) levels.push(k * step);
   return levels;
 }
+// The 6U dual-magnet column already has 8 mm pockets at mid-U, so it takes ours on whole U lines only.
+const columnMagnetStep = file => /dual-magnet/.test(file) ? 1 : MAGNET.step;
 // A cylinder (axis +Z) turned to point along a world direction [x, y].
 const pointAlong = ([x, y]) => x > 0.5 ? [0, 90, 0] : x < -0.5 ? [0, -90, 0] : y > 0.5 ? [-90, 0, 0] : [90, 0, 0];
-// One cylinder per level, as a primitive and one Z pattern, so a row costs one primitive.
+// One cylinder per level, as a primitive and one Z pattern, so a row costs one primitive. Levels are evenly spaced.
 function magnetRow(id, at, direction, diameter, h, levels) {
   const z = level => FRAME.slotBase + level * MICROLAB.unit;
   const primitives = [{ id, kind: "cylinder", parameters: { w: diameter, d: diameter, h }, position: at(z(levels[0])), rotation: pointAlong(direction) }];
   if (levels.length < 2) return { primitives, operations: [], tool: id };
   // A pattern is several bodies; a combine wants one, so the row is unioned first.
-  return { primitives, operations: [{ id: `${id}-row`, type: "pattern", source: id, mode: "linear", axis: "Z", count: levels.length, spacing: MICROLAB.unit },
+  return { primitives, operations: [{ id: `${id}-row`, type: "pattern", source: id, mode: "linear", axis: "Z", count: levels.length, spacing: (levels[1] - levels[0]) * MICROLAB.unit },
     { id: `${id}-set`, type: "group", members: [`${id}-row`], operation: "union" }], tool: `${id}-set` };
 }
 
-export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true } = {}) {
-  const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
-  const half = MICROLAB.footprint / 2, skinY = -half + SHELL.skin / 2;
+// A front filler panel is a 2U shell. Its magnet lines every half U meet the column pockets whether
+// it starts on a whole or a half U, so one print fits any 2U gap on any side.
+export function panelPlan(assetIds, options = {}) {
+  return { ...shellPlan({ side: "front", z: 0, units: 2 }, assetIds, options), name: "Microlab panel 2U · screws or magnets" };
+}
+
+// The shell is one solid plate as thick as a stock panel, built from a box: no stock panel inside,
+// so no rim grooves or screw recesses are left on the inner face. It hangs on its 4 corner screws
+// or on magnets, whose pockets are cut straight into the plate's inner face on both screw lines.
+// The plate is only 4 mm where it bears on the columns: a 2 mm field is recessed into the inner face
+// between them, leaving a frame of 17.8 mm strips over the columns (screws and magnets live there)
+// and 6 mm lips top and bottom. That saves about 40 % of a solid plate and still prints flat, outer
+// face down, with the recess open to the top. `strip` is the column's inner edge, 81.8 mm out.
+export const PLATE = { field: 2, strip: 82, lip: 6 };
+export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style } = {}) {
+  if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
+  const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const at = ([x, y], z) => { const [tx, ty] = turn([x, y], angle); return [tx + offset[0], ty + offset[1], z + offset[2]]; };
-  const rotation = [0, 0, angle];
   const operations = [], primitives = [];
-  let n = 0;
-  for (const panel of shellPanels(run)) operations.push({ id: `${prefix}panel-${++n}`, type: "import", assetId: asset(panel.file),
-    position: at([0, -half + FRAME.panel / 2], slot(panel.z)), rotation: [0, 0, angle + PANEL.flip] });
-  if (!operations.length) throw new Error("A shell run must cover at least 0.5U.");
-  const skin = `${prefix}skin`;
-  primitives.push({ id: skin, kind: "box", parameters: { w: SHELL.width, d: SHELL.skin, h: run.units * MICROLAB.unit - SHELL.gap },
-    position: at([0, skinY], slot(run.z) + SHELL.gap / 2), rotation });
-  const target = `${prefix}panel-1`;
-  for (let i = 2; i <= n; i++) operations.push({ id: `${prefix}join-panel-${i}`, type: "combine", target, tool: `${prefix}panel-${i}`, operation: "join" });
-  operations.push({ id: `${prefix}join-skin`, type: "combine", target, tool: skin, operation: "join" });
+  const target = `${prefix}skin`;
+  // As tall as the stock panels it replaces (44.45 per 44.5 slot), so neighbours butt the same way.
+  primitives.push({ id: target, kind: "box", parameters: { w: SHELL.width, d: FRAME.panel, h: shellFootprint(run) },
+    position: at([0, -half + FRAME.panel / 2], slot(run.z) + 0.025), rotation: [0, 0, angle] });
+  if (recess) {
+    // Starts 1 mm inside the rack so the cut leaves no skin on the inner face.
+    const pocket = `${prefix}recess`, deep = FRAME.panel - PLATE.field + 1;
+    primitives.push({ id: pocket, kind: "box", parameters: { w: 2 * PLATE.strip, d: deep, h: shellFootprint(run) - 2 * PLATE.lip },
+      position: at([0, -half + PLATE.field + deep / 2], slot(run.z) + 0.025 + PLATE.lip), rotation: [0, 0, angle] });
+    operations.push({ id: `cut-${pocket}`, type: "combine", target, tool: pocket, operation: "cut" });
+  }
   const levels = magnets ? magnetLevels(run.z, run.units) : [];
   if (levels.length) {
     const inward = turn([0, 1], angle), face = -half + FRAME.panel;
     for (const [i, x] of [-PANEL.spanX / 2, PANEL.spanX / 2].entries()) {
-      // The boss starts inside the plate so it fuses, and the pocket opens on the boss's top.
-      const boss = magnetRow(`${prefix}magnet-boss-${i + 1}`, z => at([x, -half + SHELL.skin / 2], z), inward, MAGNET.boss, face + half - SHELL.skin / 2, levels);
       const pocket = magnetRow(`${prefix}magnet-pocket-${i + 1}`, z => at([x, face - MAGNET.depth], z), inward, MAGNET.hole, MAGNET.depth + 1, levels);
-      primitives.push(...boss.primitives, ...pocket.primitives);
-      operations.push(...boss.operations, { id: `join-${boss.tool}`, type: "combine", target, tool: boss.tool, operation: "join" },
-        ...pocket.operations, { id: `cut-${pocket.tool}`, type: "combine", target, tool: pocket.tool, operation: "cut" });
+      primitives.push(...pocket.primitives);
+      operations.push(...pocket.operations, { id: `cut-${pocket.tool}`, type: "combine", target, tool: pocket.tool, operation: "cut" });
     }
   }
-  const finish = faceFinish(prefix, run, angle, at);
-  primitives.push(...finish.primitives);
-  operations.push(...finish.operations, { id: `cut-${finish.tool}`, type: "combine", target, tool: finish.tool, operation: "cut" });
+  if (finish) {
+    const face = faceFinish(prefix, run, angle, at);
+    primitives.push(...face.primitives);
+    operations.push(...face.operations, { id: `cut-${face.tool}`, type: "combine", target, tool: face.tool, operation: "cut" });
+  }
   // One pattern instead of a primitive per hole: the plan caps primitives at 64.
-  const points = ventPoints(SHELL.width, run.units * MICROLAB.unit - SHELL.gap);
-  if (points.length) operations.push({ id: `${prefix}vents`, type: "holePattern", target, face: FACE_DIR[angle],
-    layout: { type: "points", points, up: "+z" }, shape: "hex", width: VENT.width });
-  // The skin closes the stock panel holes, so the four corner ones are cut again, right through,
-  // where the column nuts wait: the outer holes of the lowest and highest panel row. A pattern, so
-  // the 64-primitive budget is untouched.
+  // A pattern's across axis is up x outward normal: on the left wall that points to the rack front,
+  // on the right wall to the back, so the right wall is mirrored and both shark heads face front.
+  const mirror = FACE_DIR[angle] === "+x";
+  // The back wall over the passthrough gets its bubbles instead, whatever the other walls carry.
+  ventFields(SHELL.width, run.units * MICROLAB.unit - SHELL.gap, run.ports ? "bubbles" : vents, run.ports).forEach((field, i) => operations.push({ id: `${prefix}vents${i ? `-${i + 1}` : ""}`,
+    type: "holePattern", target, face: FACE_DIR[angle], shape: "hex", width: field.width,
+    layout: { type: "points", points: mirror ? field.points.map(([x, y]) => [-x, y]) : field.points, up: "+z" } }));
+  // Screws only in the four corners, where the column nuts wait: the outer holes of the lowest and
+  // highest stock panel row. The head sits on the flat outer face. A pattern, so the 64-primitive
+  // budget is untouched.
   const across = PANEL.spanX / 2, up = run.units * MICROLAB.unit / 2 - PANEL.pitchZ / 2;
   operations.push({ id: `${prefix}screw-holes`, type: "holePattern", target, face: FACE_DIR[angle],
     layout: { type: "points", points: [[-across, -up], [across, -up], [-across, up], [across, up]], up: "+z" }, hole: { diameter: PANEL.hole } });
-  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations };
+  const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset);
+  operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
+  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations, sketches: [corners.sketch], features: [corners.feature] };
 }
 
 // The cable panel: a stock 1U solid panel with a row of hexagonal openings cut straight through,
 // so it screws down like any other panel and matches the vents. One opening by default.
-export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 0], angle = 180 } = {}) {
-  const ports = entry.ports ?? 1;
+export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 0], angle = 180, magnets = true, recess = true, finish = true } = {}) {
+  const ports = entry.ports ?? entry.cables ?? 1;
   if (!(Number.isInteger(ports) && ports >= 1 && ports <= CABLE.max)) throw new Error(`Choose 1 to ${CABLE.max} cable passthroughs.`);
   if (angle !== 180) throw new Error("The cable panel only goes on the back wall.");
-  const id = assetIds["Panel-1U-Solid.step"];
-  if (!id) throw new Error("Missing Panel-1U-Solid.step.");
-  const half = MICROLAB.footprint / 2;
-  const base = FRAME.slotBase + entry.z * MICROLAB.unit;
-  const target = `${prefix}panel`;
-  const operations = [{ id: target, type: "import", assetId: id,
-    position: [offset[0], half - FRAME.panel / 2 + offset[1], base + offset[2]], rotation: [0, 0, angle + PANEL.flip] }];
-  // Each opening is one hexagonal prism laid on its side and centred ON the panel's top edge, so
-  // only its lower half eats into the panel: the result is a hex notch open upwards. A moulded
-  // mains plug will not pass a closed hole; the lead drops in from above and the panel over it
-  // closes the notch. A prism cut is resolved by buildModelPlan, which a node test does cover,
-  // unlike holePattern's face fitting, which only runs in the browser.
-  const primitives = [];
+  // The same plate as the shells (4 corner screws, magnets, recess, reveal), 1U tall and unvented.
+  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null });
+  const half = MICROLAB.footprint / 2, base = FRAME.slotBase + entry.z * MICROLAB.unit, target = `${prefix}skin`;
+  // Each opening is one hexagonal prism laid on its side and centred ON the plate's top edge, so
+  // only its lower half eats into it: the result is a hex notch open upwards. A moulded mains plug
+  // will not pass a closed hole; the lead drops in from above and the panel over it closes the notch.
   const corners = CABLE.width * 2 / Math.sqrt(3), depth = FRAME.panel + 4;
   for (let i = 0; i < ports; i++) {
     const across = (i - (ports - 1) / 2) * CABLE.pitch;
     const cut = `${prefix}port-${i + 1}`;
     // A prism's w and d span its corners (r is a fillet), and it extrudes along -y once turned, so
-    // it starts past the outer face and is centred on the panel's mid-plane.
-    primitives.push({ id: cut, kind: "prism", parameters: { w: corners, d: corners, h: depth, sides: 6 },
+    // it starts past the outer face and is centred on the plate's mid-plane.
+    plan.primitives.push({ id: cut, kind: "prism", parameters: { w: corners, d: corners, h: depth, sides: 6 },
       position: [across + offset[0], half - FRAME.panel / 2 + depth / 2 + offset[1], base + MICROLAB.unit + offset[2]], rotation: [90, 0, 0] });
-    operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
+    plan.operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
   }
-  return { name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80), mode: "advanced", primitives, operations };
+  return { ...plan, name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80) };
 }
 // The stock column stands 4.2 mm inside the cap edge and the panels stop 6.2 mm short of it, so
 // every vertical rack edge shows a notch. Each column gets a filler that runs from panel edge to
@@ -858,8 +1032,8 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     x += size * 2 + 12;
   }
   if (ids.includes("magnet")) {
-    // Both halves of the joint as printed: the shell's pockets open upward through a boss with 2.2 mm
-    // under them, the column's run sideways into a 5 mm web. A sideways hole prints tighter than an
+    // Both halves of the joint as printed: the shell's pockets open upward into its 4 mm plate with
+    // 2.2 mm under them, the column's run sideways into a 5 mm web. A sideways hole prints tighter than an
     // upright one, so the two pieces can pick different sizes. The notched corner marks the smallest.
     const pitch = 8, w = pitch * MAGNET_FITS.length + 4, floor = SHELL.skin + 0.2, plateH = floor + MAGNET.depth, web = 5, wallH = 12;
     const cx = x + w / 2, wallY = 15, pocketAt = i => cx + (i - (MAGNET_FITS.length - 1) / 2) * pitch;
@@ -904,7 +1078,7 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
   }
   // The column half of each shell magnet, on both outer faces: every inner U boundary, so a shell
   // finds its mate wherever its run starts. The pocket starts 1 mm proud of the face.
-  const levels = magnets ? magnetLevels(0, column.units) : [];
+  const levels = magnets ? magnetLevels(0, column.units, columnMagnetStep(column.file)) : [];
   if (levels.length) {
     const line = -PANEL.spanX / 2, start = COLUMN_FACE - 1;
     for (const [i, [spot, direction]] of [[[line, start], [0, 1]], [[start, line], [1, 0]]].entries()) {
@@ -1019,9 +1193,13 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
 export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false } = {}) {
   if (plan.errors.length || !plan.column) throw new Error(plan.errors[0] || "Choose columns first.");
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
-  const operations = [], primitives = [];
+  const operations = [], primitives = [], sketches = [], features = [];
   let n = 0;
   const put = (file, position, rotation = [0, 0, 0]) => operations.push({ id: `part-${++n}`, type: "import", assetId: asset(file), position, rotation });
+  // Stock panels and trays on each wall share one corner chamfer; shells carry their own.
+  const walls = {}, wall = (entry, target) => { const w = walls[entry.side] ||= { targets: [], bounds: [] };
+    w.targets.push(target); w.bounds.push(slot(entry.z), slot(entry.z + entry.units)); };
+  const take = built => { primitives.push(...built.primitives); operations.push(...built.operations); sketches.push(...built.sketches ?? []); features.push(...built.features ?? []); };
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const half = MICROLAB.footprint / 2, top = slot(plan.height) + FRAME.capGap;
   const panels = [], footed = [];
@@ -1034,7 +1212,8 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   }
 
   for (const angle of [0, 90, 180, -90]) {
-    // Magnet pockets stay out of the assembly: the 6U tower already uses 63 of 64 primitives.
+    // Magnet pockets, the inner recess and the 0.5 mm face reveal stay out of the assembly: the 6U
+    // tower would otherwise pass the 64-primitive plan limit. The printable parts carry them.
     // The printable column and shell parts carry them.
     const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, magnets: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
@@ -1042,22 +1221,26 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {
-      const built = trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)] });
-      primitives.push(...built.primitives); operations.push(...built.operations);
+      take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false }));
+      wall(entry, `tray-${n}-tray`);
       continue;
     }
     if (entry.cables) {
-      const built = passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle });
-      primitives.push(...built.primitives); operations.push(...built.operations);
+      take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle, magnets: false, recess: false, finish: false }));
       continue;
     }
     if (entry.shell) {
-      const built = shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false });
-      primitives.push(...built.primitives); operations.push(...built.operations);
+      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, recess: false, finish: false }));
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
     put(entry.file, [...turn([0, -half + depth / 2], angle), slot(entry.z)], [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)]);
+    wall(entry, `part-${n}`);
+  }
+  for (const [side, { targets, bounds }] of Object.entries(walls)) {
+    const corners = wallChamfer(`wall-${side}-chamfer`, SIDES[side], bounds);
+    sketches.push(corners.sketch); features.push(corners.feature);
+    operations.push(...targets.map((target, i) => ({ id: `cut-${corners.id}-${i + 1}`, type: "combine", target, tool: corners.id, operation: "cut", ...(i < targets.length - 1 ? { keepTool: true } : {}) })));
   }
   const shared = shareCornerTrim(primitives, operations);
   // The lid and the floor share one bridge tool: a copy at the other panel's height cuts nothing.
@@ -1078,7 +1261,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     const dummies = deviceDummies(plan, clearance, MCP_PRIMITIVES - shared.primitives.length);
     shared.primitives.push(...dummies.primitives); shared.operations.push(...dummies.operations);
   }
-  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", ...shared };
+  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", sketches, features, ...shared };
 }
 
 // Every part is trimmed by the same diamond, so the assembly keeps one and reuses it: each use but
@@ -1096,9 +1279,9 @@ function shareCornerTrim(primitives, operations) {
 export function assemblyFiles(plan) {
   const files = new Set(["Structure-Cap-v2.step", `${plan.column}.step`, plan.fan ? "Top-Panel-Fan-120.step" : "Top-Panel-Slots.step", "Top-Panel-Slots.step"]);
   for (const entry of plan.placements) {
-    if (entry.cables) files.add("Panel-1U-Solid.step");
+    if (entry.cables) continue;
     else if (entry.generated) { files.add(STARTER_TRAY.file); for (const panel of trayFacePanels(entry.generated)) files.add(`${panel.file}.step`); }
-    else if (entry.shell) for (const panel of shellPanels(entry)) files.add(`${panel.file}.step`);
+    else if (entry.shell) continue;
     else files.add(`${entry.file}.step`);
   }
   return [...files];

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, columnPlan, planRack, rackAssemblyPlan, shellPanels, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { openSlicerHandoff } from "../../../src/slicer-handoff.jsx";
@@ -85,6 +85,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   const [fan, setFan] = useState(true);
   const [columns, setColumns] = useState("auto");
   const [shell, setShell] = useState("mono");
+  const [vents, setVents] = useState(VENT.style);
   const [cables, setCables] = useState(1);
   const [clearance, setClearance] = useState("0.6");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -131,13 +132,12 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     } catch (failure) { setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
-  async function previewShell(run) {
+  async function previewShell(run, cables = false) {
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const files = [...new Set(shellPanels(run).map(panel => `${panel.file}.step`))], importAssets = await Promise.all(files.map(partAsset));
-      const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const result = await request("preview_model", { plan: shellPlan(run, ids), expectedRevision: getRevision(), includeImage: false, importAssets });
+      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents });
+      const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
       if (!inspection.meshValidation?.valid || inspection.meshValidation.disconnectedComponents !== 1) throw new Error("The shell did not fuse into one connected part.");
@@ -150,8 +150,8 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const file = `${part.file}.step`, importAsset = part.ring ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
-      const plan = part.ring ? accentRingPlan() : part.column ? columnPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
+      const file = `${part.file}.step`, importAsset = part.ring || part.panel ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
+      const plan = part.ring ? accentRingPlan() : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, ...(importAsset ? { importAssets: [importAsset] } : {}) });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -340,7 +340,11 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             </div>
             <p className="ai-template-note">Only the front stays stock panels: trays open to it, so it gets re-cut whenever you add or move a device. Nothing mounts to the other three walls, so they go one piece, and the back keeps just the passthrough panel under the supply.</p>
             <p className="ai-template-note">A side shell prints flat, skin side down, so the bed face is the one you see. It needs {SHELL.width} × {shellFootprint({ units: plan.height }).toFixed(0)} mm of bed for these {plan.height}U columns, checked against Printer &amp; settings.</p>
-            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets on every U line, so the same print hangs on magnets or on the four screws.</p>}
+            <div className="ai-template-shapes" role="group" aria-label="Vent pattern">
+              {Object.entries(VENT_STYLES).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(vents === value)} disabled={busy}
+                onClick={() => change(() => setVents(value))}><span>{label}</span></button>)}
+            </div>
+            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets every half U, so the same print hangs on magnets or on the four corner screws. The back wall over the cable panel always gets bubbles rising from its notches.</p>}
           </section>
           {!error && plan.warnings.length > 0 && <section className="drawer-section" aria-label="Power and wiring">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="plug">Power &amp; wiring</Labelled></h3></div>
@@ -355,7 +359,8 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
             <ul className="rack-parts" aria-label="Generated parts to preview">
               {[...plan.trays.map(tray => ({ id: tray.id, ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "starter tray with device stops, print floor down", blocked: !clearanceValid, open: () => previewTray(tray.id) })),
-                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: "one piece, skin side down", open: () => previewShell(run) })),
+                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, bubbles rise from the cable notches, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
+                ...(plan.passthrough ? [{ id: plan.passthrough.id, ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "same plate as the shells, outer face down", open: () => previewShell(plan.passthrough, true) }] : []),
                 ...plan.corners.map(part => ({ id: part.id, ref: part.id, name: part.name, qty: part.qty, note: part.note, open: () => previewCorner(part) }))]
                 .map(row => <li key={row.ref} className="rack-part" data-selected={String(preview?.id === row.id)}>
                   <button type="button" className="rack-part-open" aria-pressed={String(preview?.id === row.id)} disabled={busy || row.blocked} onClick={row.open}>
