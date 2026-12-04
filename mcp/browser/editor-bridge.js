@@ -88,6 +88,7 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
       catch (error) { return { configured: true, status: "failed", error: error.message, source: "current bounds" }; }
     })() } : {}),
     ...(body.mcpPockets ? { pockets: clone(body.mcpPockets) } : {}),
+    ...(body.mcpSource ? { source: clone(body.mcpSource) } : {}),
     feature: body.node?.t ?? "unknown",
     ...(includeGeometry ? {placementMatrix:body.m.slice(),geometryFingerprint:geometryFingerprint(body,store.view),geometryState:view?.pending?"building":app.scene.errors.has(body.id)?"failed":view?.data?"ready":"missing"} : {}),
     ...(includeGeometry ? { editing: featureEditContext(store.view,body) } : {}),

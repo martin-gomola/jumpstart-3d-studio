@@ -25,6 +25,18 @@ export function mcpModelEdited(document, model) {
   return state(document, model.bodyIds, "bodies") !== model.bodyState || state(document, model.sketchIds || [], "sketches") !== model.sketchState || state(document, model.planeIds || [], "planes") !== model.planeState;
 }
 
+// Each body a plan creates remembers the plan, the plan entry that made it and, when given, the code
+// that generated the plan, so a later reader can go back to the generator instead of the mesh.
+function stampSource(compiled, plan) {
+  const created = new Set(compiled.createdBodyIds);
+  for (const [ref, ids] of Object.entries(compiled.featureBodyIds || {})) {
+    for (const id of [ids].flat()) {
+      const body = created.has(id) && compiled.document.bodies.find((entry) => entry.id === id);
+      if (body && !body.mcpSource) body.mcpSource = { plan: plan.name, ref, ...(plan.source ? { generator: plan.source } : {}) };
+    }
+  }
+}
+
 export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options = {}) {
   const { modelId: requestedId, ...template } = rawPlan;
   const resolved = resolveParametricPlan(template, options.values || {});
@@ -53,6 +65,7 @@ export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options 
     throw new Error("Named parameter models must own the bodies they mirror; external body dependencies require a separate plan");
   }
   const compiled = buildModelPlan(input, plan, undefined, replaceBodyIds, true);
+  stampSource(compiled, plan);
   const changedExisting = input.bodies.filter((body) => !replaceBodyIds.includes(body.id) && state(input, [body.id], "bodies") !== state(compiled.document, [body.id], "bodies"));
   if (changedExisting.some((body) => body.locked)) throw new Error("Unlock every affected body before editing it");
   if (template.parameters) {

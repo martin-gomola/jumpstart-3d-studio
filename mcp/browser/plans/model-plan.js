@@ -80,7 +80,7 @@ function segmentsCross(a, b, c, d) {
 }
 
 export function normalizeModelPlan(value, existingBodyIds = [], defaultMode) {
-  const input = strictObject(value, "plan", ["name", "mode", "sketches", "features", "primitives", "operations", "planes"]);
+  const input = strictObject(value, "plan", ["name", "source", "mode", "sketches", "features", "primitives", "operations", "planes"]);
   const rawSketches = input.sketches ?? [];
   const rawFeatures = input.features ?? [];
   const rawPrimitives = input.primitives ?? [];
@@ -401,7 +401,9 @@ export function normalizeModelPlan(value, existingBodyIds = [], defaultMode) {
   const inferredMode = features.length || sketches.length || operations.some((operation) => OPERATION_TYPES[operation.type].advanced) ? "advanced" : defaultMode || "beginner";
   const mode = text(input.mode, "plan.mode", inferredMode).toLowerCase();
   if (!["beginner", "advanced"].includes(mode)) fail("plan.mode must be beginner or advanced");
-  return { name: text(input.name, "plan.name", "AI model"), mode, sketches, features, primitives, operations, planes };
+  if (input.source !== undefined && (typeof input.source !== "string" || !input.source.trim() || input.source.length > 200)) fail("plan.source must be a non-empty string of at most 200 characters");
+  const source = input.source?.trim();
+  return { name: text(input.name, "plan.name", "AI model"), ...(source ? { source } : {}), mode, sketches, features, primitives, operations, planes };
 }
 
 function sketchFromDefinition(definition, seq, idFactory) {

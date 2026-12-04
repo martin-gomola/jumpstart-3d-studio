@@ -79,7 +79,8 @@ a closed body in its current pose as if printed along world +Z with the bed at
 its lowest Z: `maxOverhangArea` (mm²) limits downward faces steeper than
 `overhangAngle` (default 45° from vertical), and `minWall` with optional
 `maxThinWallArea` (default 0) limits surface over walls thinner than `minWall`.
-Use `overhangBounds`, `thinWallBounds` and `thinnestSamples` to locate a failure.
+Use `overhangRegions` (each with area, centre and height above the bed, largest first; also per pose in `printOrientations`), `thinWallBounds` and `thinnestSamples` to locate a failure.
+A body built from a plan reports `source` in `jumpstart_get_document`: the plan name, the plan entry (`ref`) and, when the plan set it, the `generator` code. Fix a generated part there, not in the document, which the generator will overwrite.
 Each printability result has `notes` with a `code`, `severity` and `fix`. An
 `error` note is a failed limit; `warn` notes (`slender`, `bed_contact`,
 `thin_part`, or an overhang within its limit) do not fail the check. Apply each

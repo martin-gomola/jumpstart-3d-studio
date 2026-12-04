@@ -164,6 +164,7 @@ const planSchema = {
   description: "Built in this order: planes, sketches, primitives, features, then operations in array order. A feature target may be an existing body, a primitive or an earlier new feature, not an operation result; cut an operation body with a combine operation. Body references (targets, requirements) are the id of the primitive, new feature or body-creating operation, or an existing body id; name sets the body name.",
   properties: {
     name: { type: "string", minLength: 1, maxLength: 80 },
+    source: { type: "string", minLength: 1, maxLength: 200, description: "Generator code (file#function), echoed on bodies." },
     mode: { type: "string", enum: ["beginner", "advanced"] },
     primitives: { type: "array", maxItems: 128, items: primitiveSchema },
     planes: { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false, required: ["id", "plane"], properties: { id: { type: "string", maxLength: 80 }, name: { type: "string", maxLength: 80 }, plane: { type: "string", enum: ["XY", "XZ", "YZ"] }, origin: point3 } } },
