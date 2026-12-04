@@ -17,6 +17,8 @@ export const MICROLAB = {
 // starts 0.35 mm above the cap. The column files model the (-X, -Y) corner.
 const FRAME = { capHeight: 24.8, columnCentre: 91.8, columnBase: 5, slotBase: 25.15, capGap: 0.35, panel: 4,
   depth: { "Tray-0.5U-RPi4x2": 91.1, "Tray-1U-Template-Starter-2": 104 } };
+// Every plan names the code that built it, so an agent looking at a rack body lands in the right function.
+const source = fn => `mcp/shared/minirack.js#${fn}`;
 // One model plan holds at most MCP_PLAN_LIMITS.primitives primitives (mcp/browser/plans/plan-input.js).
 const MCP_PRIMITIVES = MCP_PLAN_LIMITS.primitives;
 // The caps' flange screws into the column nuts, 8 per cap (Microlab 2 README).
@@ -303,7 +305,7 @@ export function fastenerPlan(jointId, length) {
   primitives.push({ id: "screw-socket", kind: "prism", parameters: { w: keyCorners, d: f.key, h: f.headHeight / 2 + 1, sides: 6 }, position: [0, 0, f.headHeight / 2] });
   operations.push({ id: "join-screw-shank", type: "combine", target: "screw", tool: "screw-shank", operation: "join" });
   operations.push({ id: "cut-screw-socket", type: "combine", target: "screw", tool: "screw-socket", operation: "cut" });
-  return { name: `M3 × ${length} · ${joint.name}`.slice(0, 80), mode: "advanced", primitives, operations };
+  return { name: `M3 × ${length} · ${joint.name}`.slice(0, 80), mode: "advanced", source: source("fastenerPlan"), primitives, operations };
 }
 
 // Shopping cost: the plan's hardware plus filament. `prices` maps a row id to a unit price, and
@@ -426,7 +428,7 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
   }
   const corners = chamfer ? wallChamfer(`${prefix}chamfer`, 0, [0, device.units * MICROLAB.unit], [offset[0], t.front + MICROLAB.footprint / 2 + offset[1], offset[2]]) : null;
   if (corners) operations.push({ id: `cut-${corners.id}`, type: "combine", target: tray, tool: corners.id, operation: "cut" });
-  return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", primitives, operations, ...(corners ? { sketches: [corners.sketch], features: [corners.feature] } : {}) };
+  return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", source: source("trayPlan"), primitives, operations, ...(corners ? { sketches: [corners.sketch], features: [corners.feature] } : {}) };
 }
 
 // Every wall plate (stock panels, trays, shells) has its four face corners cut at 45 degrees, the
@@ -460,7 +462,7 @@ export function chamferedPlan(file, assetIds, units) {
   if (!id) throw new Error(`Missing ${file}.step.`);
   const depth = FRAME.depth[file] ?? FRAME.panel, corners = wallChamfer("chamfer", 0, [0, units * MICROLAB.unit]);
   const sinks = stockSinks("screw-sinks", "part", { units });
-  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive],
+  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive],
     operations: [{ id: "part", type: "import", assetId: id, position: [0, -MICROLAB.footprint / 2 + depth / 2, 0], rotation: [0, 0, isSolidPanel(file) ? PANEL.flip : 0] },
       { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }, ...sinks.operations] };
 }
@@ -780,7 +782,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     layout: { type: "points", points: [[-across, -up], [across, -up], [-across, up], [across, up]], up: "+z" }, hole: SCREW_SINK });
   const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset);
   operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
-  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations, sketches: [...sketches, corners.sketch], features: [...features, corners.feature] };
+  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches: [...sketches, corners.sketch], features: [...features, corners.feature] };
 }
 
 // Wall screws are M3 countersunk (ISO 10642 / DIN 7991, head 6 mm nominal, 90 degrees), sunk from
@@ -874,7 +876,7 @@ function ring(prefix, outer, inner, h, base) {
 const accentGroove = (prefix, top) => ring(`${prefix}accent-groove`, ACCENT.inset - ACCENT.fit, ACCENT.inset + ACCENT.width + ACCENT.fit, ACCENT.depth + 1, top - ACCENT.depth);
 export function accentRingPlan({ prefix = "", top = FRAME.panel } = {}) {
   const built = ring(`${prefix}accent-ring`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth + ACCENT.proud, top - ACCENT.depth);
-  return { name: "Microlab lid accent ring", mode: "advanced", primitives: built.primitives, operations: built.operations };
+  return { name: "Microlab lid accent ring", mode: "advanced", source: source("accentRingPlan"), primitives: built.primitives, operations: built.operations };
 }
 // The lid and the floor are Top-Panel parts, printed top face down. Each has four screw counterbores,
 // 6 mm across and 3 mm deep from the top face, at (±89.55, ±89.55) (measured in the STEP), over a 1 mm
@@ -939,7 +941,7 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(bridge.primitive);
     operations.push(...bridge.operations, { id: `cut-${bridge.tool}`, type: "combine", target, tool: bridge.tool, operation: "cut" });
   }
-  return { name: `Microlab ${file} · bevelled${accent ? ", accent groove" : ""}`.slice(0, 80), mode: "advanced", primitives, operations };
+  return { name: `Microlab ${file} · bevelled${accent ? ", accent groove" : ""}`.slice(0, 80), mode: "advanced", source: source("bevelledPlan"), primitives, operations };
 }
 // The corner fill as its own strip, so its bevel can print face down on the bed while the column
 // prints upright. It slides down a dovetail groove in the column's solid 5 x 5 mm outer corner and
@@ -1222,7 +1224,7 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     const cut = trapCut(`${prefix}nut-trap-${normal}`, target, { angle, normal, z: HOLE_ROW, rows: column.units * 2 });
     primitives.push(cut.primitive); operations.push(...cut.operations);
   }
-  return { name: `Microlab corner column · ${column.units}U`, mode: "advanced", primitives, operations };
+  return { name: `Microlab corner column · ${column.units}U`, mode: "advanced", source: source("columnPlan"), primitives, operations };
 }
 // Every part that reaches a vertical rack edge, where it sits, and how many to print.
 function edgeParts(plan) {
@@ -1398,7 +1400,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     const dummies = deviceDummies(plan, clearance, MCP_PRIMITIVES - shared.primitives.length);
     shared.primitives.push(...dummies.primitives); shared.operations.push(...dummies.operations);
   }
-  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", sketches, features, ...shared };
+  return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", source: source("rackAssemblyPlan"), sketches, features, ...shared };
 }
 
 // Every part is trimmed by the same diamond, so the assembly keeps one and reuses it: each use but

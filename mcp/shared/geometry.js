@@ -157,7 +157,7 @@ export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=
   const grow=(box,tri)=>{for(const p of tri)for(let k=0;k<3;k++){box.min[k]=Math.min(box.min[k],p[k]);box.max[k]=Math.max(box.max[k],p[k]);}};
   const emptyBox=()=>({min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]});
   let surfaceArea=0,overhangArea=0,overhangTriangles=0,baseOverhangArea=0,bedContactArea=0,worstOverhangAngle=null,thinWallArea=0,thinWallTriangles=0,thinnestWall=null;
-  const overhangBox=emptyBox(),thinBox=emptyBox(),thinSamples=[],budget={tests:maxRayTests};
+  const overhangBox=emptyBox(),thinBox=emptyBox(),thinSamples=[],overhangFaces=[],budget={tests:maxRayTests};
   const hierarchy=minWall===undefined?null:boundingHierarchy(tris);
   for(const {tri,area,normal} of faces){
     surfaceArea+=area;
@@ -166,7 +166,7 @@ export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=
     if(normal[2]<limit&&!onBed){
       // Downward faces within baseZone of the bed are a base fillet or chamfer that the first layers carry.
       if(Math.max(...tri.map(p=>p[2]))-bed<=baseZone)baseOverhangArea+=area;
-      else{overhangArea+=area;overhangTriangles++;grow(overhangBox,tri);worstOverhangAngle=Math.max(worstOverhangAngle??0,Math.asin(Math.min(1,-normal[2]))*180/Math.PI);}
+      else{overhangArea+=area;overhangTriangles++;grow(overhangBox,tri);overhangFaces.push({tri,area});worstOverhangAngle=Math.max(worstOverhangAngle??0,Math.asin(Math.min(1,-normal[2]))*180/Math.PI);}
     }
     if(!hierarchy)continue;
     const center=tri[0].map((v,k)=>(v+tri[1][k]+tri[2][k])/3),inward=normal.map(v=>-v);let hits=0;
@@ -178,13 +178,32 @@ export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=
     if(hits){thinWallArea+=area*hits/4;grow(thinBox,tri);if(hits>=2)thinWallTriangles++;}
   }
   thinSamples.sort((a,b)=>a.thickness-b.thickness);
-  const [width,depth,height]=validation.bounds.dimensions;
+  const [width,depth,height]=validation.bounds.dimensions,overhangRegions=regionsOf(overhangFaces,bed,tolerance);
   return {source:'generated triangle mesh',buildDirection:'+Z',bedZ:bed,overhangAngle,surfaceArea,overhangArea,overhangTriangles,overhangBounds:overhangTriangles?overhangBox:null,
+    overhangRegions:overhangRegions.slice(0,MAX_REGIONS),overhangRegionCount:overhangRegions.length,
     worstOverhangAngle,highestOverhangAboveBed:overhangTriangles?overhangBox.max[2]-bed:null,baseZone,baseOverhangArea,bedContactArea,
     slenderness:height/Math.max(Math.min(width,depth),tolerance),thinnestDimension:Math.min(width,depth,height),
     ...(hierarchy?{minWall,thinWallArea,thinWallTriangles,thinnestWall,thinWallBounds:thinWallArea?thinBox:null,thinnestSamples:thinSamples.slice(0,5),rayTests:maxRayTests-budget.tests}:{}),
     limitations:['Assumes printing along world +Z with the bed at the lowest Z; inspect the intended print pose.','Overhangs use per-triangle normals; bridges, chamfered support and slicer settings are not modelled.','Slenderness and thinnest dimension use the axis-aligned bounds; a part lying diagonally reads wider than it is.',
       ...(hierarchy?['Thin walls are probed at four points per triangle along the inward normal; walls thinner than minWall between probes or measured obliquely can be missed.']:[]),'Does not certify printability, strength or slicer success.']};
+}
+
+// Overhanging triangles that touch (share a vertex position) form one region: one hole's bridge, one
+// ledge. Each region gets its area, area-weighted centre, bounds and height above the bed, largest first.
+const MAX_REGIONS=12;
+function regionsOf(faces,bed,tolerance){
+  const grid=Math.max(tolerance*100,1e-6),key=p=>p.map(v=>Math.round(v/grid)).join(),parent=faces.map((_,i)=>i),owner=new Map();
+  const find=i=>{while(parent[i]!==i)i=parent[i]=parent[parent[i]];return i;};
+  faces.forEach(({tri},i)=>{for(const p of tri){const k=key(p);if(owner.has(k))parent[find(i)]=find(owner.get(k));else owner.set(k,i);}});
+  const groups=new Map();
+  faces.forEach(({tri,area},i)=>{
+    const root=find(i),g=groups.get(root)||{area:0,sum:[0,0,0],bounds:{min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]},triangles:0};
+    g.area+=area;g.triangles++;
+    for(const p of tri)for(let k=0;k<3;k++){g.sum[k]+=p[k]*area/3;g.bounds.min[k]=Math.min(g.bounds.min[k],p[k]);g.bounds.max[k]=Math.max(g.bounds.max[k],p[k]);}
+    groups.set(root,g);
+  });
+  return [...groups.values()].map(g=>({area:g.area,center:g.sum.map(v=>v/g.area),bounds:g.bounds,aboveBed:[g.bounds.min[2]-bed,g.bounds.max[2]-bed],triangles:g.triangles}))
+    .sort((a,b)=>b.area-a.area);
 }
 
 // Column-major rotation turning unit direction d onto -Z (the bed).
@@ -216,11 +235,13 @@ export function rankPrintOrientations(mesh, { overhangAngle=45, baseZone=1, tole
   const ranked=candidates.map(({down,source,faceArea})=>{
     const matrix=rotationToBed(down),measured=inspectPrintability({vertices,triangles,matrix},{overhangAngle,baseZone,tolerance});
     const heights=points.map(p=>matrix[2]*p[0]+matrix[6]*p[1]+matrix[10]*p[2]);
-    return {down,source,...(faceArea?{faceArea}:{}),rotation:matrix,current:dot(down,[0,0,-1])>0.999,overhangArea:measured.overhangArea,baseOverhangArea:measured.baseOverhangArea,
+    const back=p=>[0,1,2].map(k=>matrix[k*4]*p[0]+matrix[k*4+1]*p[1]+matrix[k*4+2]*p[2]);
+    const overhangRegions=measured.overhangRegions.slice(0,5).map(({area,center,aboveBed})=>({area,center:back(center),aboveBed}));
+    return {down,source,...(faceArea?{faceArea}:{}),rotation:matrix,current:dot(down,[0,0,-1])>0.999,overhangArea:measured.overhangArea,overhangRegions,baseOverhangArea:measured.baseOverhangArea,
       bedContactArea:measured.bedContactArea,height:Math.max(...heights)-Math.min(...heights),slenderness:measured.slenderness};
   }).sort((p,q)=>p.overhangArea-q.overhangArea||q.bedContactArea-p.bedContactArea||p.height-q.height);
   return {source:'generated triangle mesh',overhangAngle,baseZone,candidates:ranked,
-    limitations:['Ranks by unsupported overhang area, then bed contact, then height; strength along layers, surface finish and support removal are not scored.','rotation is a column-major matrix about the world origin; the candidate is evaluated as if dropped onto the bed and does not change the document.','Thin walls are not re-probed per orientation.']};
+    limitations:['Ranks by unsupported overhang area, then bed contact, then height; strength along layers, surface finish and support removal are not scored.','rotation is a column-major matrix about the world origin; the candidate is evaluated as if dropped onto the bed and does not change the document.','Thin walls are not re-probed per orientation.','overhangRegions centres are in the input coordinates, not the turned pose; aboveBed is measured in the pose.']};
 }
 
 /** Native signatures are body-local. This helper deliberately accepts data predicates only. */

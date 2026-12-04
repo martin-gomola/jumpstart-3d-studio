@@ -80,7 +80,12 @@ test('printability measures downward overhangs above the bed and thin walls from
  assert.equal(inspectPrintability(grounded,{minWall:2}).thinWallArea,0);
  const inverted=boxes([[0,0,0],[10,10,1]],[[20,0,5],[30,10,6]]);
  for(let i=0;i<inverted.triangles.length;i+=3)[inverted.triangles[i+1],inverted.triangles[i+2]]=[inverted.triangles[i+2],inverted.triangles[i+1]];
- assert.ok(Math.abs(inspectPrintability(inverted,{minWall:2}).overhangArea-100)<1e-9);
+ assert.ok(Math.abs(inspectPrintability(inverted,{minWall:2}).overhangArea-100)<1e-9); // Separate overhangs come back as separate regions, largest first, each with its centre and height.
+ const two=inspectPrintability(boxes([[0,0,0],[40,40,1]],[[20,0,5],[30,10,6]],[[0,20,3],[4,24,4]]));
+ assert.equal(two.overhangRegionCount,2);
+ assert.deepEqual(two.overhangRegions.map(r=>Math.round(r.area)),[100,16]);
+ assert.deepEqual(two.overhangRegions[0].center.map(v=>Math.round(v*1e6)/1e6),[25,5,5]);
+ assert.deepEqual(two.overhangRegions[1].aboveBed,[3,3]);
 });
 test('print orientations lay each candidate on the bed and rank by overhang, bed contact and height',()=>{
  const brick=rankPrintOrientations(boxes([[0,0,0],[10,20,30]]));
@@ -94,6 +99,10 @@ test('print orientations lay each candidate on the bed and rank by overhang, bed
  const best=tee.candidates[0],current=tee.candidates.find(c=>c.current);
  assert.deepEqual(best.down,[0,0,1]);
  assert.ok(Math.abs(current.overhangArea-144)<1e-9);assert.ok(Math.abs(best.overhangArea-16)<1e-9);
+ // Per pose regions are given in the part's own coordinates: upside down, the stem box's 4 x 4 top
+ // (z = 10, where it meets the cap) is the one face left looking down.
+ assert.deepEqual(best.overhangRegions[0].center.map(v=>Math.round(v*1e6)/1e6+0),[6,6,10]);
+ assert.deepEqual(best.overhangRegions[0].aboveBed,[2,2]);
  assert.throws(()=>rankPrintOrientations({vertices:[0,0,0,1,0,0,0,1,0],triangles:[0,1,2]}),/closed/);
 });
 test('printability separates base overhangs and measures bed contact and proportions',()=>{

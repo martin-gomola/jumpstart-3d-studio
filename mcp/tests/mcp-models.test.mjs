@@ -204,3 +204,13 @@ test("compiling a plan leaves the document's editor mode alone", () => {
   assert.equal(compiled.plan.mode, "advanced");
   assert.equal(compiled.document.mode, "beginner");
 });
+test("plan bodies remember their plan, plan entry and generator, and keep them through a parameter revision", () => {
+  const sourced = { ...plan, source: "mcp/shared/minirack.js#bevelledPlan" };
+  const built = compileMcpModel(doc(), sourced);
+  assert.deepEqual(built.document.bodies[0].mcpSource, { plan: "Named coaster", ref: "base", generator: "mcp/shared/minirack.js#bevelledPlan" });
+  const revised = reviseMcpParameters(JSON.parse(JSON.stringify(built.document)), "coaster", { diameter: 110 });
+  assert.equal(revised.document.bodies[0].mcpSource.generator, "mcp/shared/minirack.js#bevelledPlan");
+  const plain = compileMcpModel(doc(), { name: "Plain", primitives: [{ id: "cube", kind: "box", parameters: { w: 5, d: 5, h: 5 } }] });
+  assert.deepEqual(plain.document.bodies[0].mcpSource, { plan: "Plain", ref: "cube" });
+  assert.throws(() => compileMcpModel(doc(), { ...sourced, source: "x".repeat(201) }), /plan.source/);
+});

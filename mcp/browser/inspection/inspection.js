@@ -12,7 +12,7 @@ const area = (value) => `${value.toFixed(1)} mm²`;
 export function printabilityNotes(measured, expected) {
   const notes = [];
   if (measured.overhangArea > 0) notes.push({ code: "overhang", severity: expected.maxOverhangArea !== undefined && measured.overhangArea > expected.maxOverhangArea + 1e-9 ? "error" : "warn",
-    message: `${area(measured.overhangArea)} faces down more than ${measured.overhangAngle}° from vertical, the worst at ${measured.worstOverhangAngle.toFixed(0)}° and up to ${measured.highestOverhangAboveBed.toFixed(1)} mm above the bed (see overhangBounds).`,
+    message: `${area(measured.overhangArea)} faces down more than ${measured.overhangAngle}° from vertical, the worst at ${measured.worstOverhangAngle.toFixed(0)}° and up to ${measured.highestOverhangAboveBed.toFixed(1)} mm above the bed (see overhangRegions for where).`,
     fix: "Chamfer those downward faces to the overhang angle, or rotate the part so they face up. When supports print from the X2D auxiliary nozzle, keep the shape and leave them to slicer supports." });
   if (measured.baseOverhangArea > 0) notes.push({ code: "base_overhang", severity: "note",
     message: `${area(measured.baseOverhangArea)} faces down within ${measured.baseZone} mm of the bed, such as a bottom-edge fillet; the first layers usually carry it.`,

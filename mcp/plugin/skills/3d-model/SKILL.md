@@ -52,6 +52,7 @@ For a check-only request, use the inspection or fit reference below.
    Read only the fields the task needs with `schemaPaths`, e.g. `["plan.operations.knurl"]`; generators list only their type in `tools/list`. Use current tool schemas rather than guessing fields or relying on a copied catalog.
 3. Read only the existing reference bodies relevant to the new model. Use
    `bodyIds` and omit selectors, feature trees or sketches when they are unnecessary.
+   A body whose `source` names a `generator` comes from code: change that code, not the document.
    Use MCP geometry for dimensions; use available localhost screenshots for visual context, particularly mating sides, slope, and camera orientation.
 
 ## Specify
