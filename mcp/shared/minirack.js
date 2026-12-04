@@ -946,21 +946,23 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
 // The corner fill as its own strip, so its bevel can print face down on the bed while the column
 // prints upright. It slides down a dovetail groove in the column's solid 5 x 5 mm outer corner and
 // the caps hold it at both ends. Sizes follow the 3d-model print rules for the X2D, 0.4 mm, PLA:
-// 0.05 mm clearance per side (the 0.15 to 0.25 mm test strips all slid loose on this printer, so the
-// fit was moved down to 0 to 0.1 mm), a 2.0 mm neck (free-standing tab minimum), and at least 1.1 mm
+// 0.10 mm clearance per side (the 0.15 to 0.25 mm test strips slid loose on this printer and the 0,
+// 0.05 and 0.10 mm ones in PETG were all too tight, 0.10 nearest, so the fit sits at 0.10), a 2.0 mm neck (free-standing tab minimum), and at least 1.1 mm
 // of column wall beside the groove. `u` runs from the column's outer corner along the diagonal into
 // it, `v` across. The neck runs to `neckDepth`, flares to the head by `flareDepth` (about 32 degrees
-// from vertical when the strip prints bevel down) and stops at `depth`. `headGrowth` is measured: on the
-// X2D the groove's neck printed true (2.42 for 2.40) and the strips too (3.09 for 3.10), but the head at
-// the bottom of the groove printed 4.00 for 3.40, so the groove's head is cut that much narrower.
-// The column walls beside it are no whole number of extrusion lines, which is the likely cause.
-export const STRIP = { clearance: 0.05, headGrowth: 0.6, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
+// from vertical when the strip prints bevel down) and stops at `depth`. `headGrowth` narrows the groove's
+// head against overprinting. It was 0.6 from one measurement (4.00 for 3.40), but that drew the head
+// 2.5 mm wide for a 3.0 mm key, so nothing could slide in. Back at 0: measure the printed groove before
+// compensating again.
+export const STRIP = { clearance: 0.1, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
 const COLUMN_FACE = -(FRAME.columnCentre + 10); // the column's outer faces, -101.8 for the (-X, -Y) corner
 // Dovetail outline in rack XY for the (-X, -Y) corner, every edge moved out by `grow`: a true
 // offset, so the slanted flanks keep the full clearance too, not just the flats.
-function dovetail(grow, start, head = STRIP.head) {
-  const s = STRIP, k = Math.SQRT1_2, at = (u, v) => [COLUMN_FACE + (u + v) * k, COLUMN_FACE + (u - v) * k];
-  const n = s.neck / 2, h = head / 2;
+// `at` places a (u, v) point, by default on the (-X, -Y) column's corner diagonal; the offset is
+// taken after it, which is the same thing because `at` keeps distances.
+const cornerAt = (u, v) => [COLUMN_FACE + (u + v) * Math.SQRT1_2, COLUMN_FACE + (u - v) * Math.SQRT1_2];
+function dovetail(grow, start, head = STRIP.head, at = cornerAt) {
+  const s = STRIP, n = s.neck / 2, h = head / 2;
   const key = [at(start, -n), at(s.neckDepth, -n), at(s.flareDepth, -h), at(s.depth, -h), at(s.depth, h), at(s.flareDepth, h), at(s.neckDepth, n), at(start, n)];
   return grow ? offsetPolygon(key, grow) : key;
 }
@@ -1009,10 +1011,9 @@ export function cornerStripPlan({ prefix = "", bottom = FRAME.capHeight, length,
 }
 // A 30 mm fit test: a slice of the real column with the groove cut, and a strip of the same length,
 // both in rack pose. Print the column slice upright and the strip bevel face down, then slide them.
-// `fits` are the test strips' clearances per side, around STRIP.clearance: 0 is line to line, 0.1 the
-// loose end. 0.15 to 0.25 mm all slid loose here, so a fit tighter than the 3d-model's 0.2 starting
-// value is the real one for this dovetail.
-export const COUPON = { length: 30, bottom: 80, fits: [0, 0.05, 0.1] };
+// `fits` are the test strips' clearances per side, around STRIP.clearance. 0.15 to 0.25 mm slid loose
+// in an earlier print and 0 to 0.10 mm were all too tight in PETG, so the coupon brackets 0.10.
+export const COUPON = { length: 30, bottom: 80, fits: [0.05, 0.1, 0.15] };
 // `length` mm of the real column from `bottom` up, in rack pose, with the dovetail groove cut.
 function columnSlice(prefix, asset, bottom, length) {
   const centre = -FRAME.columnCentre;
@@ -1053,23 +1054,53 @@ const footHeight = () => (-(2 * COLUMN_FACE + 25) + LYING.foot * Math.SQRT1_2) *
 // like the column (the trap's corner points up, so it needs no support), and a 4 mm plate with the
 // panel's 3.2 mm hole, to try the real M3 x 10 screw, plate, wall and nut stack.
 export const CALIBRATION = {
-  corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = 0.00, 30 mm = 0.05, 35 mm = 0.10 mm per side" },
+  fit: { name: "Dovetail fit gauge", note: "an 8 mm bar with 7 dovetail grooves, 0.05 to 0.20 mm per side in 0.025 steps, tightest at the notched end, and one 12 mm key printed like the strip: the tightest groove the key slides through is STRIP.clearance. About 3 g" },
+  corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = 0.05, 30 mm = 0.10, 35 mm = 0.15 mm per side" },
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
+// The material fit gauge: the corner strip's dovetail without the column, so it costs a few grams and
+// no STEP. The grooves stand upright like the column's, with its head compensation; the key stands
+// on a 2 mm base with its head up, so its flanks overhang about 32 degrees as the strip's do.
+export const FIT_GAUGE = { fits: [0.05, 0.075, 0.1, 0.125, 0.15, 0.175, 0.2], pitch: 7, height: 8, depth: 8, key: 12, base: 2, baseWidth: 8 };
+export function fitGaugePlan(x = 0) {
+  const g = FIT_GAUGE, w = g.pitch * g.fits.length + 4, face = -g.depth / 2, n = g.baseWidth / 2;
+  // One comb-shaped cutter for all the grooves (a plan takes 12 sketches at most): each groove's
+  // outline in turn, joined 2 mm outside the bar's face, where the cutter meets nothing.
+  const comb = g.fits.flatMap((fit, i) => dovetail(fit, -2, STRIP.head - STRIP.headGrowth, (u, v) => [x + 2 + g.pitch * (i + 0.5) + v, face + u]));
+  comb.push([x + w + 1, face - 3], [x - 1, face - 3]);
+  const sketches = [{ id: "fit-grooves-profile", plane: "XY", origin: [0, 0, -1], profile: { type: "polygon", points: comb } }];
+  const features = [{ id: "fit-grooves", name: "Grooves, 0.05 to 0.20 mm", type: "extrude", sketch: "fit-grooves-profile", distance: g.height + 2 }];
+  const operations = [{ id: "cut-fit-grooves", type: "combine", target: "fit-bar", tool: "fit-grooves", operation: "cut" }];
+  const primitives = [
+    { id: "fit-bar", name: "Dovetail fit gauge, 0.05 to 0.20 mm", kind: "box", parameters: { w, d: g.depth, h: g.height }, position: [x + w / 2, 0, 0] },
+    { id: "fit-bar-notch", kind: "box", parameters: { w: 3, d: 3, h: g.height + 2 }, position: [x, g.depth / 2, -1], rotation: [0, 0, 45] },
+  ];
+  operations.push({ id: "cut-fit-bar-notch", type: "combine", target: "fit-bar", tool: "fit-bar-notch", operation: "cut" });
+  // The key's outline in the XZ plane, u up from the base's top, closed through the base.
+  const kx = x + w + 4 + n, at = (u, v) => [kx + v, g.base + u], key = dovetail(0, 0, STRIP.head, at);
+  sketches.push({ id: "fit-key-profile", plane: "XZ", origin: [0, 0, 0], profile: { type: "polygon", points: [...key, at(0, n), at(-g.base, n), at(-g.base, -n), at(0, -n)] } });
+  features.push({ id: "fit-key", name: "Fit gauge key", type: "extrude", sketch: "fit-key-profile", mode: "sym", distance: g.key });
+  return { width: kx + n - x, sketches, features, primitives, operations };
+}
 // Pocket sizes the magnet coupon tries, around MAGNET.hole, smallest first.
 export const MAGNET_FITS = [-0.2, -0.1, 0, 0.1, 0.2].map(step => Math.round((MAGNET.hole + step) * 100) / 100);
 const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
 export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file = "Structure-Col-4U") {
   const asset = assetIds[`${file}.step`];
-  if (!asset) throw new Error(`Missing ${file}.step.`);
+  if (!asset && ids.some(id => id !== "fit")) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
   const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
   let x = 0;
+  if (ids.includes("fit")) {
+    const gauge = fitGaugePlan(x);
+    for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...gauge[key]);
+    x += gauge.width + 10;
+  }
   if (ids.includes("corner")) {
     const coupon = cornerCouponPlan(assetIds, file);
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...coupon[key]);

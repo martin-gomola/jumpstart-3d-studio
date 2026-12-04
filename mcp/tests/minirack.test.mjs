@@ -738,7 +738,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     kernel.setAsset(plateIds[file], "step", new Uint8Array(part));
   }
   const plate = buildModelPlan({ ...doc, id: "plate", assets: plateAssets }, calibrationPlan(plateIds));
-  assert.equal(plate.document.bodies.length, 11); // column slice, three strips, lying slice, floor and cap foot points, nut block, plate, two magnet pieces
+  assert.equal(plate.document.bodies.length, 13); // fit gauge bar and key, column slice, three strips, lying slice, floor and cap foot points, nut block, plate, two magnet pieces
   const boxes = [];
   for (const body of plate.document.bodies) {
     const [result] = kernel.buildBodies([{ id: `plate-${body.id}`, rev: `plate-${body.id}`, node: kernel.resolveNode(body.node, plate.document) }]);
@@ -759,10 +759,10 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   // The strip lies on its 6.9 mm bevel: 30 mm long along Y, 7.07 mm up to the key tip (2.47 + 4.6).
   const strips = boxes.filter(box => /strip/i.test(box.name)).map(box => ({ ...box, length: box.hi[1] - box.lo[1] })).sort((a, b) => a.length - b.length);
   assert.deepEqual(strips.map(strip => Math.round(strip.length)), [25, 30, 35]);
-  assert.deepEqual(strips.map(strip => strip.name.match(/0\.\d+/)[0]), ["0.00", "0.05", "0.10"]);
+  assert.deepEqual(strips.map(strip => strip.name.match(/0\.\d+/)[0]), ["0.05", "0.10", "0.15"]);
   for (const strip of strips) assert.ok(strip.hi[2] < 7.5, `${strip.name} stands ${strip.hi[2]} mm tall: not lying on its bevel`);
-  // The tighter strip is fatter by the clearance it gives up: 0.1 mm more across between 0 and 0.1.
-  assert.ok(strips[0].hi[2] - strips[2].hi[2] > 0.05, "the 0 strip's key stands taller than the 0.1 one");
+  // The tighter strip is fatter by the clearance it gives up: 0.1 mm more across between 0.05 and 0.15.
+  assert.ok(strips[0].hi[2] - strips[2].hi[2] > 0.05, "the 0.05 strip's key stands taller than the 0.15 one");
   // The lying slice stands roof up on two level feet, 30 mm long. Its top is the groove's lips, 1.2 mm
   // under the corner the groove takes away: about 14.3 mm over the feet.
   const { LYING } = await import("../shared/minirack.js");
@@ -944,4 +944,26 @@ test("column nut traps are recut 0.2 mm per side over the M3 nut, corner up, on 
   }
   // The trap test print gets the same recut trap.
   assert.ok(calibrationPlan(ids, ["nut"]).primitives.some(p => p.id === "nut-trap"));
+});
+
+test("the dovetail fit gauge: each groove is the key grown by its fit, less the measured head growth, and needs no column", async () => {
+  const { fitGaugePlan, calibrationPlan, FIT_GAUGE, STRIP } = await import("../shared/minirack.js");
+  const plan = fitGaugePlan();
+  const span = (pts, axis) => Math.max(...pts.map(p => p[axis])) - Math.min(...pts.map(p => p[axis]));
+  const key = plan.sketches.find(sk => sk.id === "fit-key-profile").profile.points;
+  const keyHead = Math.max(...key.filter(p => p[1] > FIT_GAUGE.base + STRIP.flareDepth - 1e-9).map(p => p[0])) - Math.min(...key.filter(p => p[1] > FIT_GAUGE.base + STRIP.flareDepth - 1e-9).map(p => p[0]));
+  assert.ok(Math.abs(keyHead - STRIP.head) < 1e-9);
+  // The comb's points inside the bar (its face at y = -depth / 2), one groove per pitch from x = 2.
+  const comb = plan.sketches.find(sk => sk.id === "fit-grooves-profile").profile.points, face = -FIT_GAUGE.depth / 2;
+  FIT_GAUGE.fits.forEach((fit, i) => {
+    const cx = 2 + FIT_GAUGE.pitch * (i + 0.5), groove = comb.filter(([x, y]) => Math.abs(x - cx) < FIT_GAUGE.pitch / 2 && y > face);
+    assert.ok(Math.abs(span(groove, 0) - (STRIP.head - STRIP.headGrowth + 2 * fit)) < 1e-9, `groove ${i + 1} head width`);
+    assert.ok(Math.abs(Math.max(...groove.map(p => p[1])) - (face + STRIP.depth + fit)) < 1e-9, `groove ${i + 1} depth`);
+  });
+  assert.ok(comb.every(([, y]) => y < FIT_GAUGE.depth / 2 - 2), "the bar keeps 2 mm behind every groove");
+  assert.ok(FIT_GAUGE.fits.includes(STRIP.clearance), "the gauge brackets the fit in use");
+  // The head compensation once drew a 2.5 mm groove head for the 3.0 mm key: nothing could slide in.
+  assert.ok(STRIP.head - STRIP.headGrowth + 2 * Math.min(STRIP.clearance, ...FIT_GAUGE.fits) > STRIP.head, "every groove head is drawn wider than the key head");
+  assert.equal(calibrationPlan({}, ["fit"]).primitives[0].id, "fit-bar");
+  assert.throws(() => calibrationPlan({}, ["fit", "corner"]), /Missing Structure-Col-4U/);
 });

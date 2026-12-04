@@ -94,7 +94,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   const [status, setStatus] = useState({ text: "", error: false });
   const [prices, setPrices] = useState(loadPrices);
   const [grams, setGrams] = useState(0);
-  const [tests, setTests] = useState(Object.keys(CALIBRATION));
+  const [tests, setTests] = useState(["fit"]); // the cheap material gauge first; the part tests are opt-in
   const setPrice = (id, text) => setPrices(old => {
     const next = { ...old, [id]: text };
     try { localStorage.setItem(PRICES_KEY, JSON.stringify(next)); } catch {}
