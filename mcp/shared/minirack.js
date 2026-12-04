@@ -321,30 +321,50 @@ export function costRows(plan, grams, prices = {}) {
 // same screw bosses, width and thickness as every other panel on the rack. Nothing is measured.
 export function trayFacePanels(id) { return shellPanels({ z: 0, units: DEVICES[id].units }); }
 
-export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = [0, 0, 0], chamfer = true } = {}) {
+// Thin walls are sized to a whole number of extrusion lines, so the slicer lays perimeters that
+// meet instead of leaving a sliver it cannot fill. The widths are the ones the JumpStart Bambu
+// export sets for the 0.4 mm nozzle (outer wall 0.42, inner walls 0.45). `lines(n)` is a solid
+// wall n lines wide with an outer wall on both faces. The slicer preview stays the authority.
+export const LINE = { outer: 0.42, inner: 0.45 };
+export const lines = n => Math.round((2 * LINE.outer + (n - 2) * LINE.inner) * 100) / 100;
+// The tray stops are the tall free-standing walls on the rack, so each gets a 45 degree fillet on
+// its outer face where it meets the floor, `GUSSET` mm each way. The inner face stays square:
+// the device stands there with only the tray clearance to spare. On the bed it is a slope rising
+// off the floor, so it needs no support.
+export const GUSSET = lines(4);
+// The tray stops, 4 lines. A floor extension's rails reach this far onto the stock floor.
+export const TRAY_WALL = lines(4), TRAY_SPLICE = 15;
+
+export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = [0, 0, 0], chamfer = true, gussets = true } = {}) {
   const asset = file => { const found = assetIds?.[`${file}.step`]; if (!found) throw new Error(`Missing ${file}.step.`); return found; };
   const device = DEVICES[id];
   if (!device?.generated) throw new Error("This device uses a stock Microlab tray.");
   if (!(clearance >= 0 && clearance <= 3)) throw new Error("Clearance must be 0 to 3 mm.");
-  const [w, d, h] = device.size, t = STARTER_TRAY, wall = 1.6, leg = 12, lip = 2.5, sink = 0.6;
+  const [w, d, h] = device.size, t = STARTER_TRAY, wall = TRAY_WALL, leg = 12, lip = 2.5, sink = 0.6;
   const stop = Math.min(10, h / 2), base = t.floorTop - sink;
   const half = w / 2 + clearance, front = t.front + wall + clearance, back = front + d + clearance;
   if (half + wall > t.floorHalfWidth) throw new Error(`${device.name} is wider than the 1U starter tray floor.`);
-  if (back + wall > t.maxBack) throw new Error(`${device.name} is deeper than the rack interior.`);
+  // The back stops' fillet stands behind them, so the floor has to reach past it too.
+  const rear = back + wall + (gussets ? GUSSET + sink : 0);
+  if (half + wall + (gussets ? GUSSET + sink : 0) > t.floorHalfWidth) throw new Error(`${device.name} is too wide for its stops' fillets on the starter tray floor.`);
+  if (rear > t.maxBack) throw new Error(`${device.name} is deeper than the rack interior.`);
   const box = (name, cx, cy, bw, bd, bh) => ({ id: prefix + name, kind: "box", parameters: { w: bw, d: bd, h: bh + sink }, position: [cx + offset[0], cy + offset[1], base + offset[2]] });
   const primitives = [];
   // Devices deeper than the stock floor get a floor extension joined to the starter tray's back edge.
-  // ponytail: a plain cantilevered slab; add ribs or a rear foot if your device is heavy.
-  if (back + wall > t.back) {
-    const extra = back + wall - t.back;
-    primitives.push({ id: `${prefix}floor-extension`, kind: "box", parameters: { w: 2 * (half + wall), d: extra + 0.2, h: t.floorTop },
+  // A 2.6 mm slab alone would hinge on that seam under the device, so the back side stops grow
+  // into rails that start `TRAY_SPLICE` mm forward on the stock floor: slab and rail together are an
+  // L section across the seam. The warning still asks for a rear rest for a heavy device.
+  const backLeg = rear > t.back ? Math.max(leg, back + wall - (t.back - TRAY_SPLICE)) : leg;
+  if (rear > t.back) {
+    const extra = rear - t.back;
+    primitives.push({ id: `${prefix}floor-extension`, kind: "box", parameters: { w: 2 * (half + wall + (gussets ? GUSSET + sink : 0)), d: extra + 0.2, h: t.floorTop },
       position: [offset[0], t.back + extra / 2 - 0.1 + offset[1], offset[2]] });
   }
   for (const side of [-1, 1]) {
     const name = side > 0 ? "right" : "left", x = side * (half + wall / 2);
     primitives.push(box(`front-side-${name}`, x, front + leg / 2 - wall / 2, wall, leg + wall, stop));
     primitives.push(box(`front-lip-${name}`, side * (half - leg / 2), t.front + wall / 2, leg, wall, lip));
-    primitives.push(box(`back-side-${name}`, x, back - leg / 2 + wall / 2, wall, leg + wall, stop));
+    primitives.push(box(`back-side-${name}`, x, back - backLeg / 2 + wall / 2, wall, backLeg + wall, stop));
     primitives.push(box(`back-stop-${name}`, side * (half - leg / 2), back + wall / 2, leg, wall, stop));
   }
   // A face plate closes the slot the way a stock Microlab tray does: a plate flush with the rack
@@ -369,6 +389,20 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
     operations.push({ id: `join-${face}`, type: "combine", target: tray, tool: face, operation: "join" });
   }
   operations.push(...primitives.map(p => ({ id: `join-${p.id}`, type: "combine", target: tray, tool: p.id, operation: "join" })));
+  if (gussets) {
+    // One gable each, centred on the outer face so its inner half sits inside the wall, copied across:
+    // the front side stops, the back side stops (rails on a long tray), and the back stops.
+    const g = GUSSET, sides = `${prefix}side-gusset`, rails = `${prefix}rail-gusset`, backs = `${prefix}back-gusset`;
+    // Sunk into the floor like the stops, so no face lies on the floor's top face.
+    const fillet = (gid, x, y, length, turned) => ({ id: gid, kind: "roof", parameters: { w: 2 * (g + sink), d: length, h: g + sink },
+      position: [x + offset[0], y + offset[1], base + offset[2]], ...(turned ? { rotation: [0, 0, 90] } : {}) });
+    primitives.push(fillet(sides, -(half + wall), front + leg / 2 - wall / 2, leg + wall), fillet(rails, -(half + wall), back - backLeg / 2 + wall / 2, backLeg + wall),
+      fillet(backs, -(half - leg / 2), back + wall, leg, true));
+    for (const [gid, spacing] of [[sides, 2 * (half + wall)], [rails, 2 * (half + wall)], [backs, 2 * (half - leg / 2)]]) operations.push(
+      { id: `${gid}-pair`, type: "pattern", source: gid, mode: "linear", axis: "X", count: 2, spacing },
+      { id: `${gid}-set`, type: "group", members: [`${gid}-pair`], operation: "union" },
+      { id: `join-${gid}`, type: "combine", target: tray, tool: `${gid}-set`, operation: "join" });
+  }
   operations.push({ id: `cut-${port.id}`, type: "combine", target: tray, tool: port.id, operation: "cut" });
   primitives.push(port);
   // Screw clearance through the floor under the device's own bottom threads (DEVICE_HOLES), where
@@ -394,9 +428,7 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
 export const CHAMFER = 2.5;
 // One sketch per wall: a comb outside the plates, a bar under them, and a 45 degree tooth into the
 // corners at every plate boundary in `bounds` (rack z). Extruded through the wall's thickness, so a
-// whole wall costs one feature and no primitive. Each wall's plates are symmetric across it, and
-// both XZ and YZ sketches put b along +Z, so one polygon serves all four walls. `offset` moves the
-// wall the way a plan's own offset does.
+// whole wall costs one feature and no primitive. `offset` moves the wall the way a plan's own offset does.
 function wallChamfer(id, angle, bounds, offset = [0, 0, 0]) {
   const e = SHELL.width / 2, c = CHAMFER, d = 0.5, z = [...new Set(bounds)].sort((a, b) => a - b), reach = c + d;
   const teeth = side => (side > 0 ? [...z].reverse() : z).flatMap(at => side > 0
@@ -404,9 +436,15 @@ function wallChamfer(id, angle, bounds, offset = [0, 0, 0]) {
     : [[-e - d, at - reach], [-e + c, at], [-e - d, at + reach]]);
   const top = z.at(-1) + reach, out = e + 10, bottom = z[0] - reach - 10;
   const points = [[out, bottom], [out, top], ...teeth(1), ...teeth(-1), [-out, top], [-out, bottom]];
-  const [x, y] = turn([0, -MICROLAB.footprint / 2 + FRAME.panel / 2], angle);
+  return wallSketch(id, angle, points, FRAME.panel / 2, FRAME.panel + 2, offset);
+}
+// A polygon on a wall, `depth` in from its outer face, extruded `thickness` centred there. Both XZ
+// and YZ sketches put b along +Z, and every outline here is symmetric in a, so one polygon serves
+// all four walls.
+function wallSketch(id, angle, points, depth, thickness, offset = [0, 0, 0]) {
+  const [x, y] = turn([0, -MICROLAB.footprint / 2 + depth], angle);
   return { id, sketch: { id: `${id}-profile`, plane: angle % 180 === 0 ? "XZ" : "YZ", origin: [x + offset[0], y + offset[1], offset[2]], profile: { type: "polygon", points } },
-    feature: { id, type: "extrude", sketch: `${id}-profile`, mode: "sym", distance: FRAME.panel + 2 } };
+    feature: { id, type: "extrude", sketch: `${id}-profile`, mode: "sym", distance: thickness } };
 }
 // A stock wall part (solid panel or stock tray) with the chamfered corners, front pose, z from 0.
 export function chamferedPlan(file, assetIds, units) {
@@ -654,27 +692,55 @@ export function panelPlan(assetIds, options = {}) {
 // The shell is one solid plate as thick as a stock panel, built from a box: no stock panel inside,
 // so no rim grooves or screw recesses are left on the inner face. It hangs on its 4 corner screws
 // or on magnets, whose pockets are cut straight into the plate's inner face on both screw lines.
-// The plate is only 4 mm where it bears on the columns: a 2 mm field is recessed into the inner face
-// between them, leaving a frame of 17.8 mm strips over the columns (screws and magnets live there)
-// and 6 mm lips top and bottom. That saves about 40 % of a solid plate and still prints flat, outer
-// face down, with the recess open to the top. `strip` is the column's inner edge, 81.8 mm out.
-export const PLATE = { field: 2, strip: 82, lip: 6 };
-export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style } = {}) {
+// The plate is a 1.6 mm field (8 layers at 0.2 mm), the way a stock panel is a thin face behind its
+// rims: 4 mm only in a rim 6 lines wide round the edge (neighbours butt on it, and it carries the
+// corner chamfer) and in a pad round each screw and magnet, 6 lines of wall round the magnet
+// pocket, which bears on the column. The pads hang off the side rims, so the recess is one concave
+// outline cut into the inner face, a sketch rather than a primitive, and the assembled rack shows
+// it too. It prints outer face down with the recess open to the top, every wall vertical. The pads
+// sit on the screw line, 89.3 mm out, on the column (81.8 to 101.8 mm out). Set enough top and
+// bottom shell layers to make the field solid (4 top + 4 bottom at 0.2 mm), so the webs between the
+// vents are solid infill and never leave a gap between perimeters.
+export const PLATE = { field: 1.6, rim: lines(6), pad: MAGNET.hole + 2 * lines(6) };
+// The recess outline in wall coordinates: a along the wall (symmetric), b = rack z.
+// `bites` keep the full plate round the cable notches: [a, half width, depth from the top edge].
+function recessOutline(bottom, top, pads, bites = []) {
+  const e = SHELL.width / 2 - PLATE.rim, lo = bottom + PLATE.rim, hi = top - PLATE.rim, inner = PANEL.spanX / 2 - PLATE.pad / 2;
+  const spans = [];
+  for (const z of [...pads].sort((p, q) => p - q)) {
+    const span = [Math.max(lo, z - PLATE.pad / 2), Math.min(hi, z + PLATE.pad / 2)];
+    // Pads closer than a wall's width merge: a slot that narrow would only trap a sliver.
+    if (spans.length && span[0] <= spans.at(-1)[1] + lines(4)) spans.at(-1)[1] = span[1]; else spans.push(span);
+  }
+  // A pad that reaches the top or bottom rim moves that corner in to the pad's inner edge.
+  const side = sign => {
+    const chain = [];
+    for (const [z0, z1] of spans) chain.push(...(z0 <= lo ? [] : [[e, z0]]), [inner, z0 <= lo ? lo : z0], [inner, z1 >= hi ? hi : z1], ...(z1 >= hi ? [] : [[e, z1]]));
+    if (!(spans.length && spans[0][0] <= lo)) chain.unshift([e, lo]);
+    if (!(spans.length && spans.at(-1)[1] >= hi)) chain.push([e, hi]);
+    return chain.map(([a, b]) => [sign * a, b]);
+  };
+  const lips = [...bites].sort((p, q) => q[0] - p[0]).flatMap(([a, r, deep]) => [[a + r, hi], [a + r, top - deep], [a - r, top - deep], [a - r, hi]]);
+  return [...side(1), ...lips, ...side(-1).reverse()];
+}
+export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [] } = {}) {
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const at = ([x, y], z) => { const [tx, ty] = turn([x, y], angle); return [tx + offset[0], ty + offset[1], z + offset[2]]; };
-  const operations = [], primitives = [];
+  const operations = [], primitives = [], sketches = [], features = [];
   const target = `${prefix}skin`;
+  const bottom = slot(run.z) + 0.025, top = bottom + shellFootprint(run);
   // As tall as the stock panels it replaces (44.45 per 44.5 slot), so neighbours butt the same way.
   primitives.push({ id: target, kind: "box", parameters: { w: SHELL.width, d: FRAME.panel, h: shellFootprint(run) },
-    position: at([0, -half + FRAME.panel / 2], slot(run.z) + 0.025), rotation: [0, 0, angle] });
+    position: at([0, -half + FRAME.panel / 2], bottom), rotation: [0, 0, angle] });
+  const up = run.units * MICROLAB.unit / 2 - PANEL.pitchZ / 2, middle = (slot(run.z) + slot(run.z + run.units)) / 2;
   if (recess) {
-    // Starts 1 mm inside the rack so the cut leaves no skin on the inner face.
-    const pocket = `${prefix}recess`, deep = FRAME.panel - PLATE.field + 1;
-    primitives.push({ id: pocket, kind: "box", parameters: { w: 2 * PLATE.strip, d: deep, h: shellFootprint(run) - 2 * PLATE.lip },
-      position: at([0, -half + PLATE.field + deep / 2], slot(run.z) + 0.025 + PLATE.lip), rotation: [0, 0, angle] });
-    operations.push({ id: `cut-${pocket}`, type: "combine", target, tool: pocket, operation: "cut" });
+    // From the field's back face to 1 mm past the inner face, so no skin is left on it.
+    const pads = [middle - up, middle + up, ...magnetLevels(run.z, run.units).map(slot)];
+    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, bites), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
+    sketches.push(cut.sketch); features.push(cut.feature);
+    operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
   }
   const levels = magnets ? magnetLevels(run.z, run.units) : [];
   if (levels.length) {
@@ -701,12 +767,12 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   // Screws only in the four corners, where the column nuts wait: the outer holes of the lowest and
   // highest stock panel row. The head sits on the flat outer face. A pattern, so the 64-primitive
   // budget is untouched.
-  const across = PANEL.spanX / 2, up = run.units * MICROLAB.unit / 2 - PANEL.pitchZ / 2;
+  const across = PANEL.spanX / 2;
   operations.push({ id: `${prefix}screw-holes`, type: "holePattern", target, face: FACE_DIR[angle],
     layout: { type: "points", points: [[-across, -up], [across, -up], [-across, up], [across, up]], up: "+z" }, hole: { diameter: PANEL.hole } });
   const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset);
   operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
-  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations, sketches: [corners.sketch], features: [corners.feature] };
+  return { name: `Microlab shell · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", primitives, operations, sketches: [...sketches, corners.sketch], features: [...features, corners.feature] };
 }
 
 // The cable panel: a stock 1U solid panel with a row of hexagonal openings cut straight through,
@@ -716,19 +782,22 @@ export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 
   if (!(Number.isInteger(ports) && ports >= 1 && ports <= CABLE.max)) throw new Error(`Choose 1 to ${CABLE.max} cable passthroughs.`);
   if (angle !== 180) throw new Error("The cable panel only goes on the back wall.");
   // The same plate as the shells (4 corner screws, magnets, recess, reveal), 1U tall and unvented.
-  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null });
+  // A notch through the 1.6 mm field alone would leave a thin edge for the lead to bear on, so the
+  // plate keeps its full 4 mm in a lip 6 lines wide round every notch, the same as the rim.
+  const across = i => (i - (ports - 1) / 2) * CABLE.pitch, lip = lines(6);
+  const bites = Array.from({ length: ports }, (_, i) => [across(i), CABLE.width / 2 + lip, CABLE.width / Math.sqrt(3) + lip]);
+  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null, bites });
   const half = MICROLAB.footprint / 2, base = FRAME.slotBase + entry.z * MICROLAB.unit, target = `${prefix}skin`;
   // Each opening is one hexagonal prism laid on its side and centred ON the plate's top edge, so
   // only its lower half eats into it: the result is a hex notch open upwards. A moulded mains plug
   // will not pass a closed hole; the lead drops in from above and the panel over it closes the notch.
   const corners = CABLE.width * 2 / Math.sqrt(3), depth = FRAME.panel + 4;
   for (let i = 0; i < ports; i++) {
-    const across = (i - (ports - 1) / 2) * CABLE.pitch;
     const cut = `${prefix}port-${i + 1}`;
     // A prism's w and d span its corners (r is a fillet), and it extrudes along -y once turned, so
     // it starts past the outer face and is centred on the plate's mid-plane.
     plan.primitives.push({ id: cut, kind: "prism", parameters: { w: corners, d: corners, h: depth, sides: 6 },
-      position: [across + offset[0], half - FRAME.panel / 2 + depth / 2 + offset[1], base + MICROLAB.unit + offset[2]], rotation: [90, 0, 0] });
+      position: [across(i) + offset[0], half - FRAME.panel / 2 + depth / 2 + offset[1], base + MICROLAB.unit + offset[2]], rotation: [90, 0, 0] });
     plan.operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
   }
   return { ...plan, name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80) };
@@ -753,8 +822,9 @@ function cornerTrim(id, inset = 0) {
 // lid's top face, so the lid prints face down with no filament change. The ring traces the bevelled
 // outline `inset` in from the edge and stands `proud` above the lid; `fit` is the press clearance
 // on each side of the groove. The lid is 4 mm thick only in its outer 10 mm and has a screw hole
-// 6.5 mm in from each corner, so the groove keeps a 1.2 mm lip outside and 1.2 mm to those holes.
-export const ACCENT = { inset: 1.3, width: 1.5, depth: 1, proud: 0.6, fit: 0.1 };
+// 6.5 mm in from each corner, so the groove keeps a 1.2 mm lip outside and 1.7 mm to those holes.
+// The ring is 4 extrusion lines wide, so it prints as solid perimeters with no gap between them.
+export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, fit: 0.1 };
 function ring(prefix, outer, inner, h, base) {
   const primitives = [], operations = [];
   const shape = (id, inset, height, z) => {
@@ -1156,7 +1226,7 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
   for (const level of plan.levels) {
     const device = DEVICES[level.id], name = `${device.name} (size dummy)`;
     if (level.generated) {
-      const front = STARTER_TRAY.front + 1.6 + clearance;
+      const front = STARTER_TRAY.front + TRAY_WALL + clearance;
       const centre = [0, -half + 52 + front + device.size[1] / 2], bottom = slot(level.z) + STARTER_TRAY.floorTop, id = `device-${++n}`;
       box(id, name, device.size, [...centre, bottom]);
       const holes = DEVICE_HOLES[level.id];
@@ -1212,25 +1282,25 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   }
 
   for (const angle of [0, 90, 180, -90]) {
-    // Magnet pockets, the inner recess and the 0.5 mm face reveal stay out of the assembly: the 6U
-    // tower would otherwise pass the 64-primitive plan limit. The printable parts carry them.
-    // The printable column and shell parts carry them.
+    // Magnet pockets and the 0.5 mm face reveal stay out of the assembly: the 6U tower would
+    // otherwise pass the 64-primitive plan limit. The printable column and shell parts carry them.
+    // The shells' inner recess is a sketch, so the assembly keeps it and its filament estimate holds.
     const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, magnets: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
   }
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {
-      take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false }));
+      take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false, gussets: false }));
       wall(entry, `tray-${n}-tray`);
       continue;
     }
     if (entry.cables) {
-      take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle, magnets: false, recess: false, finish: false }));
+      take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle, magnets: false, finish: false }));
       continue;
     }
     if (entry.shell) {
-      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, recess: false, finish: false, vents }));
+      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, finish: false, vents }));
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { ACCENT, CHAMFER, CORNER, DEVICES, SHELL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
+import { ACCENT, CHAMFER, CORNER, DEVICES, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh } from "../shared/geometry.js";
@@ -62,11 +62,15 @@ test("a Mac Mini M4 stacks as 2U, stays off the 5 V rail and gets an extended tr
   assert.equal(plan.power.external.max, 155);
   assert.equal(plan.power.outlets, 2);
   assert.ok(plan.warnings.some(text => /past the stock floor/.test(text)));
-  // 127 mm deep: the floor runs back past the 104 mm starter tray.
+  // 127 mm deep: the floor runs back past the 104 mm starter tray, and past the back stops' fillets.
   const tray = trayPlan("macMiniM4", FAKE_IDS, 0.6);
   const floor = tray.primitives.find(part => part.id.endsWith("floor-extension"));
-  assert.ok(floor && floor.parameters.d > 25 && floor.parameters.d < 30, `floor extension ${floor?.parameters.d}`);
+  assert.ok(floor && floor.parameters.d > 25 && floor.parameters.d < 31, `floor extension ${floor?.parameters.d}`);
   assert.ok(tray.operations.some(op => op.tool === floor.id && op.operation === "join"));
+  // The slab alone would hinge on its seam with the stock floor: the back side stops run on as rails
+  // that start TRAY_SPLICE mm forward of it, so slab and rail make an L across the seam.
+  const rail = tray.primitives.find(part => part.id.endsWith("back-side-left"));
+  assert.ok(rail.position[1] - rail.parameters.d / 2 <= STARTER_TRAY.back - TRAY_SPLICE + 1e-9, `rail starts at ${rail.position[1] - rail.parameters.d / 2}`);
 });
 
 test("generated trays build as one connected solid on the Microlab starter tray", { timeout: 120000 }, async t => {
@@ -138,7 +142,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   for (const column of boxes["Structure-Col-4U"]) assert.ok([0, 1].every(k => Math.abs(column.lo[k] + 106) < 0.1 || Math.abs(column.hi[k] - 106) < 0.1), JSON.stringify(column));
   for (const panel of boxes["Panel-2U-Solid"]) assert.ok(panel.lo[2] >= 25 && panel.hi[2] <= 203.6, JSON.stringify(panel));
   // The Mac Mini is deeper than the starter floor, so its tray grows backwards and must still be one solid.
-  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 131.4]]) {
+  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 134.02]]) {
     const doc = { id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: { ...assets, [assetId]: { kind: "step", name: STARTER_TRAY.file, data: "" } } };
     const compiled = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }));
     assert.equal(compiled.createdBodyIds.length, 1, id);
@@ -152,6 +156,18 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(Math.abs(size[0] - 199.8) < 0.2 && Math.abs(size[1] - depth) < 0.2, `${id} tray footprint: ${size}`);
     // The face plate closes the slot, so the tray is now a full slot tall and has a port window.
     assert.ok(Math.abs(size[2] - DEVICES[id].units * 44.5) < 0.6, `${id} tray height: ${size}`);
+    // The stop fillets add material at the wall roots and no overhang: floor down, the tray hangs
+    // exactly as much as it does without them.
+    const plain = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }, 0.6, { gussets: false }));
+    const bare = plain.document.bodies.find(entry => entry.id === plain.createdBodyIds[0]);
+    const [without] = kernel.buildBodies([{ id: `${id}-plain`, rev: `${id}-plain`, node: kernel.resolveNode(bare.node, plain.document) }]);
+    const volume = m => Math.abs(inspectTriangleMesh(m).signedVolume);
+    // 4 side fillets over leg + wall and 2 behind the back stops over leg, each GUSSET² / 2 in section;
+    // the Mac Mini's floor extension also grows by the fillet's depth.
+    const fillets = (4 * (12 + TRAY_WALL) + 2 * 12) * GUSSET ** 2 / 2;
+    assert.ok(volume(result.mesh) - volume(without.mesh) > fillets * 0.9, `${id} fillets add ${volume(result.mesh) - volume(without.mesh)} mm³`);
+    const overhang = m => inspectPrintability(m).overhangArea;
+    assert.ok(overhang(result.mesh) <= overhang(without.mesh) + 0.5, `${id} fillets overhang ${overhang(result.mesh)} vs ${overhang(without.mesh)} mm²`);
   }
 
   // Each mono shell is one solid plate.
@@ -460,6 +476,12 @@ test("the cable panel is the shell plate, 1U, with a chosen number of hex openin
   assert.match(planRack({ counts, cables: 4 }).errors[0], /1 to 3/);
   for (const ports of [1, 2, 3]) {
     const built = passthroughPlan({ z: 0, ports }, ids);
+    // The recess stops a 6-line lip short of every notch, so the lead bears on the full 4 mm plate.
+    const outline = built.sketches.find(sk => sk.id === "recess-profile").profile.points, top = 25.15 + 0.025 + 44.45;
+    for (let i = 0; i < ports; i++) {
+      const x = (i - (ports - 1) / 2) * 32, near = outline.filter(([a, b]) => Math.abs(a - x) < 11 + 2.64 + 1e-6 && b < top - 3);
+      assert.ok(near.length >= 2 && near.every(([a, b]) => Math.abs(Math.abs(a - x) - (11 + 2.64)) < 1e-6 && Math.abs(top - b - (22 / Math.sqrt(3) + 2.64)) < 1e-6), `notch ${i}: ${JSON.stringify(near)}`);
+    }
     // The shell's plate, not a stock panel: 4 corner screws, a magnet each side, no vents.
     assert.ok(!built.operations.some(op => op.type === "import"));
     assert.equal(built.operations.find(op => op.id === "screw-holes").layout.points.length, 4);
@@ -779,7 +801,8 @@ test("the corner fit test: strip slides in the column groove with clearance and 
 });
 
 test("one-piece sides are the default and carry magnet pockets beside the screw holes", async () => {
-  const { MAGNET, magnetLevels, planRack, panelPlan, shellPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
+  const { MAGNET, PLATE, lines, magnetLevels, planRack, panelPlan, shellPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
+  const FRAME_PANEL = 4;
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   assert.equal(plan.shell, "mono");
   // Every inner half U: a 4U wall has 7, the 3U back over the passthrough has 5.
@@ -791,11 +814,18 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   const ids = new Proxy({}, { get: () => "1".repeat(64) });
   // Two edges per plate, a magnet in the plate and one in the column: (7 + 7 + 5 + 1 on the cable panel) x 2 x 2.
   assert.equal(plan.hardware.find(entry => entry.id === "magnet").qty, 80);
-  // The plate is 4 mm only over the columns: a 2 mm field is recessed between them, clear of the
-  // magnet and screw lines, and the assembly leaves it out.
-  const recess = shellPlan(plan.shells[0], ids).primitives.find(p => p.id === "recess");
-  assert.ok(recess && recess.parameters.w / 2 < 89.3 - 4.3 / 2 && recess.parameters.w / 2 >= 81.8);
-  assert.equal(recess.parameters.d, 3);
+  // The plate is a 2 mm field: 4 mm only in the rim and in a pad round every screw and magnet,
+  // and the pads sit on the column (81.8 to 101.8 mm out) with wall left round the magnet pocket.
+  const side = shellPlan(plan.shells[0], ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
+  assert.equal(side.features.find(f => f.id === "recess").distance, FRAME_PANEL - PLATE.field + 1);
+  const inner = outline.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  assert.ok(inner.every(([a]) => a >= 81.8 && a <= 89.3 - MAGNET.hole / 2 - lines(6) + 1e-9), `pad edges ${[...new Set(inner.map(p => p[0]))]}`);
+  // Every magnet and both screws on each edge sit in a pad; pads closer than a wall merge.
+  const spans = []; for (let i = 0; i < inner.length; i += 2) spans.push([inner[i][1], inner[i + 1][1]].sort((p, q) => p - q));
+  const run = plan.shells[0], slotZ = z => 25.15 + z * 44.5, mid = (slotZ(run.z) + slotZ(run.z + run.units)) / 2, up = run.units * 44.5 / 2 - 11.125;
+  for (const z of [mid - up, mid + up, ...magnetLevels(run.z, run.units).map(slotZ)]) assert.ok(spans.some(([lo, hi]) => z - lo >= PLATE.pad / 2 - 1e-6 && hi - z >= PLATE.pad / 2 - 1e-6), `no pad at ${z}`);
+  // Thin walls are whole extrusion lines for the 0.4 mm nozzle: 0.42 outer, 0.45 inner.
+  assert.deepEqual([lines(4), lines(6), PLATE.rim, PLATE.field], [1.74, 2.64, 2.64, 1.6]);
   // The back over the passthrough rises in bubbles from its notches, one column per port.
   const back = plan.shells.find(run => run.side === "back");
   assert.equal(back.ports, 1);
