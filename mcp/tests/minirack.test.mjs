@@ -31,7 +31,7 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   const qty = Object.fromEntries(plan.corners.filter(part => part.chamfer).map(part => [`${part.file}.step`, part.qty]));
   assert.equal(qty["Tray-0.5U-RPi4x2.step"], 2);
   assert.equal(qty["Structure-Col-4U.step"], undefined);
-  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["corner-accent", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty])]);
+  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["corner-strip", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["corner-accent", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty])]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
   assert.equal(qty["Top-Panel-Fan-120.step"], undefined);
   assert.equal(qty["Panel-1U-Solid.step"], 2); // the cable panel is generated, so it is not a stock part
@@ -1107,6 +1107,7 @@ test("the column sleeve seats both columns in the stock cap with the material's 
     const compiled = buildModelPlan(doc, plan), meshes = {};
     const bodies = compiled.document.bodies;
     assert.equal(bodies.length, 3, bodies.map(body => body.name).join(", "));
+    assert.ok(plan.features.some(feature => feature.id === "strip-groove"), "the printed column carries the strip groove");
     // In plan order: the column, then the bottom and top caps.
     [meshes.column, meshes.cap, meshes.capTop] = bodies.map(body => meshOf(compiled, body));
     const zs = meshes.column.vertices.filter((_, i) => i % 3 === 2);
@@ -1127,6 +1128,19 @@ test("the column sleeve seats both columns in the stock cap with the material's 
       const col = sampleSolidIntervals(meshes.column, { axis: "y", point: [column.hole, 0, z] }).intervals.filter(([, b]) => b < -60);
       assert.ok(col.every(([a]) => a > -101.8 - 1e-4), `${column.file}: sleeve over the hole at z ${z}`);
     }
+  }
+  // The corner strips print in one piece, bevel face down (7.07 mm tall: 2.47 + the 4.6 mm key),
+  // inside the X2D's 256 mm plate; the 6U's 267.7 mm strip lies corner to corner.
+  const { cornerStripPrintPlan } = await import("../shared/minirack.js");
+  for (const column of LAB.columns) {
+    const plan = cornerStripPrintPlan(column.units), doc = { id: `strip-${column.units}`, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} };
+    const compiled = buildModelPlan(doc, plan);
+    assert.equal(compiled.document.bodies.length, 1);
+    const mesh = meshOf(compiled, compiled.document.bodies[0]);
+    assert.equal(inspectTriangleMesh(mesh).disconnectedComponents, 1);
+    const axis = k => mesh.vertices.filter((_, i) => i % 3 === k), span = k => Math.max(...axis(k)) - Math.min(...axis(k));
+    assert.ok(Math.abs(Math.min(...axis(2))) < 1e-3 && Math.abs(Math.max(...axis(2)) - 7.07) < 0.01, `${column.units}U strip stands ${Math.max(...axis(2)).toFixed(2)} mm`);
+    assert.ok(span(0) <= 256 && span(1) <= 256, `${column.units}U strip spans ${span(0).toFixed(1)} x ${span(1).toFixed(1)} mm`);
   }
   // Another material re-sizes the strip and the sleeve; at the stock gap the sleeve goes away.
   const saved = { ...MATERIALS.plaPlus };

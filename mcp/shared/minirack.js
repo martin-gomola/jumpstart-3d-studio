@@ -300,7 +300,9 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   // Every part on a vertical edge is printed with the bevelled corner, so none comes from the stock list.
   const corners = [];
   if (column) {
-    corners.push({ id: "corner-column", file: column.file, qty: 4, column: true, name: `Corner column ${column.units}U`, note: `${column.file}, bevelled corner, print upright` });
+    corners.push({ id: "corner-column", file: column.file, qty: 4, column: true, name: `Corner column ${column.units}U`, note: `${column.file}, dovetail groove for the corner strip and cap sleeves, print upright` });
+    corners.push({ id: "corner-strip", qty: 4, strip: true, units: column.units, name: `Corner strip ${column.units}U`,
+      note: `the bevelled corner, slides down the column's groove before the top cap goes on, print bevel face down${column.units * MICROLAB.unit > 200 ? ", corner to corner on the plate" : ""}` });
     corners.push({ id: "corner-cap", file: "Structure-Cap-v2", qty: 2, feet: true, name: "Corner cap", note: "Structure-Cap-v2, bevelled, M4 holes for the feet, print as modelled, wide face down" });
     corners.push({ id: "corner-lid", file: fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", qty: 1, accent: true,
       name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, print top face down` });
@@ -972,11 +974,12 @@ function cornerTrim(id, inset = 0) {
 }
 // The accent is its own ring, printed flat in the accent colour and pressed into a groove in the
 // lid's top face, so the lid prints face down with no filament change. The ring traces the bevelled
-// outline `inset` in from the edge and stands `proud` above the lid; `fit` is the press clearance
-// on each side of the groove. The lid is 4 mm thick only in its outer 10 mm and has a screw hole
+// outline `inset` in from the edge and stands `proud` above the lid; `fit` is the clearance on each
+// side of the groove, the material's slide fit: the ring runs 830 mm round, too long to press at the
+// seat fit. The lid is 4 mm thick only in its outer 10 mm and has a screw hole
 // 6.5 mm in from each corner, so the groove keeps a 1.2 mm lip outside and 1.7 mm to those holes.
 // The ring is 4 extrusion lines wide, so it prints as solid perimeters with no gap between them.
-export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, fit: 0.1 };
+export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, get fit() { return printFit("slide"); } };
 function ring(prefix, outer, inner, h, base) {
   const primitives = [], operations = [];
   const shape = (id, inset, height, z) => {
@@ -1169,6 +1172,21 @@ export function cornerStripPlan({ prefix = "", bottom = FRAME.capHeight, length,
       { id: key, type: "extrude", sketch: `${key}-profile`, distance: length, operation: "join", target: id },
     ],
   };
+}
+// One rack's corner strip, `units` high, from the bottom cap's top face to the top cap, laid bevel face
+// down on the bed as the fit test prints it. Longer than 240 mm (the 6U's 267.7) it also turns 45
+// degrees about Z, corner to corner on the X2D's 256 mm plate.
+export function cornerStripPrintPlan(units) {
+  const bottom = FRAME.capHeight, length = FRAME.slotBase + units * MICROLAB.unit + FRAME.capGap - bottom;
+  const plan = cornerStripPlan({ bottom, length });
+  const move = (position, rotation = [0, 0, 0]) => ({ id: `place-strip-${plan.operations.length}`, type: "transform", target: "strip", position, rotation, relative: true });
+  plan.operations = [];
+  // Bevel face down, as in calibrationPlan: a quarter turn about Z, then about X, then onto the bed.
+  plan.operations.push(move([0, 0, 0], [0, 0, 45]));
+  plan.operations.push(move([0, 0, 0], [90, 0, 0]));
+  plan.operations.push(move([0, bottom + length / 2, (MICROLAB.footprint - CORNER.bevel) / 2 * Math.SQRT2]));
+  if (length > 240) plan.operations.push(move([0, 0, 0], [0, 0, 45]));
+  return { ...plan, name: `Microlab corner strip · ${units}U, bevel down`, source: source("cornerStripPrintPlan") };
 }
 // A 30 mm fit test: a slice of the real column with the groove cut, and a strip of the same length,
 // both in rack pose. Print the column slice upright and the strip bevel face down, then slide them.
@@ -1414,7 +1432,10 @@ export function columnSleeve(column, target, { prefix = "", angle = 0 } = {}) {
     });
   return { primitives, operations };
 }
-export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true } = {}) {
+// `strip`: the corner is a dovetail groove the corner strip slides down, from just under the strip's
+// foot out through the column's top, so the strip goes in from the top before the top cap. Without it
+// the corner is filled solid, as the assembled rack looks either way.
+export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true, strip = true } = {}) {
   const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
   if (!column) throw new Error(`Unknown column ${file}.`);
   const id = assetIds[`${column.file}.step`];
@@ -1423,16 +1444,22 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
   const bottom = FRAME.capHeight, top = FRAME.slotBase + column.units * MICROLAB.unit + FRAME.capGap, h = top - bottom;
   const at = ([x, y], z) => [...turn([x, y], angle), z];
   const target = `${prefix}column`, fill = `${prefix}corner-fill`, trim = `${prefix}corner-trim`;
-  const primitives = [{ id: fill, kind: "box", parameters: { w: size, d: size, h }, position: at([-half + size / 2, -half + size / 2], bottom), rotation: [0, 0, angle] }];
-  const operations = [
-    { id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] },
-    { id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" },
-  ];
+  const primitives = [], sketches = [], features = [];
+  const operations = [{ id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] }];
+  if (strip) {
+    const groove = `${prefix}strip-groove`, points = dovetail(STRIP.clearance, -2, STRIP.head - STRIP.headGrowth).map(point => turn(point, angle));
+    sketches.push({ id: `${groove}-profile`, plane: "XY", origin: [0, 0, bottom - 1], profile: { type: "polygon", points } });
+    features.push({ id: groove, name: "Corner strip groove", type: "extrude", sketch: `${groove}-profile`, distance: FRAME.columnBase + column.length - bottom + 2 });
+    operations.push({ id: `cut-${groove}`, type: "combine", target, tool: groove, operation: "cut" });
+  } else {
+    primitives.push({ id: fill, kind: "box", parameters: { w: size, d: size, h }, position: at([-half + size / 2, -half + size / 2], bottom), rotation: [0, 0, angle] });
+    operations.push({ id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" });
+  }
   if (sleeve) {
     const skin = columnSleeve(column, target, { prefix, angle });
     primitives.push(...skin.primitives); operations.push(...skin.operations);
   }
-  if (CORNER.bevel > 0) {
+  if (!strip && CORNER.bevel > 0) {
     primitives.push(cornerTrim(trim));
     operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
   }
@@ -1451,7 +1478,7 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     const cut = trapCut(`${prefix}nut-trap-${normal}`, target, { angle, normal, z: HOLE_ROW, rows: column.units * 2 });
     primitives.push(cut.primitive); operations.push(...cut.operations);
   }
-  return { name: `Microlab corner column · ${column.units}U`, mode: "advanced", source: source("columnPlan"), primitives, operations };
+  return { name: `Microlab corner column · ${column.units}U${strip ? ", strip groove" : ""}`, mode: "advanced", source: source("columnPlan"), sketches, features, primitives, operations };
 }
 // Every part that reaches a vertical rack edge, where it sits, and how many to print.
 function edgeParts(plan) {
@@ -1579,9 +1606,10 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   for (const angle of [0, 90, 180, -90]) {
     // The assembly carries everything the printed parts do (magnet pockets, reveals, recesses), so
     // what the rack shows is what gets printed and the filament estimate holds.
-    // Without the cap sleeves: a few hundredths of a millimetre nobody sees, and the heaviest rack would
-    // pass its 128 primitives. A column printed on its own carries them.
-    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false });
+    // Without the cap sleeves and with the corner filled, as the strip fills it once assembled: a few
+    // hundredths of a millimetre nobody sees, and the heaviest rack would pass its 128 primitives and 12
+    // sketches. A column printed on its own carries both.
+    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false, strip: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
   }
   for (const entry of plan.placements) {

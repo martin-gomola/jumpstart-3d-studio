@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { openSlicerHandoff } from "../../../src/slicer-handoff.jsx";
@@ -268,8 +268,8 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const file = `${part.file}.step`, importAsset = part.ring || part.panel ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
-      const plan = part.ring ? accentRingPlan() : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
+      const file = `${part.file}.step`, importAsset = part.ring || part.panel || part.strip ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
+      const plan = part.ring ? accentRingPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, ...(importAsset ? { importAssets: [importAsset] } : {}) });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -517,7 +517,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" className="ai-shape-choice" aria-pressed={String(material === id)} disabled={busy}
                 onClick={() => change(() => pickMaterial(id))}><span>{entry.name}</span></button>)}
             </div>
-            <p className="ai-template-note">In {MATERIALS[material].name} the corner strip slides in with {MATERIALS[material].slide.toFixed(3)} mm per side and the columns seat in their caps with {MATERIALS[material].seat.toFixed(3)} mm{MATERIALS[material].measured ? ", both measured with the fit gauge" : ": starting values until the fit gauge is printed in it"}.</p>
+            <p className="ai-template-note">In {MATERIALS[material].name} the corner strip and the lid's accent ring go in with {MATERIALS[material].slide.toFixed(3)} mm per side and the columns seat in their caps with {MATERIALS[material].seat.toFixed(3)} mm{MATERIALS[material].measured ? ", both measured with the fit gauge" : ": starting values until the fit gauge is printed in it"}.</p>
             <ul className="rack-list rack-tests">
               {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
                 <input type="checkbox" checked={tests.includes(id)} disabled={busy}
