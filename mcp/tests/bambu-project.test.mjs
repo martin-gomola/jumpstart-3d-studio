@@ -48,4 +48,8 @@ test("X2D stored profile selection supports default, exact id, short label, and 
   assert.throws(() => selectX2DProfile(loaded, "ABS"), /Loaded filaments: Bambu PLA Basic, Bambu PETG Basic/);
   assert.throws(() => selectX2DProfile([], true), /No X2D profile pack is loaded/);
   assert.deepEqual(loadStoredX2DProfiles({ getItem: () => "invalid" }), []);
+  const hot = { ...petg, filament_type: ["PETG"], nozzle_temperature: ["255", "255"], nozzle_temperature_initial_layer: ["255", "255"], outer_wall_speed: ["200", "60"] };
+  const [cooled, plain] = loadStoredX2DProfiles({ getItem: () => JSON.stringify({ format: "jumpstart-bambu-x2d-v1", profiles: [hot, { ...pla, nozzle_temperature: ["220"] }] }) });
+  assert.deepEqual([cooled.nozzle_temperature, cooled.nozzle_temperature_initial_layer, cooled.outer_wall_speed], [["250", "250"], ["250", "250"], ["120", "60"]]);
+  assert.deepEqual(plain.nozzle_temperature, ["220"]);
 });

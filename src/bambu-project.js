@@ -53,7 +53,21 @@ export function readX2DProfiles(text) {
       new Set(profiles.map(p => p.filament_settings_id[0])).size !== profiles.length) {
     throw new Error("Choose a JumpStart profile pack for X2D 0.4 and 0.20 mm Standard.");
   }
-  return profiles;
+  return profiles.map(tuneX2DProfile);
+}
+
+// Our PETG ran hot on the X2D: stock-preset fit strips all printed tight. Drop the nozzle 5 °C and cap
+// the outer wall speed for PETG. Applied on read, so a stored pack picks it up without regenerating.
+export const PETG_TUNING = { temperatureDrop: 5, outerWallSpeed: 120 };
+function tuneX2DProfile(profile) {
+  if (!/petg/i.test(String(profile.filament_type ?? profile.filament_settings_id[0]))) return profile;
+  const cool = t => t - PETG_TUNING.temperatureDrop, slow = v => Math.min(v, PETG_TUNING.outerWallSpeed);
+  const tuned = { ...profile };
+  for (const [key, f] of [["nozzle_temperature", cool], ["nozzle_temperature_initial_layer", cool], ["outer_wall_speed", slow]]) {
+    const value = profile[key];
+    if (value != null) tuned[key] = Array.isArray(value) ? value.map(v => String(f(Number(v)))) : String(f(Number(value)));
+  }
+  return tuned;
 }
 
 export function x2dBuildTransform(min, max, height) {
