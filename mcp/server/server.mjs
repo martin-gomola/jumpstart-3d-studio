@@ -231,7 +231,7 @@ const planSchema = {
         },
       },
     },
-    operations: { type: "array", maxItems: 256, items: planOperationSchema },
+    operations: { type: "array", maxItems: 512, items: planOperationSchema },
   },
 };
 
