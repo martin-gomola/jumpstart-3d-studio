@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { ACCENT, CHAMFER, CORNER, DEVICES, chamferedPlan, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
+import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
@@ -137,7 +137,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     for (let k = 0; k < 3; k++) { world.min[k] = Math.min(world.min[k], lo[k]); world.max[k] = Math.max(world.max[k], hi[k]); }
   }
   assert.ok(above > 0, "the lid carries an accent ring");
-  assert.equal(assembly.document.bodies.length, 21); // 2 caps, 4 columns, 2 top panels, the accent ring, 4 trays, 8 side panels
+  assert.equal(assembly.document.bodies.length, 23); // 2 caps, 4 columns, 2 top panels, the accent ring, 4 trays, 2 notch covers, 8 side panels
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.proud)) < 0.2, `height ${world.max[2]}`);
@@ -833,7 +833,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   // The strip lies on its 6.9 mm bevel: 30 mm long along Y, 7.07 mm up to the key tip (2.47 + 4.6).
   const strips = boxes.filter(box => /strip/i.test(box.name)).map(box => ({ ...box, length: box.hi[1] - box.lo[1] })).sort((a, b) => a.length - b.length);
   assert.deepEqual(strips.map(strip => Math.round(strip.length)), [25, 30, 35]);
-  assert.deepEqual(strips.map(strip => strip.name.match(/0\.\d+/)[0]), ["0.05", "0.10", "0.15"]);
+  assert.deepEqual(strips.map(strip => strip.name.match(/0\.\d+/)[0]), COUPON.offsets.map(step => (Math.round((STRIP.clearance + step) * 1000) / 1000).toFixed(2)));
   for (const strip of strips) assert.ok(strip.hi[2] < 7.5, `${strip.name} stands ${strip.hi[2]} mm tall: not lying on its bevel`);
   // The tighter strip is fatter by the clearance it gives up: 0.1 mm more across between 0.05 and 0.15.
   assert.ok(strips[0].hi[2] - strips[2].hi[2] > 0.05, "the 0.05 strip's key stands taller than the 0.15 one");
@@ -1055,14 +1055,14 @@ test("the dovetail fit gauge: each groove is the key grown by its fit, less the 
   });
   assert.ok(comb.every(([, y]) => y < FIT_GAUGE.depth / 2 - 2), "the bar keeps 2 mm behind every groove");
   const { MATERIALS } = await import("../shared/minirack.js");
-  for (const { name, fit } of Object.values(MATERIALS)) assert.ok(fit >= FIT_GAUGE.fits[0] && fit <= FIT_GAUGE.fits.at(-1), `the gauge brackets the ${name} fit`);
+  for (const { name, slide, seat } of Object.values(MATERIALS)) for (const fit of [slide, seat]) assert.ok(fit >= FIT_GAUGE.fits[0] && fit <= FIT_GAUGE.fits.at(-1), `the gauge brackets the ${name} fits`);
   // The head compensation once drew a 2.5 mm groove head for the 3.0 mm key: nothing could slide in.
   assert.ok(STRIP.head - STRIP.headGrowth + 2 * Math.min(STRIP.clearance, ...FIT_GAUGE.fits) > STRIP.head, "every groove head is drawn wider than the key head");
   assert.equal(calibrationPlan({}, ["fit"]).primitives[0].id, "fit-bar");
   assert.throws(() => calibrationPlan({}, ["fit", "corner"]), /Missing Structure-Col-4U/);
 });
 
-test("the column sleeve seats both columns in the stock cap with the material's fit, holes and ends clear", { timeout: 180000 }, async t => {
+test("the column sleeve seats both columns in the stock cap with the material's seat fit, holes, traps and ends clear", { timeout: 180000 }, async t => {
   const { columnPlan, MATERIALS, PRINT, printFit, SOCKET, STRIP, MICROLAB: LAB } = await import("../shared/minirack.js");
   const dir = await mkdtemp(join(tmpdir(), "jumpstart-sleeve-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1082,7 +1082,7 @@ test("the column sleeve seats both columns in the stock cap with the material's 
     assets[ids[`${column}.step`]] = { kind: "step", name: `${column}.step`, data: "" };
     kernel.setAsset(ids[`${column}.step`], "step", new Uint8Array(bytes));
   }
-  const fit = printFit(), meshOf = (compiled, body) => {
+  const fit = printFit("seat"), meshOf = (compiled, body) => {
     const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
     assert.equal(result.ok, true, `${body.name}: ${result.error}`);
     const v = result.mesh.vertices, m = body.m, vertices = [];
@@ -1095,7 +1095,7 @@ test("the column sleeve seats both columns in the stock cap with the material's 
     const cap = sampleSolidIntervals(meshes.cap, { axis, point }).intervals.filter(([a, b]) => a < -60 && b > -120);
     const lo = col[0][0], hi = col.at(-1)[1];
     const wallLo = Math.max(...cap.map(([, b]) => b).filter(b => b <= lo + 1e-6)), wallHi = Math.min(...cap.map(([a]) => a).filter(a => a >= hi - 1e-6));
-    return { col, lo, hi, play: (lo - wallLo) + (wallHi - hi), gaps: [lo - wallLo, wallHi - hi] };
+    return { col, cap, lo, hi, play: (lo - wallLo) + (wallHi - hi), gaps: [lo - wallLo, wallHi - hi] };
   };
   for (const column of LAB.columns) {
     const plan = columnPlan(`${column.file}.step`, ids, { magnets: false, traps: false });
@@ -1111,13 +1111,15 @@ test("the column sleeve seats both columns in the stock cap with the material's 
     [meshes.column, meshes.cap, meshes.capTop] = bodies.map(body => meshOf(compiled, body));
     const zs = meshes.column.vertices.filter((_, i) => i % 3 === 2);
     assert.ok(Math.abs(Math.min(...zs) - 5) < 1e-3 && Math.abs(Math.max(...zs) - (5 + column.length)) < 1e-3, `${column.file}: the sleeve stays within the column's ends`);
-    for (const [cap, z] of [["cap", 10], ["capTop", 5 + column.length - 10]]) {
+    // 5 mm in from each end: clear of the cap screw holes 8.4 to 11.6 mm in.
+    for (const [cap, z] of [["cap", 10], ["capTop", 5 + column.length - 5]]) {
       const m = { column: meshes.column, cap: meshes[cap] };
-      // Y: across the leg along X. X: across the other leg (4U) or along the bar to its end (6U).
-      const l = column.sleeve === "l", y = across(m, "y", [l ? -95 : -91, 0, z]), x = across(m, "x", [0, l ? -95 : -99, z]);
-      for (const [name, side] of [["y", y], ["x", x]]) {
+      // Y: across the leg along X, through both its sleeve faces. X: across the 4U's other leg the same
+      // way, or along the 6U's long leg, sleeved only at its end.
+      const l = column.sleeve === "l", y = across(m, "y", [l ? -94.5 : -89, 0, z]), x = across(m, "x", [0, l ? -94.5 : -99, z]);
+      for (const [name, side, play] of [["y", y, 2 * fit], ["x", x, l ? 2 * fit : SOCKET.gap + fit]]) {
         assert.ok(side.gaps.every(g => g > -1e-4), `${column.file} ${cap} ${name}: overlap ${side.gaps}`);
-        assert.ok(Math.abs(side.play - 2 * fit) < 0.01, `${column.file} ${cap} ${name}: play ${side.play.toFixed(3)} for a ${fit} fit`);
+        assert.ok(Math.abs(side.play - play) < 0.01, `${column.file} ${cap} ${name}: play ${side.play.toFixed(3)}, want ${play}; column ${JSON.stringify(side.col)}, cap ${JSON.stringify(side.cap)}`);
       }
     }
     // The cap screw holes stay open: no sleeve over their mouths, 10 mm from each end.
@@ -1127,12 +1129,52 @@ test("the column sleeve seats both columns in the stock cap with the material's 
     }
   }
   // Another material re-sizes the strip and the sleeve; at the stock gap the sleeve goes away.
-  const saved = MATERIALS.plaPlus.fit;
+  const saved = { ...MATERIALS.plaPlus };
   try {
-    PRINT.material = "plaPlus"; MATERIALS.plaPlus.fit = 0.15;
-    assert.equal(STRIP.clearance, 0.15);
-    assert.ok(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /sleeve/.test(p.id)).every(p => Math.abs(Math.min(p.parameters.w, p.parameters.d) - 0.1) < 1e-9));
-    MATERIALS.plaPlus.fit = SOCKET.gap;
+    PRINT.material = "plaPlus"; Object.assign(MATERIALS.plaPlus, { slide: 0.125, seat: 0.15 });
+    assert.equal(STRIP.clearance, 0.125);
+    assert.ok(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /sleeve/.test(p.id)).every(p => Math.abs(Math.min(p.parameters.w, p.parameters.d) - 0.05) < 1e-9));
+    MATERIALS.plaPlus.seat = SOCKET.gap;
     assert.equal(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /sleeve/.test(p.id)).length, 0);
-  } finally { PRINT.material = "petg"; MATERIALS.plaPlus.fit = saved; }
+  } finally { PRINT.material = "petg"; Object.assign(MATERIALS.plaPlus, saved); }
+});
+
+test("a notch cover closes the face window over a short device and clips behind the field", async t => {
+  const plan = planRack({ counts: { lrs75: 1, flexMini: 1 } });
+  assert.deepEqual(plan.covers.map(cover => [cover.device, cover.qty]), [["lrs75", 1], ["flexMini", 1]]);
+  // Flush with the plate top, 0.5 mm over the device (the gaps measured on the rack: 11.35 and 20.18 mm).
+  assert.ok(Math.abs(coverSize("lrs75").height - 11.35) < 1e-9 && Math.abs(coverSize("flexMini").height - 20.18) < 1e-9);
+  const dir = await mkdtemp(join(tmpdir(), "jumpstart-cover-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = join(dir, "kernel.cjs");
+  await build({
+    stdin: { contents: 'export { initKernel, buildBodies } from "./src/kernel.js"; export { resolveNode } from "./src/store.js";', resolveDir: root },
+    bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "error",
+    alias: { replicad: join(root, "third_party/replicad/src/index.ts"), "opentype.js": join(root, "third_party/opentype.js/dist/opentype.module.js"),
+      flatbush: join(root, "third_party/flatbush/index.js"), flatqueue: join(root, "third_party/flatqueue/index.js") },
+  });
+  const kernel = createRequire(import.meta.url)(output);
+  await kernel.initKernel(opencascade, gunzipSync(await readFile(join(root, "src/occt-gz.wasm"))));
+  const doc = { id: "cover", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} };
+  const compiled = buildModelPlan(doc, notchCoverPlan("lrs75", 0.6));
+  assert.equal(compiled.document.bodies.length, 1);
+  const [body] = compiled.document.bodies;
+  const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
+  assert.equal(result.ok, true, result.error);
+  const mesh = { vertices: result.mesh.vertices, triangles: result.mesh.triangles, matrix: body.m };
+  const checked = inspectTriangleMesh(mesh);
+  assert.equal(checked.disconnectedComponents, 1);
+  assert.equal(checked.boundaryEdges, 0);
+  const edge = faceWindowWidth("lrs75", 0.6) / 2, { bottom, top } = coverSize("lrs75"), front = STARTER_TRAY.front;
+  const span = (axis, point) => sampleSolidIntervals(mesh, { axis, point }).intervals;
+  // Across the barb, just behind the field: the barb reaches past the window edge into the pocket.
+  const [, end] = span("x", [0, front + COVER.field + COVER.catch + 0.6, bottom + 1]).at(-1);
+  assert.ok(end > edge + 0.4 && end < edge + COVER.barb, `barb reaches ${end}, window edge ${edge}`);
+  // In the field, the cover stays inside the window with its side clearance.
+  const side = span("x", [0, front + 1, bottom + 1]).at(-1)[1];
+  assert.ok(Math.abs(side - (edge - COVER.side)) < 1e-3, `cover side at ${side}`);
+  // The slot frees the beam everywhere but under the bridge.
+  const beamX = edge - COVER.side - COVER.beam - COVER.slot / 2;
+  const [[from, to], ...rest] = span("z", [beamX, front + 1, 0]);
+  assert.ok(!rest.length && Math.abs(from - (top - COVER.bridge)) < 1e-3 && Math.abs(to - top) < 1e-3, `slot column ${from}..${to}`);
 });

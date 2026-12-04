@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { openSlicerHandoff } from "../../../src/slicer-handoff.jsx";
@@ -234,6 +234,19 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
       if (!inspection.meshValidation?.valid || inspection.meshValidation.disconnectedComponents !== 1) throw new Error("The tray did not form one valid connected part.");
       setPreview({ id, previewId: result.previewId });
       setStatus({ text: "Tray preview ready. The document is unchanged.", error: false });
+    } catch (failure) { setStatus({ text: failure.message, error: true }); }
+    finally { setBusy(false); }
+  }
+  async function previewCover(cover) {
+    if (busy || !clearanceValid) return;
+    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
+    try {
+      const result = await request("preview_model", { plan: notchCoverPlan(cover.device, Number(clearance)), expectedRevision: getRevision(), includeImage: false });
+      if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
+      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
+      if (!inspection.meshValidation?.valid || inspection.meshValidation.disconnectedComponents !== 1) throw new Error(`${cover.name} did not come out as one connected part.`);
+      setPreview({ id: cover.id, previewId: result.previewId, name: cover.name });
+      setStatus({ text: `${cover.name}: one piece, print ${cover.qty}. The document is unchanged.`, error: false });
     } catch (failure) { setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
@@ -483,6 +496,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
             <ul className="rack-parts" aria-label="Generated parts to preview">
               {[...plan.trays.map(tray => ({ id: tray.id, ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "starter tray with device stops, print floor down", blocked: !clearanceValid, open: () => previewTray(tray.id) })),
+                ...plan.covers.map(cover => ({ id: cover.id, ref: cover.id, name: cover.name, qty: cover.qty, note: "closes the face window over the device, clips in from the front, back face down", blocked: !clearanceValid, open: () => previewCover(cover) })),
                 ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, bubbles rise from the cable notches, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
                 ...(plan.passthrough ? [{ id: plan.passthrough.id, ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "same plate as the shells, outer face down", open: () => previewShell(plan.passthrough, true) }] : []),
                 ...plan.corners.map(part => ({ id: part.id, ref: part.id, name: part.name, qty: part.qty, note: part.note, open: () => previewCorner(part) }))]
@@ -503,7 +517,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" className="ai-shape-choice" aria-pressed={String(material === id)} disabled={busy}
                 onClick={() => change(() => pickMaterial(id))}><span>{entry.name}</span></button>)}
             </div>
-            <p className="ai-template-note">Printed parts that slide or seat into each other, the corner strip and the columns in their caps, are sized for a {MATERIALS[material].fit.toFixed(3)} mm fit per side in {MATERIALS[material].name}{MATERIALS[material].measured ? ", measured with the fit gauge" : ": a starting value until the fit gauge is printed in it"}.</p>
+            <p className="ai-template-note">In {MATERIALS[material].name} the corner strip slides in with {MATERIALS[material].slide.toFixed(3)} mm per side and the columns seat in their caps with {MATERIALS[material].seat.toFixed(3)} mm{MATERIALS[material].measured ? ", both measured with the fit gauge" : ": starting values until the fit gauge is printed in it"}.</p>
             <ul className="rack-list rack-tests">
               {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
                 <input type="checkbox" checked={tests.includes(id)} disabled={busy}
@@ -556,6 +570,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               {plan.parts.map(part => <li key={part.file}>{part.qty} × <a href={PARTS_URL + part.file} download>{part.file.replace(/\.step$/, "")}</a>{printSide(part.file) && `, ${printSide(part.file)}`}</li>)}
               {plan.corners.map(part => <li key={part.id}>{part.qty} × {part.name}, {part.note} (generated)</li>)}
               {plan.trays.map(tray => <li key={tray.id}>{tray.qty} × {tray.name} (generated), floor down</li>)}
+              {plan.covers.map(cover => <li key={cover.id}>{cover.qty} × {cover.name} (generated), back face down</li>)}
               {plan.shells.map(run => <li key={run.id}>1 × {run.name} (generated), skin side down</li>)}
               {plan.passthrough && <li>1 × {plan.passthrough.name} (generated), outer flat face down</li>}
             </ul>

@@ -255,6 +255,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}` }));
   const parts = [];
   const trays = [...generated].map(([id, qty]) => ({ id, qty, name: `${DEVICES[id].name} tray` }));
+  const covers = [...generated].filter(([id]) => coverSize(id)).map(([id, qty]) => ({ id: `cover-${id}`, device: id, qty, name: `${DEVICES[id].name} notch cover` }));
   const shells = placements.filter(entry => entry.shell).map(entry => ({
     id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units, ...(entry.ports ? { ports: entry.ports } : {}),
     name: `${entry.side[0].toUpperCase() + entry.side.slice(1)} shell ${entry.units}U`,
@@ -309,7 +310,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
       name: "Panel 2U, screws or magnets", note: "solid plate, 4 corner screws, magnet pockets every half U, print outer face down" });
   }
   corners.push(...chamfered);
-  return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
+  return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, covers, shells, passthrough, hardware, placements };
 }
 
 // M3 socket head screw (ISO 4762 / DIN 912) and hex nut (ISO 4032 / DIN 934), nominal sizes.
@@ -448,8 +449,8 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
   // face, with a window the device slides through so its ports stay reachable.
   const plateH = device.units * MICROLAB.unit - 0.05;
   // The window runs out through the plate's top edge, so it has no ceiling to bridge when the tray
-  // prints floor down; the panel above closes it, as with the cable notch.
-  const window = { w: w + clearance * 2 + 0.4, z: t.floorTop - 0.2 };
+  // prints floor down. Above the device it stays open: notchCoverPlan clips in and closes it.
+  const window = { w: faceWindowWidth(id, clearance), z: t.floorTop - 0.2 };
   window.h = plateH + 1 - window.z;
   if (window.w > SHELL.width - FACE.frame * 2) throw new Error(`${device.name} is too wide for a face plate.`);
   if (t.floorTop + h + clearance > plateH) throw new Error(`${device.name} is too tall for its ${device.units}U face plate.`);
@@ -500,6 +501,51 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
   const corners = chamfer ? wallChamfer(`${prefix}chamfer`, 0, [0, device.units * MICROLAB.unit], [offset[0], t.front + MICROLAB.footprint / 2 + offset[1], offset[2]]) : null;
   if (corners) operations.push({ id: `cut-${corners.id}`, type: "combine", target: tray, tool: corners.id, operation: "cut" });
   return { name: `Microlab tray · ${device.name}`.slice(0, 80), mode: "advanced", source: source("trayPlan"), primitives, operations, ...(corners ? { sketches: [corners.sketch], features: [corners.feature] } : {}) };
+}
+
+export const faceWindowWidth = (id, clearance) => DEVICES[id].size[0] + clearance * 2 + 0.4;
+
+// The tray's face window is open to the top, so above a device shorter than its slot a gap shows up
+// to the next shelf. A cover clips into the window over the device, flush with the face and the top.
+// The joined stock panel is a 2 mm field (the window) on a 2 mm rim (measured on the rack): behind
+// the field, beside the window, is a pocket out to the tray floor's edge, closed at the top by a
+// 2 mm rail. At each end of the cover a beam hangs from a top bridge with a 45 degree barb at its
+// foot. Pushed in from the front, the beams flex inward and the barbs catch behind the field.
+// Print it back face down: beam length and its bending both lie in the layers.
+export const COVER = { gap: 0.5, side: 0.2, beam: 1.6, slot: 1.2, bridge: 2, barb: 0.8, barbHeight: 4, catch: 0.2, field: 2, rim: 2, minBeam: 6 };
+
+// Cover height over a device in its tray, or null when the device leaves no room for the beams.
+export function coverSize(id) {
+  const device = DEVICES[id], c = COVER;
+  if (!device?.generated) return null;
+  const bottom = STARTER_TRAY.floorTop + device.size[2] + c.gap, top = device.units * MICROLAB.unit - 0.05;
+  const height = top - bottom;
+  // The barb has to sit in the pocket under the rim's top rail.
+  if (height - c.bridge < c.minBeam || bottom + c.barbHeight > top - c.rim) return null;
+  return { bottom, top, height };
+}
+
+export function notchCoverPlan(id, clearance = 0.6, { prefix = "", offset = [0, 0, 0] } = {}) {
+  const size = coverSize(id);
+  if (!size) throw new Error(`${DEVICES[id]?.name ?? id} leaves no gap to cover.`);
+  const c = COVER, front = STARTER_TRAY.front, depth = FRAME.panel;
+  const outer = faceWindowWidth(id, clearance) / 2 - c.side;
+  const at = (x, y, z) => [x + offset[0], y + offset[1], z + offset[2]];
+  const cover = `${prefix}cover`;
+  const primitives = [{ id: cover, kind: "box", parameters: { w: 2 * outer, d: depth, h: size.height }, position: at(0, front + depth / 2, size.bottom) }];
+  const operations = [];
+  // One primitive each for both slots and both barbs, copied across: the rack plan's primitive budget is tight.
+  const slot = `${prefix}cover-slot`, barb = `${prefix}cover-barb`, slotX = outer - c.beam - c.slot / 2;
+  primitives.push({ id: slot, kind: "box", parameters: { w: c.slot, d: depth + 2, h: size.height - c.bridge + 1 }, position: at(-slotX, front + depth / 2, size.bottom - 1) });
+  // A square turned 45 degrees about the beam's outer face: c.barb out, so (c.barb - c.side) past the
+  // window edge. Its return face meets that edge c.catch behind the field.
+  const s = c.barb * Math.SQRT2;
+  primitives.push({ id: barb, kind: "box", parameters: { w: s, d: s, h: c.barbHeight }, rotation: [0, 0, 45], position: at(-outer, front + c.field + c.catch + c.barb - c.side, size.bottom) });
+  for (const [tool, spacing, operation] of [[slot, 2 * slotX, "cut"], [barb, 2 * outer, "join"]]) operations.push(
+    { id: `${tool}-pair`, type: "pattern", source: tool, mode: "linear", axis: "X", count: 2, spacing },
+    { id: `${tool}-set`, type: "group", members: [`${tool}-pair`], operation: "union" },
+    { id: `${operation}-${tool}`, type: "combine", target: cover, tool: `${tool}-set`, operation });
+  return { name: `Microlab notch cover · ${DEVICES[id].name}`.slice(0, 80), mode: "advanced", source: source("notchCoverPlan"), primitives, operations };
 }
 
 // Every wall plate (stock panels, trays, shells) has its four face corners cut at 45 degrees, the
@@ -1041,20 +1087,23 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
   }
   return { name: `Microlab ${file} · bevelled${accent ? ", accent groove" : ""}`.slice(0, 80), mode: "advanced", source: source("bevelledPlan"), primitives, operations };
 }
-// One fit per side for printed parts that slide or seat into each other, per filament: the tightest
-// groove of the Dovetail fit gauge that its key slides through. It sizes the corner strip's dovetail
-// and the column sleeves in the caps. `measured` stays false until a gauge printed in it says so.
+// Two fits per side for printed parts that go into each other, per filament, read off the Dovetail
+// fit gauge: `slide`, the tightest groove its key slides into on the first try, sizes the corner strip,
+// which slides the column's whole length; `seat`, the tightest it can be pressed into, sizes the column
+// sleeves, 19 mm in a cap and put together once. `measured` stays false until a gauge printed in it says so.
 export const MATERIALS = {
-  petg: { name: "PETG", fit: 0.1, measured: false },
-  plaPlus: { name: "PLA+", fit: 0.1, measured: false },
+  // X2D 0.4, Bambu PETG Basic at 245 C: the key slid into groove 2 (0.075) on the first try but felt
+  // loose, and pressed into groove 1 (0.05), where it holds the firmest; 0.06 between them for sliding.
+  petg: { name: "PETG", slide: 0.06, seat: 0.05, measured: true },
+  plaPlus: { name: "PLA+", slide: 0.1, seat: 0.1, measured: false },
 };
 // ponytail: one material for the whole module, set before building plans; pass it into each plan
 // instead if two materials ever have to build side by side.
 export const PRINT = { material: "petg" };
-export function printFit() {
+export function printFit(kind = "slide") {
   const material = MATERIALS[PRINT.material];
   if (!material) throw new Error(`Unknown material ${PRINT.material}.`);
-  return material.fit;
+  return material[kind];
 }
 // The corner fill as its own strip, so its bevel can print face down on the bed while the column
 // prints upright. It slides down a dovetail groove in the column's solid 5 x 5 mm outer corner and
@@ -1335,20 +1384,26 @@ function trapCut(id, target, { angle = 0, normal, z, rows = 1 }) {
 }
 // Where a column stands in a cap. Measured in Structure-Cap-v2.step against both columns: the socket is
 // the column's outline grown `gap` mm on every side, which let the column rock. Each column carries a
-// sleeve, a skin 2 x (gap - fit) thick on the faces that hold it (both leg outer faces of the 4U; the
-// outer face and the leg end of the 6U, whose second leg runs across the far end), so the play matches
-// the material's fit. The skin runs `depth` mm in from each end, short of the 19.75 mm socket, leaving
-// the stock gap as a lead-in, and stays 2 mm off the rounded corner and 1.8 mm off the cap screw holes.
+// sleeve, a skin gap - seat thick on the faces the cap holds it by, outside and inside, so each side
+// keeps the material's seat fit: the outer faces of both 4U legs and the inner faces beside their nut
+// traps; on the 6U, whose second leg runs across the far end, the outer and inner face of its long leg
+// and its end (its corner end keeps the stock gap). The skin runs `depth` mm in from each end, short of
+// the 19.75 mm socket, leaving the stock gap as a lead-in, 2 mm off the rounded corner, 1.8 mm off the
+// cap screw holes and 3.2 mm off the nut traps behind them.
 export const SOCKET = { gap: 0.2, depth: 19 };
 function sleeveFaces({ sleeve, hole }, t) {
-  const f = COLUMN_FACE, end = f + 20;
-  // [x0, x1, y0, y1] in rack XY for the (-X, -Y) corner. One face per direction, the longer side of
-  // the hole (the rack plan is near its primitive budget); the 6U's face rounds off 1.7 mm short of its end.
+  const f = COLUMN_FACE, end = f + 20, inner = f + 5;
+  // [x0, x1, y0, y1] in rack XY for the (-X, -Y) corner, along the leg on X: its outer face on the longer
+  // side of the screw hole (the 6U's rounds off 1.7 mm short of its end), and a window of its inner face
+  // between the other leg and the nut trap. The 4U's leg on Y mirrors them.
   const [x0, x1] = [[f + 2, hole - 1.8], [hole + 1.8, sleeve === "l" ? end : end - 1.7]].reduce((a, b) => b[1] - b[0] > a[1] - a[0] ? b : a);
-  return [[x0, x1, f - t, f], sleeve === "l" ? [f - t, f, x0, x1] : [end, end + t, f + 1, f + 4.5]];
+  const [w0, w1] = sleeve === "l" ? [inner + 0.5, hole - 3.2] : [hole + 3.2, end - 5.5];
+  const faces = [[x0, x1, f - t, f], [w0, w1, inner, inner + t]];
+  if (sleeve === "l") return [...faces, ...faces.map(([a, b, c, d]) => [c, d, a, b])];
+  return [...faces, [end, end + t, f + 1, f + 4.5]];
 }
 export function columnSleeve(column, target, { prefix = "", angle = 0 } = {}) {
-  const t = Math.round(2 * (SOCKET.gap - printFit()) * 1000) / 1000;
+  const t = Math.round((SOCKET.gap - printFit("seat")) * 1000) / 1000;
   if (t <= 0) return { primitives: [], operations: [] };
   const primitives = [], operations = [];
   for (const [band, z] of [["bottom", FRAME.columnBase], ["top", FRAME.columnBase + column.length - SOCKET.depth]])
@@ -1359,7 +1414,7 @@ export function columnSleeve(column, target, { prefix = "", angle = 0 } = {}) {
     });
   return { primitives, operations };
 }
-export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true } = {}) {
+export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true } = {}) {
   const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
   if (!column) throw new Error(`Unknown column ${file}.`);
   const id = assetIds[`${column.file}.step`];
@@ -1373,8 +1428,10 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     { id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] },
     { id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" },
   ];
-  const sleeve = columnSleeve(column, target, { prefix, angle });
-  primitives.push(...sleeve.primitives); operations.push(...sleeve.operations);
+  if (sleeve) {
+    const skin = columnSleeve(column, target, { prefix, angle });
+    primitives.push(...skin.primitives); operations.push(...skin.operations);
+  }
   if (CORNER.bevel > 0) {
     primitives.push(cornerTrim(trim));
     operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
@@ -1510,7 +1567,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const take = built => { primitives.push(...built.primitives); operations.push(...built.operations); sketches.push(...built.sketches ?? []); features.push(...built.features ?? []); };
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const half = MICROLAB.footprint / 2, top = slot(plan.height) + FRAME.capGap;
-  const panels = [], footed = [];
+  const panels = [], footed = [], covers = [];
   for (const part of edgeParts(plan)) {
     const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
@@ -1522,7 +1579,9 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   for (const angle of [0, 90, 180, -90]) {
     // The assembly carries everything the printed parts do (magnet pockets, reveals, recesses), so
     // what the rack shows is what gets printed and the filament estimate holds.
-    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle });
+    // Without the cap sleeves: a few hundredths of a millimetre nobody sees, and the heaviest rack would
+    // pass its 128 primitives. A column printed on its own carries them.
+    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
   }
   for (const entry of plan.placements) {
@@ -1530,6 +1589,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     if (entry.generated) {
       take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false }));
       wall(entry, `tray-${n}-tray`);
+      if (coverSize(entry.generated)) covers.push(notchCoverPlan(entry.generated, clearance, { prefix: `tray-${n}-`, offset: [0, -half + 52, slot(entry.z)] }));
       continue;
     }
     if (entry.cables) {
@@ -1553,6 +1613,11 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     operations.push(...targets.map((target, i) => ({ id: `cut-${corners.id}-${i + 1}`, type: "combine", target, tool: corners.id, operation: "cut", ...(i < targets.length - 1 ? { keepTool: true } : {}) })));
   }
   const shared = shareCornerTrim(primitives, operations);
+  // The notch covers are loose parts that clip on afterwards, printed from Generated parts; a rack
+  // that fills the plan's primitive budget previews without the ones that no longer fit.
+  for (const cover of covers) if (shared.primitives.length + cover.primitives.length <= MCP_PRIMITIVES) {
+    shared.primitives.push(...cover.primitives); shared.operations.push(...cover.operations);
+  }
   // The floor's bridge tool (the lid is countersunk instead, see LID_SINK).
   // A print aid only, so a rack that fills the plan's primitive budget previews without it; the lid
   // and floor printed from Generated parts always carry it.
