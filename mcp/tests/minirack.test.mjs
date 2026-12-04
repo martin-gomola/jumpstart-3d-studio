@@ -590,7 +590,8 @@ test("screw lengths match the measured joints: M3 x 10 into the nuts, M3 x 8 int
   assert.match(screwFit(JOINTS.cap, 10).note, /bottoms on the column/);
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" });
   assert.match(plan.hardware.find(entry => entry.id === "screw-panel").item, /M3 × 10/);
-  assert.equal(plan.hardware.find(entry => entry.id === "screw-cap").qty, 8);
+  assert.equal(plan.hardware.find(entry => entry.id === "screw-cap").qty, 4);
+  assert.match(plan.hardware.find(entry => entry.id === "screw-lid").item, /M3 × 8 countersunk/);
   const sample = fastenerPlan("panel", 10);
   assert.ok(sample.primitives.some(p => p.id === "nut") && sample.primitives.some(p => p.id === "screw"));
   const cost = costRows(plan, 1234.4, { filament: "20", nut: "0.02", "screw-panel": "0.05" });
@@ -784,7 +785,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     const [result] = kernel.buildBodies([{ id: "floor", rev: "floor", node: kernel.resolveNode(body.node, floor.document) }]);
     assert.equal(result.ok, true, result.error);
     assert.equal(inspectTriangleMesh(result.mesh).boundaryEdges, 0);
-    const V = result.mesh.vertices, T = result.mesh.triangles;
+    let V = result.mesh.vertices, T = result.mesh.triangles;
     // Material along a vertical line at (x, y), as [bottom, top] spans.
     const column = (x, y) => {
       const hits = [];
@@ -830,6 +831,25 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     assert.ok(print.overhangArea > 0 && print.highestOverhangAboveBed <= FRAME_PANEL - BRIDGE.ceiling + BRIDGE.layer + 0.01,
       `floor top face down overhangs up to ${print.highestOverhangAboveBed} mm (${print.overhangArea} mm²)`);
     assert.ok(print.overhangBounds.min[2] - print.bedZ >= FRAME_PANEL - BRIDGE.ceiling - 0.01, "an overhang below the counterbore webs");
+    // The lid's corner counterbores are plugged and countersunk instead: solid from the bottom face
+    // up to the 45 degree cone, a clear 3.4 mm hole, and no bridge slot left in the web.
+    const { LID_SINK, SCREW_SINK } = await import("../shared/minirack.js");
+    const lidBytes = await readFile(join(root, "third_party/microlab-2/step/Top-Panel-Fan-120.step"));
+    const lidId = createHash("sha256").update(lidBytes).digest("hex");
+    kernel.setAsset(lidId, "step", new Uint8Array(lidBytes));
+    const lidDoc = { ...doc, id: "lid", assets: { [lidId]: { kind: "step", name: "Top-Panel-Fan-120.step", data: "" } } };
+    const lid = buildModelPlan(lidDoc, bevelledPlan("Top-Panel-Fan-120", { "Top-Panel-Fan-120.step": lidId }, { accent: true }));
+    const [lidBuilt] = kernel.buildBodies([{ id: "lid", rev: "lid", node: kernel.resolveNode(lid.document.bodies[0].node, lid.document) }]);
+    assert.equal(lidBuilt.ok, true, lidBuilt.error);
+    assert.equal(inspectTriangleMesh(lidBuilt.mesh).boundaryEdges, 0);
+    V = lidBuilt.mesh.vertices; T = lidBuilt.mesh.triangles;
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      const r = 2.3, spans = column(sx * (a + r), sy * a);
+      const coneTop = FRAME_PANEL - (SCREW_SINK.countersinkDiameter / 2 - r);
+      assert.equal(spans.length, 2, `lid at corner ${sx},${sy}: ${spans}`);
+      assert.ok(Math.abs(spans[0]) < 0.01 && Math.abs(spans[1] - coneTop) < 0.05, `lid at corner ${sx},${sy}: ${spans}, cone at ${coneTop}`);
+      assert.equal(column(sx * (a + LID_SINK.hole / 2 - 0.05), sy * a).length, 0, `lid hole at corner ${sx},${sy}`);
+    }
   }
 
   const spanX = Math.max(...boxes.map(box => box.hi[0])) - Math.min(...boxes.map(box => box.lo[0]));

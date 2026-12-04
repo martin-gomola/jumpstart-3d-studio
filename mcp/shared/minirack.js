@@ -211,7 +211,9 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
     ...(screws ? [{ id: "nut", item: `M3 hex nut (ISO 4032 / DIN 934)`, qty: screws }] : []),
     // The LRS-75 allows 3 mm of screw inside its case; through the 2.6 mm tray floor that is M3 x 5.
     ...(generated.has("lrs75") ? [{ id: "screw-psu", item: "M3 × 5 socket head screw (ISO 4762), supply through its tray floor (no longer: the LRS-75 takes 3 mm)", qty: 2 * generated.get("lrs75") }] : []),
-    ...(column ? [{ id: "screw-cap", item: `M3 × ${JOINTS.cap.length} socket head screw (ISO 4762), lid and floor into the caps`, qty: 8 }] : []),
+    // The lid's corner holes are countersunk (LID_SINK), so its head sits flush like the walls'.
+    ...(column ? [{ id: "screw-lid", item: `M3 × ${JOINTS.cap.length} countersunk screw (ISO 10642 / DIN 7991), lid into the caps, flush`, qty: 4 },
+      { id: "screw-cap", item: `M3 × ${JOINTS.cap.length} socket head screw (ISO 4762), floor into the caps`, qty: 4 }] : []),
     ...(column ? [{ id: "feet", item: FEET.name, qty: 4 },
       { id: "screw-feet", item: `M4 × ${FEET.screw} socket head screw (ISO 4762), rubber feet`, qty: 4 },
       { id: "washer-feet", item: "M4 washer (ISO 7089), on the cap's boss under the foot nut", qty: 4 },
@@ -881,7 +883,8 @@ export function accentRingPlan({ prefix = "", top = FRAME.panel } = {}) {
 // web with a 3.2 mm hole. Top face down, that web's underside is a ring hanging over the counterbore
 // with its inner edge free. A one-layer slot (3.2 x 6 mm, 0.2 mm) cut into the web where it starts
 // turns it into bridges: the first layer spans the counterbore beside the slot, the next spans the
-// 3.2 mm slot across. The screw head still seats on a flat ring.
+// 3.2 mm slot across. The screw head still seats on a flat ring. Only the floor keeps this: the
+// lid's corner holes are countersunk instead (LID_SINK).
 // Rubber feet: Adam Hall 4903 M4 (soft PVC, 20 x 9 mm, steel washer moulded in, 4 mm hole). Each
 // hangs under the floor's 4 mm boss at a counterbore point and an M4 screw runs up from the foot's
 // washer through the floor's 1 mm web and the bottom cap's 3 mm plate to a washer and nut on the cap's
@@ -915,7 +918,29 @@ function feetTool(prefix, bottom, h) {
     operations: [{ id: `${hole}-ring`, type: "pattern", source: hole, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [0, 0, 0] },
       { id: `${hole}-set`, type: "group", members: [`${hole}-ring`], operation: "union" }], tool: `${hole}-set` };
 }
-// A stock part trimmed to the bevelled corners, placed in rack coordinates.
+// The lid's four corner screws are countersunk like the walls (SCREW_SINK), not left in the stock
+// counterbores: a bridged web hangs on a few lines and broke off in print. A 6.4 mm plug fills each
+// 6 mm counterbore from inside the web to 0.1 mm under the top face, then a 3.4 mm hole (ISO 273
+// medium, clear of the stock 3.2 so no wall lies on another) and a 45 degree cone are cut through it.
+// Top face down, the cone narrows upward at 45 degrees and the boss under it is solid.
+export const LID_SINK = { plug: 6.4, from: 0.5, to: FRAME.panel - 0.1, hole: 3.4 };
+function lidSinks(prefix, bottom) {
+  const id = `${prefix}lid-sink`, s = LID_SINK, at = BRIDGE.at, top = bottom + FRAME.panel;
+  const proud = 0.5, mouth = SCREW_SINK.countersinkDiameter / 2 + proud, tip = s.hole / 2 - 0.3;
+  const ring = source => ({ id: `${source}-ring`, type: "pattern", source, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [0, 0, 0] });
+  const primitives = [
+    { id: `${id}-plug`, kind: "cylinder", parameters: { w: s.plug, d: s.plug, h: s.to - s.from }, position: [at, at, bottom + s.from] },
+    { id: `${id}-hole`, kind: "cylinder", parameters: { w: s.hole, d: s.hole, h: FRAME.panel + 2 }, position: [at, at, bottom - 1] },
+    // A cone stands on its base: turned over, it narrows from above the face down into the lid.
+    { id: `${id}-cone`, kind: "cone", parameters: { w: 2 * mouth, d: 2 * mouth, h: mouth - tip, top: tip / mouth }, position: [at, at, top + proud], rotation: [180, 0, 0] },
+  ];
+  const operations = [ring(`${id}-plug`), ring(`${id}-hole`), ring(`${id}-cone`),
+    { id: `${id}-plugs`, type: "group", members: [`${id}-plug-ring`], operation: "union" },
+    { id: `${id}-cuts`, type: "group", members: [`${id}-hole-ring`, `${id}-cone-ring`], operation: "union" }];
+  return { primitives, operations, plugs: `${id}-plugs`, cuts: `${id}-cuts` };
+}
+// A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
+// countersunk corner screws, so it needs no bridges.
 export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
@@ -927,6 +952,10 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     const groove = accentGroove(prefix, position[2] + FRAME.panel);
     primitives.push(...groove.primitives);
     operations.push(...groove.operations, { id: `cut-${groove.id}`, type: "combine", target, tool: groove.id, operation: "cut" });
+    const sinks = lidSinks(prefix, position[2]);
+    primitives.push(...sinks.primitives);
+    operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
+      { id: `cut-${sinks.cuts}`, type: "combine", target, tool: sinks.cuts, operation: "cut" });
   }
   if (feet) {
     // Through the floor's web or the cap's plate and boss; nothing else of either part stands there.
@@ -934,7 +963,7 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(holes.primitive);
     operations.push(...holes.operations, { id: `cut-${holes.tool}`, type: "combine", target, tool: holes.tool, operation: "cut" });
   }
-  if (bridges && isTopPanel(file)) {
+  if (bridges && !accent && isTopPanel(file)) {
     const bridge = bridgeTool(prefix, [position[2]]);
     primitives.push(bridge.primitive);
     operations.push(...bridge.operations, { id: `cut-${bridge.tool}`, type: "combine", target, tool: bridge.tool, operation: "cut" });
@@ -1341,7 +1370,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   for (const part of edgeParts(plan)) {
     const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false });
     primitives.push(...built.primitives); operations.push(...built.operations);
-    if (isTopPanel(part.file)) panels.push({ target: `edge-${n}-part`, bottom: part.position[2] });
+    if (isTopPanel(part.file) && !part.accent) panels.push({ target: `edge-${n}-part`, bottom: part.position[2] });
     if (part.feet) footed.push(`edge-${n}-part`);
     if (part.accent) { const ringed = accentRingPlan({ prefix: `edge-${n}-`, top: part.position[2] + FRAME.panel }); primitives.push(...ringed.primitives); operations.push(...ringed.operations); }
   }
@@ -1380,7 +1409,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     operations.push(...targets.map((target, i) => ({ id: `cut-${corners.id}-${i + 1}`, type: "combine", target, tool: corners.id, operation: "cut", ...(i < targets.length - 1 ? { keepTool: true } : {}) })));
   }
   const shared = shareCornerTrim(primitives, operations);
-  // The lid and the floor share one bridge tool: a copy at the other panel's height cuts nothing.
+  // The floor's bridge tool (the lid is countersunk instead, see LID_SINK).
   // A print aid only, so a rack that fills the plan's primitive budget previews without it; the lid
   // and floor printed from Generated parts always carry it.
   if (panels.length && shared.primitives.length < MCP_PRIMITIVES) {
