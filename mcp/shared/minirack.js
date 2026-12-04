@@ -1059,6 +1059,22 @@ function lidSinks(prefix, bottom) {
     { id: `${id}-cuts`, type: "group", members: [`${id}-hole-ring`, `${id}-cone-ring`], operation: "union" }];
   return { primitives, operations, plugs: `${id}-plugs`, cuts: `${id}-cuts` };
 }
+// The fan lid's grille as hexes like the walls, not the stock rings and spokes. The stock opening
+// (61 mm radius) is filled flush with the 2 mm plate, then one honeycomb is cut back through it,
+// kept inside `reach` so the opening keeps a 1.5 mm solid rim. The fill's top fuses into the lid's
+// top face, so the pattern finds one flat face. The camo grid at its biggest hex (8 mm on 10 mm,
+// the walls' 2 mm web) whatever the wall style: the fan needs the open area, about 6000 mm², where
+// camo's mix of sizes would leave a fifth of it. Top face down the hexes are through holes.
+export const LID_GRILLE = { file: "Top-Panel-Fan-120", fill: 61.5, reach: 59.5, plate: 2, width: CAMO.sizes.at(-1) };
+export function lidGrillePoints() {
+  const row = CAMO.pitch * Math.sqrt(3) / 2, room = LID_GRILLE.reach - LID_GRILLE.width / Math.sqrt(3), points = [];
+  const cols = Math.ceil(room / row), rows = Math.ceil(room / CAMO.pitch) + 1;
+  for (let i = -cols; i <= cols; i++) for (let j = -rows; j <= rows; j++) {
+    const x = i * row, y = (j + (i % 2 ? 0.5 : 0)) * CAMO.pitch;
+    if (Math.hypot(x, y) <= room) points.push([x, y]);
+  }
+  return points;
+}
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
 export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false } = {}) {
@@ -1076,6 +1092,13 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(...sinks.primitives);
     operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
       { id: `cut-${sinks.cuts}`, type: "combine", target, tool: sinks.cuts, operation: "cut" });
+    if (file === LID_GRILLE.file) {
+      const fill = `${prefix}grille-fill`;
+      primitives.push({ id: fill, kind: "cylinder", parameters: { w: 2 * LID_GRILLE.fill, d: 2 * LID_GRILLE.fill, h: LID_GRILLE.plate },
+        position: [position[0], position[1], position[2] + FRAME.panel - LID_GRILLE.plate] });
+      operations.push({ id: `join-${fill}`, type: "combine", target, tool: fill, operation: "join" },
+        { id: `${prefix}grille`, type: "holePattern", target, face: "+z", shape: "hex", width: LID_GRILLE.width, layout: { type: "points", points: lidGrillePoints(), up: "+y" } });
+    }
   }
   if (feet) {
     // Through the floor's web or the cap's plate and boss; nothing else of either part stands there.
@@ -1234,6 +1257,7 @@ const footHeight = () => (-(2 * COLUMN_FACE + 25) + LYING.foot * Math.SQRT1_2) *
 export const CALIBRATION = {
   fit: { name: "Dovetail fit gauge", note: "an 8 mm bar with 7 dovetail grooves, 0.05 to 0.20 mm per side in 0.025 steps, tightest at the notched end, and one 12 mm key printed like the strip: the tightest groove the key slides through is STRIP.clearance. About 3 g" },
   corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = the material's fit less 0.05, 30 mm = the fit, 35 mm = the fit plus 0.05 mm per side" },
+  joint: { name: "Column joint", note: "the printed column's bottom 50 mm, the cap's corner around its socket and a 30 mm corner strip (the Corner strip fit's middle strip when both print): the column end seats firmly in the cap (seat fit) and the strip slides down its groove (slide fit). About 25 g" },
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
@@ -1263,6 +1287,8 @@ export function fitGaugePlan(x = 0) {
   features.push({ id: "fit-key", name: "Fit gauge key", type: "extrude", sketch: "fit-key-profile", mode: "sym", distance: g.key });
   return { width: kx + n - x, sketches, features, primitives, operations };
 }
+// The Column joint test set: how much of the column it keeps, and its strip's length.
+export const JOINT = { length: 50, strip: 30 };
 // Pocket sizes the magnet coupon tries, around MAGNET.hole, smallest first.
 export const MAGNET_FITS = [-0.2, -0.1, 0, 0.1, 0.2].map(step => Math.round((MAGNET.hole + step) * 100) / 100);
 const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
@@ -1353,6 +1379,30 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     move("feet-cap", [x + size * 1.5 + 4 - at, -at, 0]);
     x += size * 2 + 12;
   }
+  if (ids.includes("joint")) {
+    if (!assetIds["Structure-Cap-v2.step"]) throw new Error("Missing Structure-Cap-v2.step.");
+    // The real joints at a fraction of the parts: the printed column (sleeve, groove, traps) kept from its
+    // foot up `JOINT.length` mm, upright; the cap kept around that corner's socket, as it prints; and a
+    // short corner strip, bevel face down.
+    const prefix = "joint-", column = columnPlan(file, assetIds, { prefix }), corner = -FRAME.columnCentre, w = 32;
+    for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...column[key]);
+    plan.primitives.push({ id: "joint-column-window", kind: "box", parameters: { w, d: w, h: JOINT.length }, position: [corner, corner, FRAME.columnBase] },
+      { id: "joint-cap-window", kind: "box", parameters: { w, d: w, h: FRAME.capHeight + 2 }, position: [corner, corner, -1] });
+    plan.operations.push({ id: "keep-joint-column-window", type: "combine", target: "joint-column", tool: "joint-column-window", operation: "intersect" },
+      { id: "joint-cap", type: "import", assetId: assetIds["Structure-Cap-v2.step"] },
+      { id: "keep-joint-cap-window", type: "combine", target: "joint-cap", tool: "joint-cap-window", operation: "intersect" });
+    move("joint-column", [x + 12 - corner, -corner, -FRAME.columnBase]);
+    move("joint-cap", [x + 42 - corner, -corner, 0]);
+    // The corner test's 30 mm strip at the slide fit is the same strip; with both, the plate keeps to 12 sketches.
+    if (!ids.includes("corner")) {
+      const strip = cornerStripPlan({ prefix: "joint-", bottom: COUPON.bottom, length: JOINT.strip });
+      plan.sketches.push(...strip.sketches); plan.features.push(...strip.features);
+      move("joint-strip", [0, 0, 0], [0, 0, 45]);
+      move("joint-strip", [0, 0, 0], [90, 0, 0]);
+      move("joint-strip", [x + 68, COUPON.bottom + JOINT.strip / 2, (MICROLAB.footprint - CORNER.bevel) / 2 * Math.SQRT2]);
+    }
+    x += 84;
+  }
   if (ids.includes("magnet")) {
     // Both halves of the joint as printed: the shell's pockets open upward into its 4 mm plate with
     // 2.2 mm under them, the column's run sideways into a 5 mm web. A sideways hole prints tighter than an
@@ -1375,7 +1425,7 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     cut("magnet-plate", "magnet-plate-notch"); cut("magnet-wall", "magnet-wall-notch");
   }
   if (secondRow > 0) {
-    const row = { feet: ["feet-floor", "feet-cap"], nut: ["nut-column", "nut-plate"], magnet: ["magnet-plate", "magnet-wall"] };
+    const row = { feet: ["feet-floor", "feet-cap"], nut: ["nut-column", "nut-plate"], joint: ["joint-column", "joint-cap", ...(ids.includes("corner") ? [] : ["joint-strip"])], magnet: ["magnet-plate", "magnet-wall"] };
     for (const target of Object.entries(row).filter(([id]) => ids.includes(id)).flatMap(([, targets]) => targets)) move(target, [-secondRow, -CALIBRATION_ROW, 0]);
   }
   return plan;
@@ -1432,10 +1482,16 @@ export function columnSleeve(column, target, { prefix = "", angle = 0 } = {}) {
     });
   return { primitives, operations };
 }
-// `strip`: the corner is a dovetail groove the corner strip slides down, from just under the strip's
-// foot out through the column's top, so the strip goes in from the top before the top cap. Without it
-// the corner is filled solid, as the assembled rack looks either way.
-export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true, strip = true } = {}) {
+// The groove the corner strip slides down, from just under the strip's foot out through the column's
+// top, so the strip goes in from the top before the top cap.
+function stripGroove(id, column, angle = 0) {
+  const bottom = FRAME.capHeight, points = dovetail(STRIP.clearance, -2, STRIP.head - STRIP.headGrowth).map(point => turn(point, angle));
+  return { sketch: { id: `${id}-profile`, plane: "XY", origin: [0, 0, bottom - 1], profile: { type: "polygon", points } },
+    feature: { id, name: "Corner strip groove", type: "extrude", sketch: `${id}-profile`, distance: FRAME.columnBase + column.length - bottom + 2 } };
+}
+// `corner`: "groove" cuts the strip groove, "fill" fills the corner solid (the column as it stood before
+// the strip), "none" leaves the stock corner for a plan that cuts the groove itself.
+export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true, corner = "groove" } = {}) {
   const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
   if (!column) throw new Error(`Unknown column ${file}.`);
   const id = assetIds[`${column.file}.step`];
@@ -1446,12 +1502,11 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
   const target = `${prefix}column`, fill = `${prefix}corner-fill`, trim = `${prefix}corner-trim`;
   const primitives = [], sketches = [], features = [];
   const operations = [{ id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] }];
-  if (strip) {
-    const groove = `${prefix}strip-groove`, points = dovetail(STRIP.clearance, -2, STRIP.head - STRIP.headGrowth).map(point => turn(point, angle));
-    sketches.push({ id: `${groove}-profile`, plane: "XY", origin: [0, 0, bottom - 1], profile: { type: "polygon", points } });
-    features.push({ id: groove, name: "Corner strip groove", type: "extrude", sketch: `${groove}-profile`, distance: FRAME.columnBase + column.length - bottom + 2 });
-    operations.push({ id: `cut-${groove}`, type: "combine", target, tool: groove, operation: "cut" });
-  } else {
+  if (corner === "groove") {
+    const groove = stripGroove(`${prefix}strip-groove`, column, angle);
+    sketches.push(groove.sketch); features.push(groove.feature);
+    operations.push({ id: `cut-${groove.feature.id}`, type: "combine", target, tool: groove.feature.id, operation: "cut" });
+  } else if (corner === "fill") {
     primitives.push({ id: fill, kind: "box", parameters: { w: size, d: size, h }, position: at([-half + size / 2, -half + size / 2], bottom), rotation: [0, 0, angle] });
     operations.push({ id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" });
   }
@@ -1459,7 +1514,7 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     const skin = columnSleeve(column, target, { prefix, angle });
     primitives.push(...skin.primitives); operations.push(...skin.operations);
   }
-  if (!strip && CORNER.bevel > 0) {
+  if (corner === "fill" && CORNER.bevel > 0) {
     primitives.push(cornerTrim(trim));
     operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
   }
@@ -1478,7 +1533,7 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     const cut = trapCut(`${prefix}nut-trap-${normal}`, target, { angle, normal, z: HOLE_ROW, rows: column.units * 2 });
     primitives.push(cut.primitive); operations.push(...cut.operations);
   }
-  return { name: `Microlab corner column · ${column.units}U${strip ? ", strip groove" : ""}`, mode: "advanced", source: source("columnPlan"), sketches, features, primitives, operations };
+  return { name: `Microlab corner column · ${column.units}U${corner === "groove" ? ", strip groove" : ""}`, mode: "advanced", source: source("columnPlan"), sketches, features, primitives, operations };
 }
 // Every part that reaches a vertical rack edge, where it sits, and how many to print.
 function edgeParts(plan) {
@@ -1603,15 +1658,24 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     if (part.accent) { const ringed = accentRingPlan({ prefix: `edge-${n}-`, top: part.position[2] + FRAME.panel }); primitives.push(...ringed.primitives); operations.push(...ringed.operations); }
   }
 
+  const columnTargets = [];
   for (const angle of [0, 90, 180, -90]) {
     // The assembly carries everything the printed parts do (magnet pockets, reveals, recesses), so
-    // what the rack shows is what gets printed and the filament estimate holds.
-    // Without the cap sleeves and with the corner filled, as the strip fills it once assembled: a few
-    // hundredths of a millimetre nobody sees, and the heaviest rack would pass its 128 primitives and 12
-    // sketches. A column printed on its own carries both.
-    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false, strip: false });
+    // what the rack shows is what gets printed and the filament estimate holds. Not the cap sleeves:
+    // 0.15 mm nobody sees, and the heaviest rack would pass its 128 primitives.
+    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false, corner: "none" });
     primitives.push(...built.primitives); operations.push(...built.operations);
+    columnTargets.push(`column-${n}-column`);
   }
+  // The strip groove and the corner strip are built once at the (-X, -Y) corner and turned to all four
+  // by a circular pattern, so the corners cost 3 of the plan's 12 sketches.
+  const column = MICROLAB.columns.find(entry => entry.file === plan.column || `${entry.file}.step` === plan.column);
+  const groove = stripGroove("strip-groove", column), strip = cornerStripPlan({ prefix: "corner-", length: top - FRAME.capHeight });
+  sketches.push(groove.sketch, ...strip.sketches); features.push(groove.feature, ...strip.features);
+  const turned = source => ({ id: `${source}s`, type: "pattern", source, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [0, 0, 0] });
+  operations.push(turned("strip-groove"), { id: "strip-groove-set", type: "group", members: ["strip-grooves"], operation: "union" },
+    ...columnTargets.map((target, i) => ({ id: `cut-${target}-groove`, type: "combine", target, tool: "strip-groove-set", operation: "cut", keepTool: i < columnTargets.length - 1 })),
+    turned("corner-strip"));
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {

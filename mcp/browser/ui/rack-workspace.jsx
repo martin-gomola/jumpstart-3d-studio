@@ -280,8 +280,8 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     finally { setBusy(false); }
   }
   async function buildTestPlate() {
-    // The foot test cuts the floor and cap; the others only need the column.
-    const files = ["Structure-Col-4U.step", ...(tests.includes("feet") ? ["Top-Panel-Slots.step", "Structure-Cap-v2.step"] : [])];
+    // The foot test cuts the floor and cap, the joint test the cap; the others only need the column.
+    const files = ["Structure-Col-4U.step", ...(tests.includes("feet") ? ["Top-Panel-Slots.step"] : []), ...(tests.includes("feet") || tests.includes("joint") ? ["Structure-Cap-v2.step"] : [])];
     const importAssets = await Promise.all(files.map(partAsset));
     const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
     const result = await request("preview_model", { plan: calibrationPlan(ids, tests), expectedRevision: getRevision(), includeImage: false, importAssets });

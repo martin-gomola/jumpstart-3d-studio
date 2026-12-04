@@ -137,7 +137,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     for (let k = 0; k < 3; k++) { world.min[k] = Math.min(world.min[k], lo[k]); world.max[k] = Math.max(world.max[k], hi[k]); }
   }
   assert.ok(above > 0, "the lid carries an accent ring");
-  assert.equal(assembly.document.bodies.length, 23); // 2 caps, 4 columns, 2 top panels, the accent ring, 4 trays, 2 notch covers, 8 side panels
+  assert.equal(assembly.document.bodies.length, 27); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the accent ring, 4 trays, 2 notch covers, 8 side panels
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.proud)) < 0.2, `height ${world.max[2]}`);
@@ -145,9 +145,14 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   assert.ok(Math.abs(rack.size.height - (world.max[2] - world.min[2])) < 0.2, `size ${rack.size.height} vs ${world.max[2] - world.min[2]}`);
   // Columns span both caps; each front part stays between the caps.
   for (const column of boxes["Structure-Col-4U"]) assert.ok(Math.abs(column.lo[2] - 5) < 0.1 && column.hi[2] > 203.5);
-  // The corner filler carries each column out to the cap edge on both walls, so no notch shows.
+  // The corner strips carry each corner out to the cap edge on both walls, so no notch shows, from cap to cap.
   for (const cap of boxes["Structure-Cap-v2"]) assert.ok(cap.diagonal > 212 - CORNER.bevel - 0.1, "the cap reaches the bevel");
-  for (const column of boxes["Structure-Col-4U"]) assert.ok([0, 1].every(k => Math.abs(column.lo[k] + 106) < 0.1 || Math.abs(column.hi[k] - 106) < 0.1), JSON.stringify(column));
+  const strips = Object.entries(boxes).filter(([name]) => /corner strip/i.test(name)).flatMap(([, list]) => list);
+  assert.equal(strips.length, 4, Object.keys(boxes).join(", "));
+  for (const strip of strips) {
+    assert.ok([0, 1].every(k => Math.abs(strip.lo[k] + 106) < 0.1 || Math.abs(strip.hi[k] - 106) < 0.1), JSON.stringify(strip));
+    assert.ok(Math.abs(strip.lo[2] - 24.8) < 0.1 && Math.abs(strip.hi[2] - (25.15 + 4 * 44.5 + 0.35)) < 0.1, JSON.stringify(strip));
+  }
   for (const panel of boxes["Panel-2U-Solid"]) assert.ok(panel.lo[2] >= 25 && panel.hi[2] <= 203.6, JSON.stringify(panel));
   // The Mac Mini is deeper than the starter floor, so its tray grows backwards and must still be one solid.
   for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 134.02]]) {
@@ -632,11 +637,12 @@ test("the heaviest rack stays inside one plan's primitive and operation budget",
   const assembly = rackAssemblyPlan(plan, ids);
   assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
   assert.ok(assembly.operations.length <= MCP_PLAN_LIMITS.operations, `${assembly.operations.length} operations`);
-  // One shared corner trim, consumed only by its last use.
+  // One shared corner trim for the caps, lid and floor (the columns' corners are the strips now),
+  // consumed only by its last use.
   const trims = assembly.primitives.filter(p => p.id.endsWith("corner-trim"));
   assert.equal(trims.length, 1);
   const uses = assembly.operations.filter(op => op.tool === trims[0].id);
-  assert.ok(uses.length >= 8 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
+  assert.ok(uses.length >= 4 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
 });
 
 test("the chosen vent style reaches the 3D rack and every style stays inside the budget", async () => {
@@ -812,7 +818,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     kernel.setAsset(plateIds[file], "step", new Uint8Array(part));
   }
   const plate = buildModelPlan({ ...doc, id: "plate", assets: plateAssets }, calibrationPlan(plateIds));
-  assert.equal(plate.document.bodies.length, 13); // fit gauge bar and key, column slice, three strips, lying slice, floor and cap foot points, nut block, plate, two magnet pieces
+  assert.equal(plate.document.bodies.length, 15); // fit gauge bar and key, column slice, three strips, lying slice, nut block, plate, floor and cap foot points, joint column end and cap corner, two magnet pieces
   const boxes = [];
   for (const body of plate.document.bodies) {
     const [result] = kernel.buildBodies([{ id: `plate-${body.id}`, rev: `plate-${body.id}`, node: kernel.resolveNode(body.node, plate.document) }]);
@@ -923,6 +929,15 @@ test("the corner fit test: strip slides in the column groove with clearance and 
       assert.ok(Math.abs(spans[0]) < 0.01 && Math.abs(spans[1] - coneTop) < 0.05, `lid at corner ${sx},${sy}: ${spans}, cone at ${coneTop}`);
       assert.equal(column(sx * (a + LID_SINK.hole / 2 - 0.05), sy * a).length, 0, `lid hole at corner ${sx},${sy}`);
     }
+    // The fan grille: the fill fuses into the top face, so every hex lands whole on it, none dropped,
+    // the lid stays one piece, and the fan still gets over half its swept area open.
+    const { LID_GRILLE } = await import("../shared/minirack.js");
+    assert.equal(inspectTriangleMesh(lidBuilt.mesh).disconnectedComponents, 1);
+    const [grille] = lid.pendingHolePatterns.filter(pattern => /grille/.test(pattern.id));
+    const generated = buildHolePattern(lid.document.bodies[0], lidBuilt.mesh, grille);
+    assert.equal(generated.dropped, 0, `grille dropped ${generated.dropped} of ${generated.total}`);
+    const open = generated.holes * LID_GRILLE.width ** 2 * Math.sqrt(3) / 2, swept = Math.PI * (60 ** 2 - 20 ** 2);
+    assert.ok(open > 0.5 * swept, `grille opens ${Math.round(open)} of ${Math.round(swept)} mm² swept`);
   }
 
   const spanX = Math.max(...boxes.map(box => box.hi[0])) - Math.min(...boxes.map(box => box.lo[0]));
