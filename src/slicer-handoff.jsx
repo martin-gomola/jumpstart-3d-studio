@@ -67,11 +67,13 @@ function Handoff({ prepare, filename, close, x2d }) {
       if (file.size > 1024 * 1024) throw new Error("The profile pack is too large.");
       const raw = await file.text();
       const loaded = readX2DProfiles(raw);
-      try { localStorage.setItem(X2D_PROFILE_KEY, raw); } catch {}
+      let stored = true;
+      try { localStorage.setItem(X2D_PROFILE_KEY, raw); } catch { stored = false; }
       setProfiles(loaded);
       setJob(null);
       setResult(null);
-      setError("");
+      // Agent exports and the next visit read the pack from storage only, so say when it isn't there.
+      setError(stored ? "" : "Loaded for this dialog only: the browser could not save the pack (its storage may be full), so agent exports and your next visit won't see it.");
     } catch (e) { setError(e.message || "Couldn't read the profile pack."); }
   }
 
