@@ -1,4 +1,5 @@
 import { checkPrintFit } from "./print-area.js";
+import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 
 // Microlab 2 mini rack planner (https://github.com/canberkdurmus/microlab-2, MIT).
 // Pure data and arithmetic: the UI renders it, the editor builds the generated trays.
@@ -16,8 +17,8 @@ export const MICROLAB = {
 // starts 0.35 mm above the cap. The column files model the (-X, -Y) corner.
 const FRAME = { capHeight: 24.8, columnCentre: 91.8, columnBase: 5, slotBase: 25.15, capGap: 0.35, panel: 4,
   depth: { "Tray-0.5U-RPi4x2": 91.1, "Tray-1U-Template-Starter-2": 104 } };
-// One model plan holds at most 64 primitives (MCP_PLAN_LIMITS in mcp/browser/plans/plan-input.js).
-const MCP_PRIMITIVES = 64;
+// One model plan holds at most MCP_PLAN_LIMITS.primitives primitives (mcp/browser/plans/plan-input.js).
+const MCP_PRIMITIVES = MCP_PLAN_LIMITS.primitives;
 const SIDES = { front: 0, left: -90, right: 90, back: 180 };
 
 // Measured from Tray-1U-Template-Starter-2.step after the editor centres an import
@@ -616,6 +617,7 @@ export function ventPoints(width, height, style = VENT.style) {
 }
 // World direction the outer face of a shell points once the run is turned onto its side.
 const FACE_DIR = { 0: "-y", 90: "+x", 180: "+y", "-90": "-x" };
+const FACE_IN = { 0: "+y", 90: "-x", 180: "-y", "-90": "+x" };
 
 // The printed size of one shell, laid flat on the bed. Panels are 44.45 tall on a 44.5 pitch,
 // so a run is that much shorter than its slot count. Print it skin side down: the bed face is
@@ -656,12 +658,12 @@ function faceFinish(prefix, run, angle, at) {
 }
 
 // Magnets as a second way to hang a one-piece shell, printed into the same part as the screw holes.
-// The shell's plate is 2 mm with 2.2 mm of air to the column, so each magnet sits in a boss that
-// reaches the column like the stock screw bosses (0.2 mm short), and its mate in a blind pocket in
-// the column's 5 mm web, both on the screw line. They sit on the U boundaries: the column web is
+// Each magnet sits in a blind pocket in a 4 mm pad of the plate's inner face, and its mate in a blind
+// pocket in the column's 5 mm web, both on the screw line, so the pad lands on the column face to
+// face and the two magnets sit almost touching. They sit on the U boundaries: the column web is
 // solid there (16 mm between nut traps), and the 6U dual-magnet column keeps its own 8 mm pockets
 // at mid-U. `hole` and `depth` are the pocket, not the magnet: printed holes come out tight, so
-// tune them with a coupon. A shell carries one per inner U boundary on each edge.
+// tune them with a coupon. A plate carries one per inner half U on each edge.
 export const MAGNET = { d: 4.05, t: 1.68, hole: 4.3, depth: 1.8, step: 0.5 };
 // Slot numbers (from the rack floor) of the U boundaries strictly inside a run.
 export function magnetLevels(z, units, step = MAGNET.step) {
@@ -742,21 +744,19 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     sketches.push(cut.sketch); features.push(cut.feature);
     operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
   }
+  // The magnet pockets are blind holes in the inner 4 mm face, one in the middle of every magnet pad.
+  // The rim and the pads are one planar face, so a single hole pattern cuts them all and costs no
+  // primitive: the assembled rack shows them too.
   const levels = magnets ? magnetLevels(run.z, run.units) : [];
-  if (levels.length) {
-    const inward = turn([0, 1], angle), face = -half + FRAME.panel;
-    for (const [i, x] of [-PANEL.spanX / 2, PANEL.spanX / 2].entries()) {
-      const pocket = magnetRow(`${prefix}magnet-pocket-${i + 1}`, z => at([x, face - MAGNET.depth], z), inward, MAGNET.hole, MAGNET.depth + 1, levels);
-      primitives.push(...pocket.primitives);
-      operations.push(...pocket.operations, { id: `cut-${pocket.tool}`, type: "combine", target, tool: pocket.tool, operation: "cut" });
-    }
-  }
+  if (levels.length) operations.push({ id: `${prefix}magnet-pockets`, type: "holePattern", target, face: FACE_IN[angle],
+    layout: { type: "points", points: levels.flatMap(level => [-1, 1].map(side => [side * PANEL.spanX / 2, slot(level) - (bottom + top) / 2])), up: "+z" },
+    hole: { diameter: MAGNET.hole, depth: MAGNET.depth } });
   if (finish) {
     const face = faceFinish(prefix, run, angle, at);
     primitives.push(...face.primitives);
     operations.push(...face.operations, { id: `cut-${face.tool}`, type: "combine", target, tool: face.tool, operation: "cut" });
   }
-  // One pattern instead of a primitive per hole: the plan caps primitives at 64.
+  // One pattern instead of a primitive per hole: the plan caps its primitives.
   // A pattern's across axis is up x outward normal: on the left wall that points to the rack front,
   // on the right wall to the back, so the right wall is mirrored and both shark heads face front.
   const mirror = FACE_DIR[angle] === "+x";
@@ -765,7 +765,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     type: "holePattern", target, face: FACE_DIR[angle], shape: "hex", width: field.width,
     layout: { type: "points", points: mirror ? field.points.map(([x, y]) => [-x, y]) : field.points, up: "+z" } }));
   // Screws only in the four corners, where the column nuts wait: the outer holes of the lowest and
-  // highest stock panel row. The head sits on the flat outer face. A pattern, so the 64-primitive
+  // highest stock panel row. The head sits on the flat outer face. A pattern, so the primitive
   // budget is untouched.
   const across = PANEL.spanX / 2;
   operations.push({ id: `${prefix}screw-holes`, type: "holePattern", target, face: FACE_DIR[angle],
@@ -1282,25 +1282,24 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   }
 
   for (const angle of [0, 90, 180, -90]) {
-    // Magnet pockets and the 0.5 mm face reveal stay out of the assembly: the 6U tower would
-    // otherwise pass the 64-primitive plan limit. The printable column and shell parts carry them.
-    // The shells' inner recess is a sketch, so the assembly keeps it and its filament estimate holds.
-    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, magnets: false });
+    // The assembly carries everything the printed parts do (magnet pockets, reveals, recesses), so
+    // what the rack shows is what gets printed and the filament estimate holds.
+    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle });
     primitives.push(...built.primitives); operations.push(...built.operations);
   }
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {
-      take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false, gussets: false }));
+      take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false }));
       wall(entry, `tray-${n}-tray`);
       continue;
     }
     if (entry.cables) {
-      take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle, magnets: false, finish: false }));
+      take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle }));
       continue;
     }
     if (entry.shell) {
-      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, finish: false, vents }));
+      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, vents }));
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
@@ -1335,7 +1334,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
 }
 
 // Every part is trimmed by the same diamond, so the assembly keeps one and reuses it: each use but
-// the last keeps the tool. Eight copies would otherwise eat an eighth of the plan's 64 primitives.
+// the last keeps the tool. Eight copies would otherwise eat eight of the plan's primitives.
 function shareCornerTrim(primitives, operations) {
   const trims = new Set(primitives.filter(p => p.id.endsWith("corner-trim")).map(p => p.id));
   if (trims.size < 2) return { primitives, operations };

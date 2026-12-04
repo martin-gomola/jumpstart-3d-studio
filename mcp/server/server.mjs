@@ -120,7 +120,7 @@ const planOperationSchema = { oneOf: [
   gridfinityOperationSchema, pocketOperationSchema, drawerLayoutOperationSchema,
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "role"], properties: { id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "setRole" }, target: { type: "string", minLength: 1, maxLength: 80 }, role: { type: "string", enum: ["design", "reference", "hardware"], description: "Manufacturing intent, independent of visibility. Missing roles default to design. Reference bodies are excluded from exports; hardware requires assembly scope." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "assetId"], properties: { id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "import" }, assetId: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 asset id returned by jumpstart_list_imports. It references a file in the operator-managed imports directory; no path or file bytes are accepted." }, units: { type: "string", enum: ["mm", "cm", "in"], description: "Required for STL files. 3MF and STEP retain units encoded in their files." }, position: point3, rotation: point3 } },
-  { type: "object", additionalProperties: false, required: ["id", "type", "members"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "group" }, name: { type: "string", maxLength: 80 }, members: { type: "array", minItems: 1, maxItems: 64, items: { type: "string", maxLength: 80 }, description: "A pattern reference may expand to multiple body instances before grouping." }, operation: { type: "string", enum: ["union", "cut", "intersect"] } } },
+  { type: "object", additionalProperties: false, required: ["id", "type", "members"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "group" }, name: { type: "string", maxLength: 80 }, members: { type: "array", minItems: 1, maxItems: 128, items: { type: "string", maxLength: 80 }, description: "A pattern reference may expand to multiple body instances before grouping." }, operation: { type: "string", enum: ["union", "cut", "intersect"] } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "source", "plane"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "mirror" }, source: { type: "string", maxLength: 80 }, plane: { type: "object", additionalProperties: false, required: ["normal"], properties: { origin: point3, normal: point3 } }, behavior: { type: "string", enum: ["linked", "join"], description: "Defaults to linked, which creates a new body that follows its source. Join keeps one body and merges a snapshot of the reflected source into it." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "plane"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "splitBody" }, target: { type: "string", maxLength: 80 }, plane: { type: "object", additionalProperties: false, required: ["origin", "normal"], properties: { origin: point3, normal: point3 }, description: "World-space plane in mm. The normalized positive-normal side keeps the target body id; the opposite side receives a new id." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "source", "mode", "axis", "count"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "pattern" }, source: { type: "string", maxLength: 80 }, mode: { type: "string", enum: ["linear", "circular"] }, axis: { type: "string", enum: axes }, count: { type: "integer", minimum: 2, maximum: 12, description: "Instances per direction for a linear pattern (count 4 with symmetric true produces 7 total); total instance count for a circular pattern, including the original." }, spacing: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, symmetric: { type: "boolean" }, angle: { type: "number", minimum: 1, maximum: 360, description: "Circular total angle. A full 360-degree pattern spaces instances around the full circle; a partial angle includes both endpoints." }, origin: point3 } },
@@ -165,7 +165,7 @@ const planSchema = {
   properties: {
     name: { type: "string", minLength: 1, maxLength: 80 },
     mode: { type: "string", enum: ["beginner", "advanced"] },
-    primitives: { type: "array", maxItems: 64, items: primitiveSchema },
+    primitives: { type: "array", maxItems: 128, items: primitiveSchema },
     planes: { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false, required: ["id", "plane"], properties: { id: { type: "string", maxLength: 80 }, name: { type: "string", maxLength: 80 }, plane: { type: "string", enum: ["XY", "XZ", "YZ"] }, origin: point3 } } },
     sketches: {
       type: "array", maxItems: 12,
@@ -231,7 +231,7 @@ const planSchema = {
         },
       },
     },
-    operations: { type: "array", maxItems: 128, items: planOperationSchema },
+    operations: { type: "array", maxItems: 256, items: planOperationSchema },
   },
 };
 

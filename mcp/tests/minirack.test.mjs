@@ -11,6 +11,7 @@ import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
 import { ACCENT, CHAMFER, CORNER, DEVICES, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventPoints } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
+import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh } from "../shared/geometry.js";
 
@@ -214,7 +215,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
     const doc = { id: "vents", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
     const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle, vents: "honeycomb" }));
-    const pattern = compiled.pendingHolePatterns[0];
+    const pattern = compiled.pendingHolePatterns.find(entry => /vents/.test(entry.id ?? entry.operationId));
     const body = compiled.document.bodies.find(entry => entry.id === pattern.bodyId);
     const [result] = kernel.buildBodies([{ id: `vents-${angle}`, rev: `vents-${angle}`, node: kernel.resolveNode(body.node, compiled.document) }]);
     assert.equal(result.ok, true, result.error);
@@ -408,7 +409,7 @@ test("side shells get a hex vent field on their outer face, within the pattern l
     for (const run of plan.shells) {
       const angle = { left: -90, right: 90, back: 180 }[run.side];
       // The plain honeycomb on every wall, the back's bubbles aside (checked below).
-      const vents = shellPlan({ ...run, ports: 0 }, ids, { angle, vents: "honeycomb" }).operations.find(op => op.type === "holePattern");
+      const vents = shellPlan({ ...run, ports: 0 }, ids, { angle, vents: "honeycomb" }).operations.find(op => op.type === "holePattern" && /vents/.test(op.id));
       assert.ok(vents, `${run.name} vents`);
       assert.equal(vents.shape, "hex");
       // Pointing at the inner face would vent into the rack and leave the show side blank.
@@ -485,7 +486,7 @@ test("the cable panel is the shell plate, 1U, with a chosen number of hex openin
     // The shell's plate, not a stock panel: 4 corner screws, a magnet each side, no vents.
     assert.ok(!built.operations.some(op => op.type === "import"));
     assert.equal(built.operations.find(op => op.id === "screw-holes").layout.points.length, 4);
-    assert.equal(built.primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
+    assert.equal(built.operations.find(op => op.id === "magnet-pockets").layout.points.length, 2);
     assert.ok(!built.operations.some(op => /vents/.test(op.id)));
     const notches = built.primitives.filter(part => part.kind === "prism");
     assert.equal(notches.length, ports);
@@ -512,8 +513,8 @@ test("the heaviest rack stays inside one plan's primitive and operation budget",
   assert.deepEqual(plan.errors, []);
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const assembly = rackAssemblyPlan(plan, ids);
-  assert.ok(assembly.primitives.length <= 64, `${assembly.primitives.length} primitives`);
-  assert.ok(assembly.operations.length <= 128, `${assembly.operations.length} operations`);
+  assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
+  assert.ok(assembly.operations.length <= MCP_PLAN_LIMITS.operations, `${assembly.operations.length} operations`);
   // One shared corner trim, consumed only by its last use.
   const trims = assembly.primitives.filter(p => p.id.endsWith("corner-trim"));
   assert.equal(trims.length, 1);
@@ -529,7 +530,7 @@ test("the chosen vent style reaches the 3D rack and every style stays inside the
   const seen = new Set();
   for (const style of Object.keys(VENT_STYLES)) {
     const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true, vents: style });
-    assert.ok(assembly.primitives.length <= 64 && assembly.operations.length <= 128, `${style}: ${assembly.primitives.length} primitives, ${assembly.operations.length} operations`);
+    assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives && assembly.operations.length <= MCP_PLAN_LIMITS.operations, `${style}: ${assembly.primitives.length} primitives, ${assembly.operations.length} operations`);
     seen.add(vents(style));
   }
   assert.equal(seen.size, Object.keys(VENT_STYLES).length);
@@ -593,7 +594,7 @@ test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan 
   assert.ok(deviceDummies(heavy, 0.6, 1).skipped > 1);
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true });
-  assert.ok(assembly.primitives.length <= 64 && assembly.primitives.some(p => p.id === "device-fan"));
+  assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives && assembly.primitives.some(p => p.id === "device-fan"));
 });
 
 test("the corner fit test: strip slides in the column groove with clearance and prints bevel down without supports", { timeout: 120000 }, async t => {
@@ -838,19 +839,25 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   // The screws stay, so one print takes either.
   assert.ok(plan.hardware.some(entry => entry.id === "screw-panel"));
   const shell = shellPlan(plan.shells[0], ids);
-  assert.equal(shell.primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
-  assert.ok(shell.primitives.filter(p => /magnet/.test(p.id)).every(p => p.parameters.w === MAGNET.hole));
-  assert.ok(shell.operations.some(op => op.type === "pattern" && op.count === 7 && op.axis === "Z" && Math.abs(op.spacing - 22.25) < 1e-9));
+  // Blind pockets in the inner 4 mm face, a pair (one per edge, on the screw line) at every half U.
+  const pockets = shell.operations.find(op => op.id === "magnet-pockets");
+  assert.deepEqual([pockets.face, pockets.hole], ["+y", { diameter: MAGNET.hole, depth: MAGNET.depth }]); // angle 0: the inner face looks +y
+  assert.equal(shellPlan(plan.shells[0], ids, { angle: -90 }).operations.find(op => op.id === "magnet-pockets").face, "+x");
+  assert.equal(pockets.layout.points.length, 2 * 7);
+  assert.ok(pockets.layout.points.every(([a]) => Math.abs(Math.abs(a) - 89.3) < 1e-9));
+  const zs = [...new Set(pockets.layout.points.map(([, b]) => b))].sort((p, q) => p - q);
+  assert.ok(zs.slice(1).every((z, i) => Math.abs(z - zs[i] - 22.25) < 1e-9));
   // No stock panel inside: the shell is one box, so its inner face is flat.
   assert.ok(!shell.operations.some(op => op.type === "import"));
   assert.equal(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
-  // The assembly leaves them out to stay inside the 64-primitive plan limit.
-  assert.ok(!rackAssemblyPlan(plan, ids).primitives.some(p => /magnet/.test(p.id)));
+  // The assembled rack shows every pocket the printed parts carry, on the columns and the shells.
+  const assembled = rackAssemblyPlan(plan, ids);
+  assert.ok(assembled.primitives.some(p => /column-.*magnet-pocket/.test(p.id)));
+  assert.equal(assembled.operations.filter(op => /magnet-pockets$/.test(op.id)).length, plan.shells.length + 1);
   // Classic walls are stock panels, except the 2U ones, which are generated and carry magnets.
   assert.ok(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" }).hardware.some(entry => entry.id === "magnet"));
   const panel = panelPlan(ids);
-  assert.equal(panel.primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
-  assert.ok(panel.operations.some(op => op.type === "pattern" && op.count === 3));
+  assert.equal(panel.operations.find(op => op.id === "magnet-pockets").layout.points.length, 2 * 3);
 });
 
 test("the LRS-75 tray has clearance holes under the supply's bottom threads, and M3 x 5 to fill them", async () => {

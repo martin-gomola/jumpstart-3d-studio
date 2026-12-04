@@ -1,9 +1,9 @@
 export const MCP_PLAN_LIMITS = {
   sketches: 12,
   features: 24,
-  primitives: 64,
+  primitives: 128,
   bodies: 128,
-  operations: 128,
+  operations: 256,
   profilePoints: 128,
   profileSegments: 64,
   patternCount: 12,
