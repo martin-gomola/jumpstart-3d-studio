@@ -79,25 +79,83 @@ export function shellPanels(run) {
 export const PRINT_SIDE = { "Panel-": "outer flat face down", "Tray-": "floor down" };
 export const printSide = file => Object.entries(PRINT_SIDE).find(([prefix]) => file.startsWith(prefix))?.[1] ?? null;
 export const SHELLS = { classic: "Stock panels", mono: "One-piece sides" };
+// Blank cover panels the user drops between shelves, so devices need not sit right on top of each other.
+export const BLANK_UNITS = [0.5, 1];
 
-// Trays stack from the bottom: supply first (heaviest), then the switch, then compute.
-export function planRack({ counts = {}, fan = true, columns = "auto", shell = "mono", printArea = false, cables = 1 } = {}) {
+
+// Outside size of the assembled rack (mm) for a column height in U: the floor under the bottom cap, the
+// caps, the slots, the lid and its accent ring. The rubber feet add `feet` below.
+export function rackSize(units) {
+  const lidTop = FRAME.slotBase + units * MICROLAB.unit + FRAME.capGap + FRAME.capHeight + FRAME.panel;
+  return { width: MICROLAB.footprint, depth: MICROLAB.footprint, height: Math.round((lidTop + ACCENT.proud + FRAME.panel) * 10) / 10, feet: FEET.height };
+}
+
+// The default stack, bottom up: supply first (heaviest), then the switch, then compute, Pis two to a tray.
+export function rackStack(counts = {}) {
+  const stack = [];
+  for (const id of DEVICE_IDS) for (let left = counts[id] ?? 0; left > 0; left -= DEVICES[id].perTray) stack.push({ id, devices: Math.min(DEVICES[id].perTray, left) });
+  return stack;
+}
+
+// Editing a stack (bottom up), for the planner UI. `item` is `{ id }` for a device, `{ id: "blank", units }` for a cover.
+// With no `at`, a device lands in weight order (above the shelves at least as heavy) and a blank on top;
+// a device with room on one of its own shelves fills that one first (`into` names which).
+// Plain copies: the bundle targets ES2020, before toSpliced, with and findLastIndex.
+const spliced = (list, at, remove, ...add) => { const copy = [...list]; copy.splice(at, remove, ...add); return copy; };
+const lastIndex = (list, test) => { for (let k = list.length - 1; k >= 0; k--) if (test(list[k], k)) return k; return -1; };
+const weight = entry => entry.id === "blank" ? null : DEVICES[entry.id].order;
+export function stackAdd(stack, item, { at, into } = {}) {
+  if (item.id === "blank") return BLANK_UNITS.includes(item.units) ? spliced(stack, at ?? stack.length, 0, { id: "blank", units: item.units }) : stack;
+  const device = DEVICES[item.id];
+  if (!device || stack.reduce((sum, entry) => sum + (entry.id === item.id ? entry.devices : 0), 0) >= device.limit) return stack;
+  const roomy = k => stack[k]?.id === item.id && stack[k].devices < device.perTray;
+  const fill = into !== undefined ? (roomy(into) ? into : -1) : at === undefined ? lastIndex(stack, (_, k) => roomy(k)) : -1;
+  if (fill >= 0) return spliced(stack, fill, 1, { ...stack[fill], devices: stack[fill].devices + 1 });
+  const natural = lastIndex(stack, entry => weight(entry) !== null && weight(entry) <= device.order) + 1;
+  return spliced(stack, at ?? natural, 0, { id: item.id, devices: 1 });
+}
+// One device off a shelf, or the whole blank.
+export function stackRemove(stack, at) {
+  return stack[at]?.devices > 1 ? spliced(stack, at, 1, { ...stack[at], devices: stack[at].devices - 1 }) : spliced(stack, at, 1);
+}
+// Move the entry at `from` to the gap `to` (0 is under the bottom shelf, stack.length over the top).
+export function stackMove(stack, from, to) {
+  if (to === from || to === from + 1) return stack;
+  const rest = spliced(stack, from, 1);
+  return spliced(rest, to > from ? to - 1 : to, 0, stack[from]);
+}
+// Heaviest first again; blanks keep their slots.
+export function stackSorted(stack) {
+  const devices = stack.filter(entry => weight(entry) !== null).sort((p, q) => weight(p) - weight(q));
+  let k = 0;
+  return stack.map(entry => weight(entry) === null ? entry : devices[k++]);
+}
+
+// `stack` is the user's own order, bottom up: `{ id, devices }` shelves and `{ id: "blank", units }` cover
+// panels. It sets the counts too. Without it the counts stack heaviest first (rackStack).
+// Every level keeps `at`, its index in the stack, so a UI can move or remove it.
+export function planRack({ counts = {}, stack = null, fan = true, columns = "auto", shell = "mono", printArea = false, cables = 1 } = {}) {
   const errors = [], warnings = [];
+  const entries = stack ?? [];
+  const valid = entries.map((entry, i) => {
+    const device = DEVICES[entry?.id];
+    if (entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : device && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= device.perTray) return true;
+    errors.push(entry?.id === "blank" ? `Blank panel at shelf ${i + 1}: choose ${BLANK_UNITS.join(" or ")}U.` : `Shelf ${i + 1}: unknown device or count.`);
+    return false;
+  });
+  const totals = stack ? Object.fromEntries(DEVICE_IDS.map(id => [id, entries.reduce((sum, entry, i) => sum + (valid[i] && entry.id === id ? entry.devices : 0), 0)])) : counts;
   const count = id => {
-    const value = counts[id] ?? 0;
+    const value = totals[id] ?? 0;
     if (!Number.isInteger(value) || value < 0 || value > DEVICES[id].limit) { errors.push(`${DEVICES[id].name}: enter 0 to ${DEVICES[id].limit}.`); return 0; }
     return value;
   };
   const n = Object.fromEntries(DEVICE_IDS.map(id => [id, count(id)]));
-  const levels = [];
-  for (const id of DEVICE_IDS) {
-    const device = DEVICES[id];
-    for (let left = n[id]; left > 0; left -= device.perTray) {
-      const held = Math.min(device.perTray, left);
-      levels.push({ id, units: device.units, devices: held, part: device.tray ?? null, generated: device.generated ?? null,
-        label: held > 1 ? `${held} × ${device.name}` : device.name });
-    }
-  }
+  const levels = (stack ? entries.map((entry, at) => ({ entry, at })).filter((_, i) => valid[i]) : rackStack(n).map((entry, at) => ({ entry, at }))).map(({ entry, at }) => {
+    if (entry.id === "blank") return { id: "blank", at, blank: true, units: entry.units, devices: 0, part: null, generated: null, label: `Blank panel ${entry.units}U` };
+    const device = DEVICES[entry.id];
+    return { id: entry.id, at, units: device.units, devices: entry.devices, part: device.tray ?? null, generated: device.generated ?? null,
+      label: entry.devices > 1 ? `${entry.devices} × ${device.name}` : device.name };
+  });
   const used = levels.reduce((sum, level) => sum + level.units, 0);
   const column = columns === "auto" ? MICROLAB.columns.find(entry => entry.units >= used) : MICROLAB.columns.find(entry => `${entry.units}U` === columns);
   if (!column) errors.push(columns === "auto" ? `The stack needs ${used}U; the tallest stock columns hold 6U.` : "Choose 4U or 6U columns.");
@@ -127,13 +185,19 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
   if (power.supply && power.peak > power.supply * 0.8) warnings.push(`Busy load ${power.peak.toFixed(0)} W exceeds 80 % of the ${power.supply} W supply. Use a larger supply.`);
   else if (power.supply && power.max > power.supply) warnings.push(`At full USB load the devices could draw ${power.max.toFixed(0)} W, over the ${power.supply} W rating. Avoid bus-powered USB drives on the Pis.`);
   else if (power.supply && power.max > power.supply * 0.9) warnings.push(`Worst case ${power.max.toFixed(0)} W is ${Math.round(power.max / power.supply * 100)} % of the ${power.supply} W rating. Keep bus-powered USB drives off the Pis.`);
+  // The supply is the heaviest part and carries the mains lead: on top of lighter shelves it makes the
+  // rack top-heavy and runs mains past the boards to the passthrough under it.
+  const supplyLevel = levels.find(level => level.id === "lrs75"), under = supplyLevel && levels.filter(level => !level.blank && level.z < supplyLevel.z);
+  const orderWarning = under?.length ? `The LRS-75-5 supply sits above ${under.length} lighter ${under.length > 1 ? "shelves" : "shelf"}. Put it on the bottom shelf: it is the heaviest part, and its mains lead then stays away from the boards.` : null;
+  if (orderWarning) warnings.push(orderWarning);
   if (power.supply) warnings.push("Set the LRS-75-5 V.ADJ trimmer to 5.1–5.2 V under load and use at least 18 AWG for the 5 V trunk.");
 
   // Front: trays, then solid panels. Back: a passthrough at the supply level when there is one.
   const placements = [], generated = new Map();
   const place = (file, side, z, units) => placements.push({ file, side, z, units });
   for (const level of levels) {
-    if (level.part) place(level.part, "front", level.z, level.units);
+    if (level.blank) fillPanels(level.z, level.z + level.units, (file, at, units) => { place(file, "front", at, units); placements.at(-1).blank = true; });
+    else if (level.part) place(level.part, "front", level.z, level.units);
     else { generated.set(level.id, (generated.get(level.id) || 0) + 1); place(null, "front", level.z, level.units); placements.at(-1).generated = level.id; }
   }
   let screws = 0;
@@ -141,7 +205,7 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
   const ports = Number.isInteger(cables) && cables >= 1 && cables <= CABLE.max ? cables : 0;
   if (!ports) errors.push(`Choose 1 to ${CABLE.max} cable passthroughs.`);
   // One passthrough panel carries every mains and DC lead; put it at the lowest level that needs one.
-  const cableLevel = levels.find(level => level.id === "lrs75" || DEVICES[level.id].external);
+  const cableLevel = levels.find(level => level.id === "lrs75" || DEVICES[level.id]?.external);
   if (column) {
     if (cableLevel) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { cables: ports }); }
     // The open spans left on each side once trays and the passthrough have their slots.
@@ -240,7 +304,7 @@ export function planRack({ counts = {}, fan = true, columns = "auto", shell = "m
       name: "Panel 2U, screws or magnets", note: "solid plate, 4 corner screws, magnet pockets every half U, print outer face down" });
   }
   corners.push(...chamfered);
-  return { levels, used, height, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
+  return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, shells, passthrough, hardware, placements };
 }
 
 // M3 socket head screw (ISO 4762 / DIN 912) and hex nut (ISO 4032 / DIN 934), nominal sizes.
@@ -1320,6 +1384,7 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
   };
   let n = 0;
   for (const level of plan.levels) {
+    if (level.blank) continue;
     const device = DEVICES[level.id], name = `${device.name} (size dummy)`;
     if (level.generated) {
       const front = STARTER_TRAY.front + TRAY_WALL + clearance;

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { useEffect, useRef, useState } from "react";
+import { BLANK_UNITS, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { openSlicerHandoff } from "../../../src/slicer-handoff.jsx";
@@ -14,7 +14,8 @@ const GROUPS = [...new Set(COUNT_IDS.map(id => DEVICES[id].group))];
 const supplyLabel = id => DEVICES[id].supply ? `${DEVICES[id].supply} W supply` : DEVICES[id].external === "mains" ? "own mains lead" : DEVICES[id].external === "dc" ? "own DC brick" : "5 V rail";
 const summary = id => `${DEVICES[id].size.join(" × ")} mm · ${DEVICES[id].units}U · ${supplyLabel(id)}`;
 const CLEARANCE = { min: 0, max: 3, step: 0.1 };
-const DEFAULT_COUNTS = { rpi4b: 4, flexMini: 1, lrs75: 1 };
+// Supply, switch, two Pi shelves with a 0.5U gap between them, so the boards do not sit right on top of each other.
+const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
 const DRAG_TYPE = "text/plain";
 const PRICES_KEY = "jumpstart.rackPrices";
 const money = value => value.toFixed(2);
@@ -27,6 +28,14 @@ function DeviceShape({ id }) {
   return <svg className="rack-card-shape" viewBox={`0 0 ${MICROLAB.opening} ${slot}`} aria-hidden="true">
     <rect x="0" y="0" width={MICROLAB.opening} height={slot} className="rack-card-slot" />
     <rect x={(MICROLAB.opening - w) / 2} y={slot - h} width={w} height={h} rx="2" className="rack-card-body" />
+  </svg>;
+}
+
+// A blank cover panel's card: the slot it fills, against a 1U card frame.
+function BlankShape({ units }) {
+  const slot = units * MICROLAB.unit;
+  return <svg className="rack-card-shape" viewBox={`0 0 ${MICROLAB.opening} ${MICROLAB.unit}`} aria-hidden="true">
+    <rect x="0" y={MICROLAB.unit - slot} width={MICROLAB.opening} height={slot} className="rack-card-body" />
   </svg>;
 }
 
@@ -43,24 +52,83 @@ function partAsset(file) {
   return assets.get(file);
 }
 
-function Elevation({ plan, fan, onRemove }) {
-  const u = 32, width = 170, top = 14, height = plan.height * u;
-  return <svg className="rack-elevation" viewBox={`0 0 ${width + 20} ${height + top * 2 + 6}`} role="group"
+const ELEVATION = { u: 32, top: 14 };
+// The rack U a pointer is over, read from where it falls on the front view.
+function pointerZ(svg, clientX, clientY, height) {
+  const { y } = new DOMPoint(clientX, clientY).matrixTransform(svg.getScreenCTM().inverse());
+  return height - (y - ELEVATION.top) / ELEVATION.u;
+}
+// Where a drop at rack height `z` goes: the gap between shelves nearest to it, or `into` the middle of a
+// half-full shelf of the same device (two Pis to a tray).
+function dropTarget(plan, z, id) {
+  const into = DEVICES[id]?.perTray > 1 && plan.levels.find(level => level.id === id && level.devices < DEVICES[id].perTray
+    && z > level.z + level.units / 4 && z < level.z + level.units * 3 / 4);
+  return into ? { into: into.at } : { at: plan.levels.filter(level => level.z + level.units / 2 < z).length };
+}
+const gapZ = (plan, at) => plan.levels[at]?.z ?? plan.used;
+
+// Drag a shelf to move it (mouse, pen or touch: pointer events, since SVG has no native drag); a press
+// without a drag takes one out. Arrow keys move the focused shelf, Enter or Space takes one out.
+function Elevation({ plan, fan, target, onRemove, onMove }) {
+  const { u, top } = ELEVATION, width = 170, height = plan.height * u;
+  const [grab, setGrab] = useState(null);
+  // Shelves are keyed by position, so focus follows a keyboard move to the shelf's new slot.
+  const svgRef = useRef(null), [focusAt, setFocusAt] = useState(null);
+  useEffect(() => { if (focusAt !== null) { svgRef.current?.querySelector(`[data-at="${focusAt}"]`)?.focus(); setFocusAt(null); } }, [focusAt]);
+  const shown = grab?.to !== undefined ? { at: grab.to } : target;
+  const lineY = shown?.at !== undefined && top + (plan.height - gapZ(plan, shown.at)) * u;
+  const press = (event, level) => {
+    if (event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setGrab({ at: level.at, y: event.clientY });
+  };
+  const slide = event => {
+    if (!grab || (grab.to === undefined && Math.abs(event.clientY - grab.y) < 5)) return;
+    const z = pointerZ(event.currentTarget.ownerSVGElement, event.clientX, event.clientY, plan.height);
+    setGrab({ ...grab, to: dropTarget(plan, z).at });
+  };
+  // Focus lands on the moved shelf, so the next arrow key or ⌘Z acts on what was just done.
+  const moveTo = (from, to) => { onMove(from, to); setFocusAt(to > from ? to - 1 : to); };
+  const release = level => {
+    if (grab?.to === undefined) onRemove(level.at); else if (grab.to !== level.at && grab.to !== level.at + 1) moveTo(level.at, grab.to);
+    setGrab(null);
+  };
+  const keys = (event, level) => {
+    const move = { ArrowUp: level.at + 2, ArrowDown: level.at - 1 }[event.key];
+    if (move !== undefined) {
+      event.preventDefault();
+      if (move >= 0 && move <= plan.levels.length) moveTo(level.at, move);
+    }
+    else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRemove(level.at); }
+  };
+  return <svg ref={svgRef} className="rack-elevation" viewBox={`0 0 ${width + 20} ${height + top * 2 + 6}`} role="group"
     aria-label={`Front view: ${plan.used}U used of ${plan.height}U`}>
     <rect x="10" y="2" width={width} height={top - 4} rx="2" className="rack-cap" />
     <text x={10 + width / 2} y={top - 4.5} className="rack-label" textAnchor="middle">{fan ? "120 mm fan top" : "Slotted top"}</text>
     {Array.from({ length: plan.height * 2 }, (_, i) => <line key={i} x1="10" x2={10 + width} y1={top + i * u / 2} y2={top + i * u / 2} className="rack-grid" />)}
     {plan.levels.map((level, i) => {
       const y = top + (plan.height - level.z - level.units) * u;
-      return <g key={i} className="rack-level" role="button" tabIndex="0" aria-label={`Remove ${level.label}`}
-        onClick={() => onRemove(level.id)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRemove(level.id); } }}>
-        <title>{`Remove ${level.label}`}</title>
-        <rect x="12" y={y + 1} width={width - 4} height={level.units * u - 2} rx="2" className={level.generated ? "rack-tray rack-tray-generated" : "rack-tray"} />
+      const moving = grab?.to !== undefined && grab.at === level.at, filling = shown?.into === level.at;
+      return <g key={i} className="rack-level" role="button" tabIndex="0" aria-label={`${level.label}: drag or use the arrow keys to move it, press to take one out`}
+        data-at={level.at} data-moving={moving ? "true" : undefined} data-filling={filling ? "true" : undefined}
+        onPointerDown={event => press(event, level)} onPointerMove={slide} onPointerUp={() => release(level)} onPointerCancel={() => setGrab(null)}
+        onKeyDown={event => keys(event, level)}>
+        <title>{`${level.label}: drag to move, click to take one out`}</title>
+        <rect x="12" y={y + 1} width={width - 4} height={level.units * u - 2} rx="2" className={level.blank ? "rack-tray rack-blank" : level.generated ? "rack-tray rack-tray-generated" : "rack-tray"} />
         <text x={10 + width / 2} y={y + level.units * u / 2 + 3} className="rack-label" textAnchor="middle">{level.label}</text>
         <text x={width - 2} y={y + level.units * u / 2 + 4} className="rack-remove" textAnchor="middle">×</text>
       </g>;
     })}
-    {plan.used < plan.height && <text x={10 + width / 2} y={top + (plan.height - plan.used) * u / 2 + 4} className="rack-label rack-hint" textAnchor="middle">Drop a device here</text>}
+    {/* The front's empty height is closed with solid panels too; draw them so the 3D rack holds no surprise. */}
+    {plan.placements.filter(entry => entry.side === "front" && entry.file?.startsWith("Panel-") && !entry.blank).map((entry, i, fillers) => {
+      const y = top + (plan.height - entry.z - entry.units) * u;
+      return <g key={`filler-${i}`}>
+        <rect x="12" y={y + 1} width={width - 4} height={entry.units * u - 2} rx="2" className="rack-filler" />
+        <text x={10 + width / 2} y={y + entry.units * u / 2 + 3} className="rack-label rack-hint" textAnchor="middle">
+          {i === fillers.length - 1 ? `Solid panel ${entry.units}U · drop a device here` : `Solid panel ${entry.units}U`}</text>
+      </g>;
+    })}
+    {lineY !== false && <line x1="8" x2={12 + width} y1={lineY} y2={lineY} className="rack-drop-line" />}
     <rect x="10" y={top + height + 2} width={width} height={top - 4} rx="2" className="rack-cap" />
   </svg>;
 }
@@ -80,8 +148,12 @@ function TrayPreview({ preview, createPreviewView }) {
 }
 
 export function RackWorkspace({ hidden, request, getRevision, createPreviewView }) {
-  const [counts, setCounts] = useState(Object.fromEntries(COUNT_IDS.map(id => [id, DEFAULT_COUNTS[id] ?? 0])));
-  const [dropping, setDropping] = useState(false);
+  // The stack with its undo and redo trail; only stack edits are undone, settings stay as set.
+  const [history, setHistory] = useState({ stack: DEFAULT_STACK, past: [], future: [] });
+  const stack = history.stack;
+  // What the palette is dragging, and where it would land: dragover cannot read the drag data.
+  const [dragged, setDragged] = useState(null);
+  const [target, setTarget] = useState(null);
   const [fan, setFan] = useState(true);
   const [columns, setColumns] = useState("auto");
   const [shell, setShell] = useState("mono");
@@ -101,21 +173,49 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     return next;
   });
   // Read fresh each render: Printer & settings writes it to the same storage key.
-  const plan = planRack({ counts, fan, columns, shell, cables, printArea: savedPrintArea(globalThis.localStorage) });
+  const plan = planRack({ stack, fan, columns, shell, cables, printArea: savedPrintArea(globalThis.localStorage) });
   const clearanceValid = numberValid(clearance, CLEARANCE);
   const error = plan.errors[0] || "";
+  const counts = plan.counts;
+  const sorted = stackSorted(stack), unsorted = sorted.some((entry, i) => entry !== stack[i]);
 
   const change = fn => { fn(); setPreview(null); setStatus({ text: "", error: false }); };
-  // The stack orders itself, so a drop anywhere in the rack adds one device.
-  const add = id => change(() => setCounts(old => old[id] >= DEVICES[id].limit ? old : { ...old, [id]: old[id] + 1 }));
-  const remove = id => change(() => setCounts(old => ({ ...old, [id]: Math.max(0, old[id] - 1) })));
-  const drop = event => {
-    const id = event.dataTransfer.getData(DRAG_TYPE);
-    setDropping(false);
-    if (!DEVICES[id]) return;
-    event.preventDefault();
-    add(id);
+  // A click adds in weight order; a drop goes where it lands. Shelves move by dragging them in the rack.
+  const edit = fn => change(() => setHistory(old => {
+    const next = fn(old.stack);
+    return next === old.stack ? old : { stack: next, past: [...old.past, old.stack].slice(-50), future: [] };
+  }));
+  const undo = () => history.past.length && change(() => setHistory(old => old.past.length ? { stack: old.past.at(-1), past: old.past.slice(0, -1), future: [old.stack, ...old.future] } : old));
+  const redo = () => history.future.length && change(() => setHistory(old => old.future.length ? { stack: old.future[0], past: [...old.past, old.stack], future: old.future.slice(1) } : old));
+  const shortcut = event => {
+    const typing = event.target.tagName === "TEXTAREA" || event.target.tagName === "INPUT" && !["checkbox", "radio"].includes(event.target.type);
+    if (!(event.ctrlKey || event.metaKey) || typing || busy || !["z", "y"].includes(event.key.toLowerCase())) return;
+    // Keep the shortcut off the CAD document behind the panel.
+    event.preventDefault(); event.stopPropagation();
+    if (event.key.toLowerCase() === "y" || event.shiftKey) redo(); else undo();
   };
+  const add = (item, where) => edit(old => stackAdd(old, item, where));
+  const remove = at => edit(old => stackRemove(old, at));
+  const move = (from, to) => edit(old => stackMove(old, from, to));
+  const over = event => {
+    if (!dragged) return;
+    event.preventDefault(); event.dataTransfer.dropEffect = "copy";
+    const svg = event.currentTarget.querySelector(".rack-elevation");
+    setTarget(svg ? dropTarget(plan, pointerZ(svg, event.clientX, event.clientY, plan.height), dragged.id) : null);
+  };
+  const drop = event => {
+    const item = dragged;
+    setDragged(null); setTarget(null);
+    if (!item) return;
+    event.preventDefault();
+    const svg = event.currentTarget.querySelector(".rack-elevation");
+    add(item, svg ? dropTarget(plan, pointerZ(svg, event.clientX, event.clientY, plan.height), item.id) : {});
+  };
+  const dragProps = item => ({
+    draggable: !busy,
+    onDragStart: event => { event.dataTransfer.setData(DRAG_TYPE, item.id); event.dataTransfer.effectAllowed = "copy"; setDragged(item); },
+    onDragEnd: () => { setDragged(null); setTarget(null); },
+  });
   async function previewTray(id) {
     if (busy || !clearanceValid) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
@@ -241,33 +341,37 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   }
 
   const power = plan.power;
-  return <form className="ai-template-form rack-workspace gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack" noValidate onSubmit={event => event.preventDefault()}>
+  return <form className="ai-template-form rack-workspace gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack" noValidate onSubmit={event => event.preventDefault()} onKeyDown={shortcut}>
     <div className="bin-toolbar">
-      <p className="ai-template-note">Microlab 2 · {MICROLAB.footprint} × {MICROLAB.footprint} mm footprint · {MICROLAB.opening} mm clear opening</p>
+      <p className="ai-template-note" aria-live="polite">Microlab 2 · {plan.size.width} × {plan.size.depth} × {plan.size.height} mm, {plan.size.feet} mm feet below · {plan.height}U columns · {MICROLAB.opening} mm clear opening</p>
       <div className="bin-toolbar-end">
         <div className="bin-view-switch" role="group" aria-label="Rack view">
           <button type="button" className="ai-with-pictogram" aria-pressed={String(!preview)} disabled={busy} onClick={() => change(() => {})}><Labelled icon="grid">Plan</Labelled></button>
           <button type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}><Labelled icon="box">3D rack</Labelled></button>
         </div>
         {preview && <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy} onClick={addTray}><Labelled icon="add">{preview.id === "rack" ? "Add rack to document" : preview.name ? `Add ${preview.noun ?? "shell"} to document` : "Add tray to document"}</Labelled></button>}
+        <div className="bin-view-switch" role="group" aria-label="Stack history">
+          <button type="button" className="ai-with-pictogram" title="Undo stack change (⌘Z)" disabled={busy || !history.past.length} onClick={undo}><Labelled icon="undo">Undo</Labelled></button>
+          <button type="button" className="ai-with-pictogram" title="Redo (⌘⇧Z)" disabled={busy || !history.future.length} onClick={redo}><Labelled icon="redo">Redo</Labelled></button>
+        </div>
         <SidebarToggle open={sidebarOpen} controls="rack-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
     <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
-      <div className="bin-stage drawer-stage" role="region" aria-label="Rack preview" data-dropping={String(dropping)}
-        onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setDropping(true); }}
-        onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropping(false); }}
+      <div className="bin-stage drawer-stage" role="region" aria-label="Rack preview" data-dropping={String(Boolean(dragged))}
+        onDragOver={over} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null); }}
         onDrop={drop}>
         {busy && !preview && <PreviewProgress />}
         {/* The elevation stays up even when the stack is too tall: clicking a shelf is the way back. */}
         {preview ? <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} />
-          : <Elevation plan={plan} fan={fan} onRemove={remove} />}
+          : <Elevation plan={plan} fan={fan} target={target} onRemove={remove} onMove={move} />}
       </div>
       <aside id="rack-sidebar" className="drawer-sidebar" aria-label="Rack settings">
         <div className="drawer-readout">
           <p id="rack-status" className="ai-template-message" role="status" data-error={error || status.error ? "true" : undefined}>{error || status.text}</p>
           {!error && <dl className="printer-readout">
             <div><dt>Stack</dt><dd>{plan.used}U of {plan.height}U</dd></div>
+            <div><dt>Rack (W × D × H)</dt><dd>{plan.size.width} × {plan.size.depth} × {plan.size.height} mm</dd></div>
             <div><dt>5 V load (busy / worst)</dt><dd>{power.peak.toFixed(0)} / {power.max.toFixed(0)} W</dd></div>
             {power.supply ? <div><dt>Supply</dt><dd>{power.supply} W</dd></div> : null}
             {power.external.max ? <div><dt>Self-powered (busy / worst)</dt><dd>{power.external.peak.toFixed(0)} / {power.external.max.toFixed(0)} W</dd></div> : null}
@@ -277,16 +381,16 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
         <div className="drawer-options">
           <section className="drawer-section" aria-label="Devices">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="box">Devices</Labelled></h3></div>
-            <p className="ai-template-note">Drag a device into the rack, or click it. Click a shelf to take one out. The stack orders itself, heaviest at the bottom.</p>
+            <p className="ai-template-note">Drag a device or blank to where it goes in the rack, or click it to add it in weight order. Drag a shelf to move it; click a shelf to take one out.</p>
+            {plan.orderWarning && <p className="ai-template-message" role="status" data-error="true">{plan.orderWarning}</p>}
+            {unsorted && <button type="button" className="rack-sort" disabled={busy} onClick={() => edit(stackSorted)}>Sort heaviest first</button>}
             {GROUPS.map(group => <div key={group} className="rack-device-group">
               <p className="rack-group-label">{group}</p>
               <div className="rack-palette">
                 {COUNT_IDS.filter(id => DEVICES[id].group === group).map(id => {
                   const full = counts[id] >= DEVICES[id].limit;
-                  return <button key={id} type="button" className="rack-card" draggable={!busy && !full} disabled={busy || full}
-                    aria-describedby={`rack-spec-${id}`} onClick={() => add(id)}
-                    onDragStart={event => { event.dataTransfer.setData(DRAG_TYPE, id); event.dataTransfer.effectAllowed = "copy"; }}
-                    onDragEnd={() => setDropping(false)}>
+                  return <button key={id} type="button" className="rack-card" {...dragProps({ id })} draggable={!busy && !full} disabled={busy || full}
+                    aria-describedby={`rack-spec-${id}`} onClick={() => add({ id })}>
                     <DeviceShape id={id} />
                     <span className="rack-card-name">{DEVICES[id].name}</span>
                     <span id={`rack-spec-${id}`} className="ai-template-note">{full ? `${summary(id)} · max ${DEVICES[id].limit}` : summary(id)}</span>
@@ -295,6 +399,21 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
                 })}
               </div>
             </div>)}
+            <div className="rack-device-group">
+              <p className="rack-group-label">Blank panels</p>
+              <div className="rack-palette">
+                {BLANK_UNITS.map(units => {
+                  const count = stack.filter(entry => entry.id === "blank" && entry.units === units).length;
+                  return <button key={units} type="button" className="rack-card" {...dragProps({ id: "blank", units })} disabled={busy}
+                    aria-describedby={`rack-spec-blank-${units}`} onClick={() => add({ id: "blank", units })}>
+                    <BlankShape units={units} />
+                    <span className="rack-card-name">Blank panel {units}U</span>
+                    <span id={`rack-spec-blank-${units}`} className="ai-template-note">Solid front cover · {units}U · a gap between shelves</span>
+                    {count > 0 && <span className="rack-card-count" aria-label={`${count} in the rack`}>×{count}</span>}
+                  </button>;
+                })}
+              </div>
+            </div>
             <label className="ai-template-field"><input type="checkbox" checked={fan} disabled={busy} onChange={event => change(() => setFan(event.target.checked))} />{FAN.name}</label>
             <p className="ai-template-note">A 140 mm fan has no stock Microlab mount; the top fan panel takes 120 mm.</p>
           </section>

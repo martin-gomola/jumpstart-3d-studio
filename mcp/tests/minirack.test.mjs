@@ -141,6 +141,8 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.proud)) < 0.2, `height ${world.max[2]}`);
+  // The size the Studio shows is the built rack's, floor to accent ring.
+  assert.ok(Math.abs(rack.size.height - (world.max[2] - world.min[2])) < 0.2, `size ${rack.size.height} vs ${world.max[2] - world.min[2]}`);
   // Columns span both caps; each front part stays between the caps.
   for (const column of boxes["Structure-Col-4U"]) assert.ok(Math.abs(column.lo[2] - 5) < 0.1 && column.hi[2] > 203.5);
   // The corner filler carries each column out to the cap edge on both walls, so no notch shows.
@@ -550,6 +552,77 @@ test("the cable panel is the shell plate, 1U, with a chosen number of hex openin
     const centres = notches.map(notch => notch.position[0]).sort((a, b) => a - b);
     for (let i = 1; i < centres.length; i++) assert.ok(centres[i] - centres[i - 1] > 22, `notch spacing ${centres}`);
   }
+});
+
+test("a blank panel stays where it was put between shelves and prints as a front panel", async () => {
+  const { rackStack, stackAdd } = await import("../shared/minirack.js");
+  // The user's stack, top down: a Pi shelf, one 0.5U blank, the 2 x Pi shelf, the switch, the supply. It stays 4U.
+  const stack = stackAdd(rackStack({ rpi4b: 3, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
+  const plan = planRack({ stack });
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual(plan.levels.map(level => [level.label, level.z]), [["Mean Well LRS-75-5 (5 V, 14 A)", 0], ["UniFi Flex Mini (USW-Flex-Mini)", 1],
+    ["2 × Raspberry Pi 4 Model B", 2], ["Blank panel 0.5U", 2.5], ["Raspberry Pi 4 Model B", 3]]);
+  assert.equal(plan.used, 3.5);
+  assert.equal(plan.column, "Structure-Col-4U");
+  // The blank is its own stock solid panel in its slot, chamfered like the rest of the front.
+  const blankPanels = plan.placements.filter(entry => entry.side === "front" && entry.z < 3 && entry.file?.startsWith("Panel-"));
+  assert.deepEqual(blankPanels.map(entry => [entry.file, entry.z]), [["Panel-0.5U-Solid", 2.5]]);
+  // The front closes all 4U with shelves and panels, and the blank is on the parts list.
+  const front = plan.placements.filter(entry => entry.side === "front");
+  assert.equal(front.reduce((sum, entry) => sum + entry.units, 0), 4);
+  assert.ok(plan.corners.find(part => part.file === "Panel-0.5U-Solid").qty >= 1);
+  // A blank screws on like any stock panel: 4 per U on the 4U front, plus 4 per side and back shell and 4 for the passthrough.
+  const hardware = Object.fromEntries(plan.hardware.map(entry => [entry.id, entry.qty]));
+  assert.equal(hardware["screw-panel"], 4 * 4 + 4 * 3 + 4);
+  // The 3D rack imports each blank in its slot with its screw countersinks.
+  const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
+  const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true });
+  for (const entry of blankPanels) {
+    const part = assembly.operations.find(op => op.type === "import" && op.assetId === ids[`${entry.file}.step`] && Math.abs(op.position[2] - (25.15 + entry.z * 44.5)) < 1e-6);
+    assert.ok(part, `${entry.file} at ${entry.z}U`);
+    assert.ok(assembly.operations.some(op => op.id === `cut-${part.id}-screw-sinks` && op.target === part.id));
+  }
+  assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
+  assert.deepEqual(plan.levels.map(level => level.at), [0, 1, 2, 3, 4]);
+  assert.deepEqual(plan.counts.rpi4b, 3);
+  assert.match(planRack({ stack: [{ id: "blank", units: 0.7 }] }).errors[0], /Blank panel at shelf 1/);
+  assert.match(planRack({ stack: [{ id: "rpi4b", devices: 3 }] }).errors[0], /Shelf 1/);
+});
+
+test("the stack can be reordered: add in weight order or at a gap, fill a Pi tray, move, remove, sort", async () => {
+  const { rackStack, stackAdd, stackMove, stackRemove, stackSorted } = await import("../shared/minirack.js");
+  const ids = stack => stack.map(entry => entry.id === "blank" ? `blank ${entry.units}` : `${entry.id} ${entry.devices}`);
+  let stack = rackStack({ rpi4b: 3, flexMini: 1, lrs75: 1 });
+  assert.deepEqual(ids(stack), ["lrs75 1", "flexMini 1", "rpi4b 2", "rpi4b 1"]);
+  // A click fills the half Pi tray, then opens a new one on top.
+  stack = stackAdd(stack, { id: "rpi4b" });
+  assert.deepEqual(ids(stack), ["lrs75 1", "flexMini 1", "rpi4b 2", "rpi4b 2"]);
+  // A second switch goes above the switches, under the Pis; a dropped one goes where it lands.
+  assert.deepEqual(ids(stackAdd(stack, { id: "flexMini" })), ["lrs75 1", "flexMini 1", "flexMini 1", "rpi4b 2", "rpi4b 2"]);
+  assert.deepEqual(ids(stackAdd(stack, { id: "flexMini" }, { at: 4 })), ["lrs75 1", "flexMini 1", "rpi4b 2", "rpi4b 2", "flexMini 1"]);
+  // The supply allows one, so a second is ignored.
+  assert.equal(stackAdd(stack, { id: "lrs75" }), stack);
+  // Move the switch to the top, then back under the Pis; a move into its own gap changes nothing.
+  stack = stackMove(stack, 1, 4);
+  assert.deepEqual(ids(stack), ["lrs75 1", "rpi4b 2", "rpi4b 2", "flexMini 1"]);
+  assert.equal(stackMove(stack, 1, 2), stack);
+  assert.deepEqual(ids(stackMove(stack, 3, 1)), ["lrs75 1", "flexMini 1", "rpi4b 2", "rpi4b 2"]);
+  // The planner follows the user's order: the switch shelf is on top and the passthrough still sits at the supply.
+  const plan = planRack({ stack });
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual(plan.levels.map(level => [level.id, level.z]), [["lrs75", 0], ["rpi4b", 1], ["rpi4b", 1.5], ["flexMini", 2]]);
+  assert.equal(plan.placements.find(entry => entry.cables).z, 0);
+  // Sorting puts the switch back under the Pis and leaves a blank in its slot.
+  const gapped = stackAdd(stack, { id: "blank", units: 0.5 }, { at: 2 });
+  assert.deepEqual(ids(stackSorted(gapped)), ["lrs75 1", "flexMini 1", "blank 0.5", "rpi4b 2", "rpi4b 2"]);
+  // A supply above lighter shelves is called out; at the bottom it is not.
+  assert.match(planRack({ stack: stackMove(stack, 0, 2) }).orderWarning, /supply sits above 1 lighter shelf\. Put it on the bottom shelf/);
+  assert.equal(planRack({ stack: [{ id: "blank", units: 0.5 }, ...stack] }).orderWarning, null);
+  // The rack's outer size follows the columns the stack needs.
+  assert.deepEqual([plan.size.height, planRack({ stack: [...stack, { id: "blank", units: 1 }, { id: "zboxCI325", devices: 1 }] }).size.height], [236.9, 325.9]);
+  // Taking one Pi off a full tray leaves the tray; the last one takes the shelf.
+  assert.deepEqual(ids(stackRemove(stackRemove(stack, 1), 1)), ["lrs75 1", "rpi4b 2", "flexMini 1"]);
+  assert.deepEqual(ids(stackRemove(gapped, 2)), ids(stack));
 });
 
 test("the heaviest rack stays inside one plan's primitive and operation budget", () => {
