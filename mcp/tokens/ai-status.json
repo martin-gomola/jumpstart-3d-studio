@@ -590,5 +590,21 @@
   "workspaceDisabledOpacity": {
     "$type": "number",
     "$value": 0.35
-  }
+  },
+  "spaceXs": { "$type": "dimension", "$value": "0.25rem" },
+  "spaceSm": { "$type": "dimension", "$value": "0.5rem" },
+  "spaceMd": { "$type": "dimension", "$value": "1rem" },
+  "spaceLg": { "$type": "dimension", "$value": "2rem" },
+  "spaceXl": { "$type": "dimension", "$value": "4rem" },
+  "typeHeadingLarge": { "$type": "dimension", "$value": "1rem" },
+  "typeInteraction": { "$type": "dimension", "$value": "0.875rem" },
+  "typeBodyMedium": { "$type": "dimension", "$value": "0.875rem" },
+  "typeAnnotation": { "$type": "dimension", "$value": "0.75rem" },
+  "lineTight": { "$type": "dimension", "$value": "1rem" },
+  "lineBody": { "$type": "dimension", "$value": "1.5rem" },
+  "controlRadius": { "$type": "dimension", "$value": "0.5rem" },
+  "controlSm": { "$type": "dimension", "$value": "2rem" },
+  "sidebarMin": { "$type": "dimension", "$value": "22rem" },
+  "sidebarShare": { "$type": "dimension", "$value": "30%" },
+  "railWidth": { "$type": "dimension", "$value": "3.5rem" }
 }

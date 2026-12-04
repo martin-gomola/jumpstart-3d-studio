@@ -20,6 +20,7 @@ import { initTemplatePanel } from "./ui/template-panel.jsx";
 import { initParameterCard } from "./ui/parameter-card.jsx";
 import { previewViewer } from "./preview-viewer.js";
 import { checkPrintFit } from "../shared/print-area.js";
+import { meshArea } from "../../src/print-estimate.js";
 import { composeDrawing, drawingCameras, drawingPDF, drawingSVG, normalizeDrawing } from "../shared/drawing-sheet.js";
 import { summarizeDrawerLayouts } from "./plans/drawer-layout.js";
 
@@ -541,7 +542,7 @@ export function initMcp(app) {
         modelId: compiled.modelId, parameters: compiled.parameters, diff: compiled.diff, designContext: compiled.designContext,
         ...(holePatterns.length ? { holePatterns } : {}),
         ...(featurePatterns.length ? { featurePatterns } : {}),
-        bodies: results.filter((entry) => entry.view).map(({ body, view }) => ({ ...bodyInfo(body, app, true), volume: view.data.volume, triangleCount: view.data.triangles.length / 3 })),
+        bodies: results.filter((entry) => entry.view).map(({ body, view }) => ({ ...bodyInfo(body, app, true), volume: view.data.volume, area: meshArea(view.data.vertices, view.data.triangles), triangleCount: view.data.triangles.length / 3 })),
         ...metadata,
       };
       const afterSignatures = signatures(compiled.document);

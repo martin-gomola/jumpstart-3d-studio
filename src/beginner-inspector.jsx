@@ -10,6 +10,7 @@ import { FONT_GROUPS, FONT_NAMES } from "./fonts.js";
 import { LIB, textureThumb } from "./texture.js";
 import { FACEPAT } from "./facepat.js";
 import { snap } from "./rotationui.js";
+import { estimatePrint, meshArea, MATERIALS } from "./print-estimate.js";
 
 const AXES = ["X", "Y", "Z"];
 
@@ -146,6 +147,7 @@ function Inspector({ app, actions, selected }) {
           </div>
           {one && <TextureControls app={app} body={one} textures={textures} />}
         </Disclosure>}
+        {!allHole && <Disclosure label="Print estimate"><PrintEstimate app={app} selected={selected} /></Disclosure>}
         {one && !one.hole && <Disclosure label="Shape tools" count={shapeFeatures.length}>
           <div className="insp-actions" role="group" aria-label="Shape tools">
             <button type="button" className="btn" id="insp-fillet" onClick={() => app.advanced.fillet()}>Round edges</button>
@@ -160,6 +162,39 @@ function Inspector({ app, actions, selected }) {
       </>}
     </div>
   </>;
+}
+
+const ESTIMATE_KEY = "jumpstart.printEstimate";
+
+function PrintEstimate({ app, selected }) {
+  const [opts, setOpts] = useState(() => {
+    try { return { material: "PLA", infill: 0.15, flow: 10, ...JSON.parse(localStorage.getItem(ESTIMATE_KEY)) }; }
+    catch { return { material: "PLA", infill: 0.15, flow: 10 }; }
+  });
+  const set = patch => {
+    const next = { ...opts, ...patch };
+    setOpts(next);
+    try { localStorage.setItem(ESTIMATE_KEY, JSON.stringify(next)); } catch {}
+  };
+  const solids = selected.filter(body => !body.hole);
+  const parts = solids.map(body => app.scene.views.get(body.id)?.data).filter(data => data?.volume != null)
+    .map(data => ({ volume: data.volume, area: meshArea(data.vertices, data.triangles) }));
+  const e = estimatePrint(parts, opts);
+  const minutes = Math.round(e.seconds / 60);
+  return <section className="insp-fields">
+    <div className="row3">
+      <label>Material<select id="insp-est-material" value={opts.material} onChange={event => set({ material: event.target.value })}>
+        {Object.keys(MATERIALS).map(name => <option key={name}>{name}</option>)}
+      </select></label>
+      <label>Infill %<Numeric id="insp-est-infill" value={opts.infill * 100} min={0} step={5} onCommit={next => set({ infill: Math.min(next, 100) / 100 })} /></label>
+      <label title="Average printer throughput in mm³/s, travel included. Match it to one sliced plate.">Flow<Numeric id="insp-est-flow" value={opts.flow} min={0.5} step={1} onCommit={next => set({ flow: next })} /></label>
+    </div>
+    <p className="hint" id="insp-est-result">
+      {parts.length < solids.length && <>Measuring {solids.length - parts.length} of {solids.length} shapes…<br /></>}
+      <strong>{fmt(e.grams, 0)} g</strong> · {fmt(e.meters, 1)} m filament · about {minutes >= 60 && `${Math.floor(minutes / 60)} h `}{minutes % 60} min
+    </p>
+    <p className="hint">Rough guess from volume, ±25 %. Supports, brim and color changes are not included.</p>
+  </section>;
 }
 
 function SizeControls({ app, body, plainPrim, actions }) {

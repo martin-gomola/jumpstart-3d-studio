@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matrixForTransform } from "../plans/plan-geometry.js";
 import { numberValid } from "./field-text.js";
-import { Labelled, MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress, SidebarToggle } from "./controls.jsx";
+import { Labelled, MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress, SidebarRail, SidebarToggle } from "./controls.jsx";
 import { FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
 import { createPartPlanner, PART_LIMITS, partFit, partReady, partState, partSummary, templatePlan } from "./part-planner.js";
 
@@ -240,6 +240,7 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
           </section>
         </div>
       </aside>
+      <SidebarRail open={sidebarOpen} sidebar="bin-settings-sidebar" onOpen={() => setSidebarOpen(true)} />
     </div>
   </form>;
 }

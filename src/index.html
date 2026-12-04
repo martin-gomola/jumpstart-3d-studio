@@ -821,6 +821,8 @@ body.fp-on .toasts { position: fixed; z-index: 175 !important; }
 .modal header h2 { margin: 0; flex: 1; font: 600 20px/1 var(--f-label); letter-spacing: .06em; text-transform: uppercase; }
 .modal .mbody { padding: 14px 18px 18px; overflow: auto; }
 .modal.slicer-handoff { width: min(480px, 100%); }
+/* the Maker workspace (z-index 80) can open it too, so it has to sit above that panel */
+.modal-back:has(.slicer-handoff) { z-index: 90; }
 .slicer-handoff-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .slicer-handoff-actions a { text-decoration: none; }
 .slicer-filament { display: block; padding-block: 4px; }

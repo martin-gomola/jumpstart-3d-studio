@@ -422,7 +422,7 @@
   :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace).single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
   :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace) .drawer-work-area {
     flex: 1 1 0; min-block-size: 0;
-    grid-template-columns: minmax(0,1fr) minmax(16rem, 23%);
+    grid-template-columns: minmax(0,1fr) minmax(var(--ai-status-sidebarMin), var(--ai-status-sidebarShare));
     grid-template-rows: minmax(0,1fr);
   }
   .drawer-work-area > .drawer-stage { min-block-size: 0; grid-template-rows: minmax(0,1fr); }
@@ -437,6 +437,16 @@
     grid-template-columns: minmax(0,1fr);
   }
   .drawer-work-area[data-sidebar-open="false"] > .drawer-sidebar { display: none; }
+  :is(.ai-drawer-mode,.standalone-bin,.rack-workspace) .drawer-work-area[data-sidebar-open="false"]:has(> .sidebar-rail) {
+    grid-template-columns: minmax(0,1fr) var(--ai-status-railWidth);
+  }
+  .drawer-work-area[data-sidebar-open="false"] > .sidebar-rail {
+    display: flex; flex-direction: column; align-items: center; gap: var(--ai-status-spaceSm);
+    padding-block: var(--ai-status-spaceSm); overflow-y: auto;
+    border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-workspaceRadius); background: var(--panel);
+  }
+  .sidebar-rail .sidebar-rail-item { inline-size: var(--ai-status-target); min-block-size: var(--ai-status-target); padding: 0; display: grid; place-items: center; border-color: transparent; border-radius: 50%; background: none; color: var(--ink-2); }
+  .sidebar-rail .sidebar-rail-item:hover { background: var(--accent-soft); color: var(--accent); }
   .printer-toolbar { order: -1; }
   .printer-settings .printer-stage { min-block-size: 0; container-type: size; }
   .printer-stage .ai-dimension-guide svg { max-block-size: min(60cqh, var(--ai-status-templatePreviewHeight)); }
@@ -506,22 +516,77 @@
 .rack-elevation .rack-tray { fill: var(--panel); stroke: var(--ink-2); }
 .rack-elevation .rack-tray-generated { fill: var(--accent-soft); stroke: var(--accent); }
 .rack-elevation .rack-label { fill: currentColor; font: 600 6.5px var(--f-ui); }
+.rack-table { width: 100%; border-collapse: collapse; font-size: var(--ai-status-font); }
+.rack-table :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--line, rgba(0,0,0,.1)); text-align: start; font-weight: normal; vertical-align: middle; }
+.rack-table thead th, .rack-table tfoot :is(th, td) { font-weight: 600; }
+.rack-table td:last-child, .rack-table thead th:last-child { text-align: end; }
+.rack-price { width: 6em; }
+.rack-tests { list-style: none; padding-inline-start: 0; }
+.rack-tests label { display: flex; gap: 8px; align-items: baseline; }
+.rack-fit { min-width: 2.2em; border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer; font: inherit; color: var(--bad, #b42318); }
+.rack-fit[data-ok="true"] { color: var(--good, #067647); }
+.rack-fit[data-pick="true"] { border-color: currentColor; }
+.rack-fit[aria-pressed="true"] { background: var(--accent-soft, rgba(30,80,200,.12)); }
 .rack-list { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: calc(var(--ai-status-gap) / 2); font-size: var(--ai-status-font); }
 .rack-list a { color: var(--accent); }
+.rack-parts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ai-status-spaceSm); }
+.rack-part {
+  display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center;
+  gap: var(--ai-status-spaceXs) var(--ai-status-spaceSm);
+  padding: var(--ai-status-spaceSm) var(--ai-status-spaceMd);
+  border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-controlRadius);
+  background: var(--panel);
+}
+.rack-part:has(.rack-part-open:hover:not(:disabled)) { box-shadow: 0 var(--ai-status-toolSize2) var(--ai-status-spaceXs) var(--shadow); }
+.rack-part[data-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+/* Two classes beat the panel's `button` rule: the row is the visible control, not the button inside it. */
+.rack-part .rack-part-open, .rack-part .rack-part-open:hover:not(:disabled) {
+  grid-column: 1 / -1; display: grid; justify-items: start; gap: var(--ai-status-spaceXs);
+  min-block-size: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; box-shadow: none;
+}
+.rack-part-name { font-size: var(--ai-status-typeInteraction); line-height: var(--ai-status-lineTight); font-weight: 500; }
+.rack-part-note, .rack-part-qty { font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); color: var(--ink-2); }
+.rack-part-qty { font-weight: 500; font-variant-numeric: tabular-nums; }
+.rack-part-id {
+  min-block-size: var(--ai-status-controlSm); padding: 0 var(--ai-status-spaceSm); gap: var(--ai-status-spaceXs);
+  border-radius: var(--ai-status-controlRadius); font-size: var(--ai-status-typeAnnotation);
+}
+.rack-part-id code { font-family: var(--f-mono); }
+.sidebar-rail { display: none; }
 
-.rack-device-group { display: grid; gap: calc(var(--ai-status-gap) / 2); }
-.rack-group-label { margin: 0; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; font-size: var(--ai-status-font); color: var(--ink-2); }
-.rack-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--ai-status-gap); }
-.rack-card { position: relative; display: grid; justify-items: center; gap: calc(var(--ai-status-gap) / 3); padding: var(--ai-status-gap); text-align: center; cursor: grab; }
+.rack-device-group { display: grid; gap: var(--ai-status-spaceXs); }
+.rack-group-label { margin: 0; font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); font-weight: 500; color: var(--ink-2); }
+.rack-palette { display: grid; gap: var(--ai-status-spaceSm); }
+/* Two classes beat the panel's `button` rule, so a device reads as a row, not a centred tile. */
+.rack-palette .rack-card {
+  display: grid; grid-template-columns: var(--ai-status-toolSize70) minmax(0,1fr) auto; align-items: center;
+  gap: var(--ai-status-spaceXs) var(--ai-status-spaceSm); padding: var(--ai-status-spaceSm) var(--ai-status-spaceMd);
+  border-radius: var(--ai-status-controlRadius); text-align: start; cursor: grab;
+}
+.rack-palette .rack-card:hover:not(:disabled) { box-shadow: 0 var(--ai-status-toolSize2) var(--ai-status-spaceXs) var(--shadow); }
 .rack-card[draggable="true"]:active { cursor: grabbing; }
-.rack-card:disabled { cursor: not-allowed; opacity: 0.55; }
-.rack-card-name { font-weight: 600; font-size: var(--ai-status-font); }
-.rack-card-shape { width: 100%; }
+.rack-palette .rack-card:disabled { cursor: not-allowed; opacity: var(--ai-status-disabledOpacity); }
+.rack-card-shape { grid-row: 1 / 3; inline-size: 100%; block-size: auto; }
+.rack-card-name { font-size: var(--ai-status-typeInteraction); line-height: var(--ai-status-lineTight); font-weight: 500; }
+.rack-card .ai-template-note { grid-column: 2; font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); color: var(--ink-2); }
 .rack-card-slot { fill: var(--panel); stroke: var(--line); stroke-dasharray: 4 4; }
 .rack-card-body { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
-.rack-card-count { position: absolute; inset-block-start: 4px; inset-inline-end: 4px; min-width: 1.4em; padding: 0 0.3em; border-radius: 999px; background: var(--accent); color: var(--on-accent, #fff); font-size: var(--ai-status-font); font-weight: 700; }
+.rack-card-count {
+  grid-column: 3; grid-row: 1 / 3; min-inline-size: var(--ai-status-target); padding: var(--ai-status-spaceXs) var(--ai-status-spaceSm);
+  border-radius: var(--ai-status-controlRadius); background: var(--accent-soft); color: var(--accent);
+  font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); font-weight: 500; font-variant-numeric: tabular-nums; text-align: center;
+}
+.rack-workspace .drawer-readout { display: grid; gap: var(--ai-status-spaceSm); }
+.rack-workspace .printer-readout {
+  display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--ai-status-spaceSm) var(--ai-status-spaceMd);
+  padding: var(--ai-status-spaceSm) var(--ai-status-spaceMd); text-align: start;
+  border: var(--ai-status-panelBorder) solid var(--line); border-radius: var(--ai-status-workspaceRadius); background: var(--panel);
+}
+.rack-workspace .printer-readout dt { font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); }
+.rack-workspace .printer-readout dd { font-size: var(--ai-status-typeInteraction); line-height: var(--ai-status-lineBody); }
 .drawer-stage[data-dropping="true"] { outline: 2px dashed var(--accent); outline-offset: -4px; }
 .rack-elevation .rack-level { cursor: pointer; }
 .rack-elevation .rack-remove { fill: var(--ink-2); font: 700 9px var(--f-ui); opacity: 0; }
 .rack-elevation .rack-level:hover .rack-remove, .rack-elevation .rack-level:focus-visible .rack-remove { opacity: 1; }
 .rack-elevation .rack-hint { fill: var(--ink-2); opacity: 0.7; }
+.rack-workspace .drawer-readout > :empty { display: none; }

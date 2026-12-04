@@ -11,7 +11,7 @@ import { PART_LIMITS } from "./part-planner.js";
 import { normalizePrintArea } from "../../shared/print-area.js";
 import { drawerStatus } from "./drawer-planner.js";
 import { numberValid } from "./field-text.js";
-import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, LabelWallControl, PreviewProgress, SidebarToggle, usePreviewView } from "./controls.jsx";
+import { DimensionGuide, Labelled, NumberField, TextField, MagnetControls, WallControls, LabelWallControl, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
 import { BinDimensions, FingerScoopControl, PocketForm, CompartmentFields, ThicknessFields, THICKNESS_LIMITS } from "./part-options.jsx";
 import { COMPARTMENT_LIMITS, MAX_POCKETS, newPocketDraft, nextPocketIndex, pocketDraftValid, pocketFromDraft, draftFromPocket, referencePatch } from "./pocket-draft.js";
 
@@ -301,6 +301,7 @@ export function DrawerPlanner({ planner, hidden, createPreviewView, references =
       {saved}
     </div>
     </aside>
+    <SidebarRail open={showSidebar} sidebar="drawer-settings-sidebar" onOpen={() => setSidebarOpen(true)} />
     </div>
   </div>;
 }

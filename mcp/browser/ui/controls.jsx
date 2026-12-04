@@ -20,6 +20,28 @@ export function SidebarToggle({ open, controls, label = "settings", onToggle }) 
   </button>;
 }
 
+// A closed sidebar keeps one button per section, drawn with that section's own
+// heading pictogram, so the panel collapses to a rail rather than disappearing.
+export function SidebarRail({ open, sidebar, onOpen }) {
+  const [sections, setSections] = useState([]);
+  useLayoutEffect(() => {
+    if (open) return;
+    const found = [...document.getElementById(sidebar)?.querySelectorAll(".drawer-section[aria-label]") ?? []]
+      .map(section => ({ label: section.getAttribute("aria-label"), icon: section.querySelector(".drawer-section-header .ai-pictogram")?.innerHTML ?? "" }));
+    setSections(current => JSON.stringify(current) === JSON.stringify(found) ? current : found);
+  });
+  if (open) return null;
+  const show = label => {
+    flushSync(onOpen);
+    document.getElementById(sidebar)?.querySelector(`.drawer-section[aria-label="${CSS.escape(label)}"]`)?.scrollIntoView({ block: "start" });
+  };
+  return <nav className="sidebar-rail" aria-label="Settings sections">
+    {sections.map(({ label, icon }) => <button key={label} type="button" className="sidebar-rail-item" aria-controls={sidebar} title={label} aria-label={`Show ${label}`} onClick={() => show(label)}>
+      <span className="ai-pictogram" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
+    </button>)}
+  </nav>;
+}
+
 export function PreviewProgress() {
   return <div className="preview-progress" role="status"><span>Building 3D preview…</span></div>;
 }
