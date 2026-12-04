@@ -9,7 +9,12 @@ export const MICROLAB = {
   opening: 172,        // Clear span between the 20 mm columns (mm)
   unit: 44.5,          // Slot pitch of the Microlab 2 panels and trays (mm)
   fan: 120,            // Largest fan the stock panels take (mm)
-  columns: [{ file: "Structure-Col-4U", units: 4 }, { file: "Structure-Col-6U-dual-magnet", units: 6 }],
+  // Measured from the STEP files, for SOCKET: `length`, the x of the 3.2 mm cap screw holes in the
+  // outer face along X, and the second leg, along the outer face (4U) or across the far end (6U).
+  columns: [
+    { file: "Structure-Col-4U", units: 4, length: 218.2, hole: -89.3, sleeve: "l" },
+    { file: "Structure-Col-6U-dual-magnet", units: 6, length: 307.2, hole: -94.3, sleeve: "end" },
+  ],
 };
 
 // Assembly frame, read from the author's STEP placements: origin at the rack centre, Z 0 under
@@ -1036,18 +1041,32 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
   }
   return { name: `Microlab ${file} · bevelled${accent ? ", accent groove" : ""}`.slice(0, 80), mode: "advanced", source: source("bevelledPlan"), primitives, operations };
 }
+// One fit per side for printed parts that slide or seat into each other, per filament: the tightest
+// groove of the Dovetail fit gauge that its key slides through. It sizes the corner strip's dovetail
+// and the column sleeves in the caps. `measured` stays false until a gauge printed in it says so.
+export const MATERIALS = {
+  petg: { name: "PETG", fit: 0.1, measured: false },
+  plaPlus: { name: "PLA+", fit: 0.1, measured: false },
+};
+// ponytail: one material for the whole module, set before building plans; pass it into each plan
+// instead if two materials ever have to build side by side.
+export const PRINT = { material: "petg" };
+export function printFit() {
+  const material = MATERIALS[PRINT.material];
+  if (!material) throw new Error(`Unknown material ${PRINT.material}.`);
+  return material.fit;
+}
 // The corner fill as its own strip, so its bevel can print face down on the bed while the column
 // prints upright. It slides down a dovetail groove in the column's solid 5 x 5 mm outer corner and
 // the caps hold it at both ends. Sizes follow the 3d-model print rules for the X2D, 0.4 mm, PLA:
-// 0.10 mm clearance per side (the 0.15 to 0.25 mm test strips slid loose on this printer and the 0,
-// 0.05 and 0.10 mm ones in PETG were all too tight, 0.10 nearest, so the fit sits at 0.10), a 2.0 mm neck (free-standing tab minimum), and at least 1.1 mm
+// the material's fit per side (MATERIALS, read off the Dovetail fit gauge), a 2.0 mm neck (free-standing tab minimum), and at least 1.1 mm
 // of column wall beside the groove. `u` runs from the column's outer corner along the diagonal into
 // it, `v` across. The neck runs to `neckDepth`, flares to the head by `flareDepth` (about 32 degrees
 // from vertical when the strip prints bevel down) and stops at `depth`. `headGrowth` narrows the groove's
 // head against overprinting. It was 0.6 from one measurement (4.00 for 3.40), but that drew the head
 // 2.5 mm wide for a 3.0 mm key, so nothing could slide in. Back at 0: measure the printed groove before
 // compensating again.
-export const STRIP = { clearance: 0.1, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
+export const STRIP = { get clearance() { return printFit(); }, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
 const COLUMN_FACE = -(FRAME.columnCentre + 10); // the column's outer faces, -101.8 for the (-X, -Y) corner
 // Dovetail outline in rack XY for the (-X, -Y) corner, every edge moved out by `grow`: a true
 // offset, so the slanted flanks keep the full clearance too, not just the flats.
@@ -1104,9 +1123,8 @@ export function cornerStripPlan({ prefix = "", bottom = FRAME.capHeight, length,
 }
 // A 30 mm fit test: a slice of the real column with the groove cut, and a strip of the same length,
 // both in rack pose. Print the column slice upright and the strip bevel face down, then slide them.
-// `fits` are the test strips' clearances per side, around STRIP.clearance. 0.15 to 0.25 mm slid loose
-// in an earlier print and 0 to 0.10 mm were all too tight in PETG, so the coupon brackets 0.10.
-export const COUPON = { length: 30, bottom: 80, fits: [0.05, 0.1, 0.15] };
+// `offsets` place the three test strips around the material's fit, per side: the tighter, the shorter.
+export const COUPON = { length: 30, bottom: 80, offsets: [-0.05, 0, 0.05] };
 // `length` mm of the real column from `bottom` up, in rack pose, with the dovetail groove cut.
 function columnSlice(prefix, asset, bottom, length) {
   const centre = -FRAME.columnCentre;
@@ -1148,7 +1166,7 @@ const footHeight = () => (-(2 * COLUMN_FACE + 25) + LYING.foot * Math.SQRT1_2) *
 // panel's 3.2 mm hole, to try the real M3 x 10 screw, plate, wall and nut stack.
 export const CALIBRATION = {
   fit: { name: "Dovetail fit gauge", note: "an 8 mm bar with 7 dovetail grooves, 0.05 to 0.20 mm per side in 0.025 steps, tightest at the notched end, and one 12 mm key printed like the strip: the tightest groove the key slides through is STRIP.clearance. About 3 g" },
-  corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = 0.05, 30 mm = 0.10, 35 mm = 0.15 mm per side" },
+  corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = the material's fit less 0.05, 30 mm = the fit, 35 mm = the fit plus 0.05 mm per side" },
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
@@ -1199,7 +1217,7 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...coupon[key]);
     move("coupon-column", [-centre + x, -centre, -COUPON.bottom]);
     // Three fits against the same groove, told apart by length: the tighter, the shorter.
-    for (const [fit, offset] of COUPON.fits.map((fit, i) => [fit, i])) {
+    for (const [fit, offset] of COUPON.offsets.map((step, i) => [Math.round((STRIP.clearance + step) * 1000) / 1000, i])) {
       const prefix = fit === STRIP.clearance ? "coupon-" : `coupon-${Math.round(fit * 100)}-`, length = COUPON.length + (fit - STRIP.clearance) * 100;
       if (prefix !== "coupon-") {
         const extra = cornerStripPlan({ prefix, bottom: COUPON.bottom, length, clearance: fit });
@@ -1315,6 +1333,32 @@ function trapCut(id, target, { angle = 0, normal, z, rows = 1 }) {
   operations.push({ id: `cut-${id}`, type: "combine", target, tool: rows > 1 ? `${id}-set` : id, operation: "cut" });
   return { primitive, operations };
 }
+// Where a column stands in a cap. Measured in Structure-Cap-v2.step against both columns: the socket is
+// the column's outline grown `gap` mm on every side, which let the column rock. Each column carries a
+// sleeve, a skin 2 x (gap - fit) thick on the faces that hold it (both leg outer faces of the 4U; the
+// outer face and the leg end of the 6U, whose second leg runs across the far end), so the play matches
+// the material's fit. The skin runs `depth` mm in from each end, short of the 19.75 mm socket, leaving
+// the stock gap as a lead-in, and stays 2 mm off the rounded corner and 1.8 mm off the cap screw holes.
+export const SOCKET = { gap: 0.2, depth: 19 };
+function sleeveFaces({ sleeve, hole }, t) {
+  const f = COLUMN_FACE, end = f + 20;
+  // [x0, x1, y0, y1] in rack XY for the (-X, -Y) corner. One face per direction, the longer side of
+  // the hole (the rack plan is near its primitive budget); the 6U's face rounds off 1.7 mm short of its end.
+  const [x0, x1] = [[f + 2, hole - 1.8], [hole + 1.8, sleeve === "l" ? end : end - 1.7]].reduce((a, b) => b[1] - b[0] > a[1] - a[0] ? b : a);
+  return [[x0, x1, f - t, f], sleeve === "l" ? [f - t, f, x0, x1] : [end, end + t, f + 1, f + 4.5]];
+}
+export function columnSleeve(column, target, { prefix = "", angle = 0 } = {}) {
+  const t = Math.round(2 * (SOCKET.gap - printFit()) * 1000) / 1000;
+  if (t <= 0) return { primitives: [], operations: [] };
+  const primitives = [], operations = [];
+  for (const [band, z] of [["bottom", FRAME.columnBase], ["top", FRAME.columnBase + column.length - SOCKET.depth]])
+    sleeveFaces(column, t).forEach(([x0, x1, y0, y1], i) => {
+      const id = `${prefix}sleeve-${band}-${i + 1}`;
+      primitives.push({ id, kind: "box", parameters: { w: x1 - x0, d: y1 - y0, h: SOCKET.depth }, position: [...turn([(x0 + x1) / 2, (y0 + y1) / 2], angle), z], rotation: [0, 0, angle] });
+      operations.push({ id: `join-${id}`, type: "combine", target, tool: id, operation: "join" });
+    });
+  return { primitives, operations };
+}
 export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true } = {}) {
   const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
   if (!column) throw new Error(`Unknown column ${file}.`);
@@ -1329,6 +1373,8 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
     { id: target, type: "import", assetId: id, position: at([-FRAME.columnCentre, -FRAME.columnCentre], FRAME.columnBase), rotation: [0, 0, angle] },
     { id: `${prefix}join-corner-fill`, type: "combine", target, tool: fill, operation: "join" },
   ];
+  const sleeve = columnSleeve(column, target, { prefix, angle });
+  primitives.push(...sleeve.primitives); operations.push(...sleeve.operations);
   if (CORNER.bevel > 0) {
     primitives.push(cornerTrim(trim));
     operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });

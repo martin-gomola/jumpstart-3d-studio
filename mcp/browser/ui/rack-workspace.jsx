@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, FASTENER, JOINTS, costRows, fastenerPlan, screwFit, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { openSlicerHandoff } from "../../../src/slicer-handoff.jsx";
@@ -20,6 +20,8 @@ const DRAG_TYPE = "text/plain";
 const PRICES_KEY = "jumpstart.rackPrices";
 const money = value => value.toFixed(2);
 function loadPrices() { try { return JSON.parse(localStorage.getItem(PRICES_KEY)) || {}; } catch { return {}; } }
+const MATERIAL_KEY = "jumpstart.rackMaterial";
+function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); return MATERIALS[id] ? id : "petg"; } catch { return "petg"; } }
 
 // Front view of one device, to scale against the 172 mm clear opening and its own slot height,
 // so the palette shows the real proportions instead of a name in a list.
@@ -167,6 +169,9 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   const [prices, setPrices] = useState(loadPrices);
   const [grams, setGrams] = useState(0);
   const [tests, setTests] = useState(["fit"]); // the cheap material gauge first; the part tests are opt-in
+  const [material, setMaterial] = useState(loadMaterial);
+  PRINT.material = material; // every plan built from this render sizes its fits for this filament
+  const pickMaterial = id => { try { localStorage.setItem(MATERIAL_KEY, id); } catch {} setMaterial(id); };
   const setPrice = (id, text) => setPrices(old => {
     const next = { ...old, [id]: text };
     try { localStorage.setItem(PRICES_KEY, JSON.stringify(next)); } catch {}
@@ -494,6 +499,11 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
           <section className="drawer-section" aria-label="Calibration prints">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="printsim">Calibration prints</Labelled></h3></div>
             <p className="ai-template-note">Small test pieces to print before the real parts. They are laid out on one plate in the pose each prints in, with no supports.</p>
+            <div className="ai-template-shapes" role="group" aria-label="Filament">
+              {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" className="ai-shape-choice" aria-pressed={String(material === id)} disabled={busy}
+                onClick={() => change(() => pickMaterial(id))}><span>{entry.name}</span></button>)}
+            </div>
+            <p className="ai-template-note">Printed parts that slide or seat into each other, the corner strip and the columns in their caps, are sized for a {MATERIALS[material].fit.toFixed(3)} mm fit per side in {MATERIALS[material].name}{MATERIALS[material].measured ? ", measured with the fit gauge" : ": a starting value until the fit gauge is printed in it"}.</p>
             <ul className="rack-list rack-tests">
               {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
                 <input type="checkbox" checked={tests.includes(id)} disabled={busy}

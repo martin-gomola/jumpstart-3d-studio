@@ -1054,9 +1054,85 @@ test("the dovetail fit gauge: each groove is the key grown by its fit, less the 
     assert.ok(Math.abs(Math.max(...groove.map(p => p[1])) - (face + STRIP.depth + fit)) < 1e-9, `groove ${i + 1} depth`);
   });
   assert.ok(comb.every(([, y]) => y < FIT_GAUGE.depth / 2 - 2), "the bar keeps 2 mm behind every groove");
-  assert.ok(FIT_GAUGE.fits.includes(STRIP.clearance), "the gauge brackets the fit in use");
+  const { MATERIALS } = await import("../shared/minirack.js");
+  for (const { name, fit } of Object.values(MATERIALS)) assert.ok(fit >= FIT_GAUGE.fits[0] && fit <= FIT_GAUGE.fits.at(-1), `the gauge brackets the ${name} fit`);
   // The head compensation once drew a 2.5 mm groove head for the 3.0 mm key: nothing could slide in.
   assert.ok(STRIP.head - STRIP.headGrowth + 2 * Math.min(STRIP.clearance, ...FIT_GAUGE.fits) > STRIP.head, "every groove head is drawn wider than the key head");
   assert.equal(calibrationPlan({}, ["fit"]).primitives[0].id, "fit-bar");
   assert.throws(() => calibrationPlan({}, ["fit", "corner"]), /Missing Structure-Col-4U/);
+});
+
+test("the column sleeve seats both columns in the stock cap with the material's fit, holes and ends clear", { timeout: 180000 }, async t => {
+  const { columnPlan, MATERIALS, PRINT, printFit, SOCKET, STRIP, MICROLAB: LAB } = await import("../shared/minirack.js");
+  const dir = await mkdtemp(join(tmpdir(), "jumpstart-sleeve-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = join(dir, "kernel.cjs");
+  await build({
+    stdin: { contents: 'export { initKernel, buildBodies, setAsset } from "./src/kernel.js"; export { resolveNode } from "./src/store.js";', resolveDir: root },
+    bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "error",
+    alias: { replicad: join(root, "third_party/replicad/src/index.ts"), "opentype.js": join(root, "third_party/opentype.js/dist/opentype.module.js"),
+      flatbush: join(root, "third_party/flatbush/index.js"), flatqueue: join(root, "third_party/flatqueue/index.js") },
+  });
+  const kernel = createRequire(import.meta.url)(output);
+  await kernel.initKernel(opencascade, gunzipSync(await readFile(join(root, "src/occt-gz.wasm"))));
+  const ids = {}, assets = {};
+  for (const column of [...LAB.columns.map(c => c.file), "Structure-Cap-v2"]) {
+    const bytes = await readFile(join(root, "third_party/microlab-2/step", `${column}.step`));
+    ids[`${column}.step`] = createHash("sha256").update(bytes).digest("hex");
+    assets[ids[`${column}.step`]] = { kind: "step", name: `${column}.step`, data: "" };
+    kernel.setAsset(ids[`${column}.step`], "step", new Uint8Array(bytes));
+  }
+  const fit = printFit(), meshOf = (compiled, body) => {
+    const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
+    assert.equal(result.ok, true, `${body.name}: ${result.error}`);
+    const v = result.mesh.vertices, m = body.m, vertices = [];
+    for (let i = 0; i < v.length; i += 3) for (let r = 0; r < 3; r++) vertices.push(m[r] * v[i] + m[4 + r] * v[i + 1] + m[8 + r] * v[i + 2] + m[12 + r]);
+    return { vertices, triangles: Array.from(result.mesh.triangles) };
+  };
+  // Along `axis` through `point`, the column's first and last material and the cap's walls either side.
+  const across = (meshes, axis, point) => {
+    const col = sampleSolidIntervals(meshes.column, { axis, point }).intervals.filter(([, b]) => b < -60);
+    const cap = sampleSolidIntervals(meshes.cap, { axis, point }).intervals.filter(([a, b]) => a < -60 && b > -120);
+    const lo = col[0][0], hi = col.at(-1)[1];
+    const wallLo = Math.max(...cap.map(([, b]) => b).filter(b => b <= lo + 1e-6)), wallHi = Math.min(...cap.map(([a]) => a).filter(a => a >= hi - 1e-6));
+    return { col, lo, hi, play: (lo - wallLo) + (wallHi - hi), gaps: [lo - wallLo, wallHi - hi] };
+  };
+  for (const column of LAB.columns) {
+    const plan = columnPlan(`${column.file}.step`, ids, { magnets: false, traps: false });
+    const doc = { id: column.file, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    // The bottom cap as the rack places it, and the top one turned over at the column's far end.
+    const top = 25.15 + column.units * LAB.unit + 0.35 + 24.8; // slotBase + units + capGap + capHeight, as rackAssemblyPlan places it
+    plan.operations.push({ id: "cap", type: "import", assetId: ids["Structure-Cap-v2.step"] },
+      { id: "cap-top", type: "import", assetId: ids["Structure-Cap-v2.step"], position: [0, 0, top], rotation: [180, 0, 0] });
+    const compiled = buildModelPlan(doc, plan), meshes = {};
+    const bodies = compiled.document.bodies;
+    assert.equal(bodies.length, 3, bodies.map(body => body.name).join(", "));
+    // In plan order: the column, then the bottom and top caps.
+    [meshes.column, meshes.cap, meshes.capTop] = bodies.map(body => meshOf(compiled, body));
+    const zs = meshes.column.vertices.filter((_, i) => i % 3 === 2);
+    assert.ok(Math.abs(Math.min(...zs) - 5) < 1e-3 && Math.abs(Math.max(...zs) - (5 + column.length)) < 1e-3, `${column.file}: the sleeve stays within the column's ends`);
+    for (const [cap, z] of [["cap", 10], ["capTop", 5 + column.length - 10]]) {
+      const m = { column: meshes.column, cap: meshes[cap] };
+      // Y: across the leg along X. X: across the other leg (4U) or along the bar to its end (6U).
+      const l = column.sleeve === "l", y = across(m, "y", [l ? -95 : -91, 0, z]), x = across(m, "x", [0, l ? -95 : -99, z]);
+      for (const [name, side] of [["y", y], ["x", x]]) {
+        assert.ok(side.gaps.every(g => g > -1e-4), `${column.file} ${cap} ${name}: overlap ${side.gaps}`);
+        assert.ok(Math.abs(side.play - 2 * fit) < 0.01, `${column.file} ${cap} ${name}: play ${side.play.toFixed(3)} for a ${fit} fit`);
+      }
+    }
+    // The cap screw holes stay open: no sleeve over their mouths, 10 mm from each end.
+    for (const z of [15, 5 + column.length - 10.1]) {
+      const col = sampleSolidIntervals(meshes.column, { axis: "y", point: [column.hole, 0, z] }).intervals.filter(([, b]) => b < -60);
+      assert.ok(col.every(([a]) => a > -101.8 - 1e-4), `${column.file}: sleeve over the hole at z ${z}`);
+    }
+  }
+  // Another material re-sizes the strip and the sleeve; at the stock gap the sleeve goes away.
+  const saved = MATERIALS.plaPlus.fit;
+  try {
+    PRINT.material = "plaPlus"; MATERIALS.plaPlus.fit = 0.15;
+    assert.equal(STRIP.clearance, 0.15);
+    assert.ok(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /sleeve/.test(p.id)).every(p => Math.abs(Math.min(p.parameters.w, p.parameters.d) - 0.1) < 1e-9));
+    MATERIALS.plaPlus.fit = SOCKET.gap;
+    assert.equal(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /sleeve/.test(p.id)).length, 0);
+  } finally { PRINT.material = "petg"; MATERIALS.plaPlus.fit = saved; }
 });
