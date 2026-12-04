@@ -205,7 +205,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { devices: true });
+      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { devices: true, vents });
       const dummies = assembly.primitives.filter(p => p.id.startsWith("device-")).length;
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));

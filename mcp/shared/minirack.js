@@ -1190,7 +1190,7 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
   return primitives.length <= room ? { primitives, operations } : { primitives: [], operations: [], skipped: primitives.length };
 }
 
-export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false } = {}) {
+export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false, vents = VENT.style } = {}) {
   if (plan.errors.length || !plan.column) throw new Error(plan.errors[0] || "Choose columns first.");
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
   const operations = [], primitives = [], sketches = [], features = [];
@@ -1230,7 +1230,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
       continue;
     }
     if (entry.shell) {
-      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, recess: false, finish: false }));
+      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, magnets: false, recess: false, finish: false, vents }));
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;

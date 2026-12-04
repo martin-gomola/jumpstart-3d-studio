@@ -499,6 +499,20 @@ test("the heaviest rack stays inside one plan's primitive and operation budget",
   assert.ok(uses.length >= 8 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
 });
 
+test("the chosen vent style reaches the 3D rack and every style stays inside the budget", async () => {
+  const { VENT_STYLES } = await import("../shared/minirack.js");
+  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, shell: "mono", columns: "6U", fan: true });
+  const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
+  const vents = style => JSON.stringify(rackAssemblyPlan(plan, ids, 0.6, { devices: true, vents: style }).operations.filter(op => op.type === "holePattern" && op.shape === "hex"));
+  const seen = new Set();
+  for (const style of Object.keys(VENT_STYLES)) {
+    const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true, vents: style });
+    assert.ok(assembly.primitives.length <= 64 && assembly.operations.length <= 128, `${style}: ${assembly.primitives.length} primitives, ${assembly.operations.length} operations`);
+    seen.add(vents(style));
+  }
+  assert.equal(seen.size, Object.keys(VENT_STYLES).length);
+});
+
 test("screw lengths match the measured joints: M3 x 10 into the nuts, M3 x 8 into the caps", async () => {
   const { JOINTS, screwFit, fastenerPlan, costRows } = await import("../shared/minirack.js");
   const ok = (joint, length) => screwFit(JOINTS[joint], length).ok;
