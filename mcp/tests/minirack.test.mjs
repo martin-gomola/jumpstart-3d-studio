@@ -982,7 +982,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   // The magnet coupon: a 4 mm plate with pockets up (2.2 mm under them, like the shell boss) and a
   // 12 mm wall with pockets sideways, five sizes each around the shell's pocket.
   const { MAGNET, MAGNET_FITS } = await import("../shared/minirack.js");
-  assert.deepEqual(MAGNET_FITS, [4.1, 4.2, 4.3, 4.4, 4.5]);
+  assert.deepEqual(MAGNET_FITS, [4.02, 4.12, 4.22, 4.32, 4.42]);
   assert.ok(MAGNET_FITS.includes(MAGNET.hole));
   const magnetPlate = boxes.find(box => box.name === "Magnet pockets, shell side"), magnetWall = boxes.find(box => box.name === "Magnet pockets, column side");
   assert.ok(Math.abs(magnetPlate.hi[2] - (2.2 + MAGNET.depth)) < 0.01 && Math.abs(magnetWall.hi[2] - 12) < 0.01);
@@ -1422,7 +1422,7 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
   assert.deepEqual(plan.corners.filter(part => part.grommet).map(part => [part.id, part.qty]), [["cable-grommet", 2 * plan.passthrough.ports]]);
   // Grommet: the web lines the notch at the seat fit, the flange covers the plate, and the lip's
   // underside rises at 45 degrees (print-design, overhangs).
-  assert.equal(GROMMET.fit, 0);
+  assert.equal(GROMMET.fit, -0.05);
   assert.equal(GROMMET.web, lines(4));
   const grommet = grommetPlan(), lips = grommet.primitives.filter(p => /^grommet-lip-\d$/.test(p.id));
   // The lip rings step out lip / steps per 0.2 mm layer: steeper than 45 degrees from the bed.

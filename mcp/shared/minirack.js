@@ -842,9 +842,10 @@ function faceFinish(prefix, run, angle, at) {
 // pocket in the column's 5 mm web, both on the screw line, so the pad lands on the column face to
 // face and the two magnets sit almost touching. They sit on the U boundaries: the column web is
 // solid there (16 mm between nut traps), and the 6U dual-magnet column keeps its own 8 mm pockets
-// at mid-U. `hole` and `depth` are the pocket, not the magnet: printed holes come out tight, so
-// tune them with a coupon. A plate carries one per inner half U on each edge.
-export const MAGNET = { d: 4.05, t: 1.68, hole: 4.3, depth: 1.8, step: 0.5 };
+// at mid-U. `hole` and `depth` are the pocket, not the magnet. hole is measured on the Tolerance
+// plate in PETG: 4.2 holds the magnet pressed in, 4.3 lets it fall out. A plate carries one per
+// inner half U on each edge.
+export const MAGNET = { d: 4.05, t: 1.68, hole: 4.22, depth: 1.8, step: 0.5 };
 // Slot numbers (from the rack floor) of the U boundaries strictly inside a run.
 export function magnetLevels(z, units, step = MAGNET.step) {
   const levels = [];
@@ -993,7 +994,8 @@ function stockSinks(id, target, { angle = 0, outer = -MICROLAB.footprint / 2, bo
 // the notch, the `web` lines the notch through the 4 mm plate, and a `lip` round the web's whole
 // outline, starting right at the plate's back face, clicks it in from behind.
 // `fit` per side is line to line: the first test print (X2D, PETG) at the seat fit (0.05) moved in its
-// notch, and so did the 0.1 mm the lip then stood off the plate's back face. Pressed in, the arms of
+// notch, and so did the 0.1 mm the lip then stood off the plate's back face. On the Tolerance plate
+// line to line (0) went in but fell out by itself, so the web now presses 0.05 per side. Pressed in, the arms of
 // the U bend in the plane of the layers, not across them, so the lip at the bottom of the U goes in last.
 // The lip is `steps` rings, each `lip / steps` further out and one 0.2 mm layer shorter at both ends:
 // its underside and its lead-in climb 0.2 mm per 0.13 mm out, 56 degrees from the bed (print-design,
@@ -1003,7 +1005,7 @@ function stockSinks(id, target, { angle = 0, outer = -MICROLAB.footprint / 2, bo
 // print-design, wall roots: the flange stops flush with the web's inner face, so that side has no
 // root at all. The outer root is left square: that corner seats on the notch edge, a gusset would
 // hold the flange off the plate, and the web only takes the squeeze, in the layer plane.
-export const GROMMET = { flange: 2.5, face: 1.2, web: lines(4), lip: 0.4, steps: 3, rise: 0.2, flat: 0.2, fit: 0 };
+export const GROMMET = { flange: 2.5, face: 1.2, web: lines(4), lip: 0.4, steps: 3, rise: 0.2, flat: 0.2, fit: -0.05 };
 // The lower half of a corner-up hex `f` across flats, from the right end of its top line round to the left.
 const lowerHex = f => { const r = f / Math.sqrt(3); return [[f / 2, 0], [f / 2, -r / 2], [0, -r], [-f / 2, -r / 2], [-f / 2, 0]]; };
 const hexBand = (outer, inner) => [...lowerHex(outer), ...lowerHex(inner).reverse()];
@@ -1562,7 +1564,7 @@ function tolerancePlan(x, y = 0) {
   const tools = [];
   const add = (id, part) => { primitives.push({ id, ...part }); tools.push(id); };
   const label = (id, text, px, py) => add(`${id}-label`, { kind: "text", parameters: { text, size: t.label.size, h: 1 }, position: [px, py - t.label.below, h - t.label.depth] });
-  t.magnets.forEach((d, i) => { add(`tolerance-magnet-${i + 1}`, { kind: "cylinder", parameters: { w: d, d, h: MAGNET.depth + 1 }, position: [col(i), y + t.rows[0], h - MAGNET.depth] }); label(`tolerance-magnet-${i + 1}`, d.toFixed(1), col(i), y + t.rows[0]); });
+  t.magnets.forEach((d, i) => { add(`tolerance-magnet-${i + 1}`, { kind: "cylinder", parameters: { w: d, d, h: MAGNET.depth + 1 }, position: [col(i), y + t.rows[0], h - MAGNET.depth] }); label(`tolerance-magnet-${i + 1}`, String(d), col(i), y + t.rows[0]); });
   t.nuts.forEach((f, i) => { const c = f * 2 / Math.sqrt(3);
     add(`tolerance-nut-${i + 1}`, { kind: "prism", parameters: { w: c, d: c, h: NUT_TRAP.depth + 1, sides: 6 }, position: [col(i), y + t.rows[1], h - NUT_TRAP.depth] }); label(`tolerance-nut-${i + 1}`, f.toFixed(1), col(i), y + t.rows[1]); });
   t.holes.forEach((d, i) => { add(`tolerance-hole-${i + 1}`, { kind: "cylinder", parameters: { w: d, d, h: h + 2 }, position: [col(i), y + t.rows[2], -1] }); label(`tolerance-hole-${i + 1}`, d.toFixed(1), col(i), y + t.rows[2]); });
