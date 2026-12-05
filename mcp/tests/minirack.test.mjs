@@ -1469,7 +1469,7 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
   }
 });
 
-test("every test print fits one plate, the grommet fit included", () => {
+test("every test print fits one plate, the tolerance plate included", () => {
   return import("../shared/minirack.js").then(({ CALIBRATION, calibrationPlan }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
     const all = calibrationPlan(ids, Object.keys(CALIBRATION));
@@ -1479,9 +1479,9 @@ test("every test print fits one plate, the grommet fit included", () => {
     assert.ok(lid.operations.some(op => op.target === "lid-part" && op.rotation?.[0] === 180));
     assert.ok(!lid.operations.some(op => op.type === "holePattern"), "no grille pattern on the corner");
     assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent,lid-part");
-    // The grommet fit needs no STEP.
-    const set = calibrationPlan({}, ["grommet"]);
-    assert.deepEqual(["grommet", "grommet-slice"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
+    // The tolerance plate needs no STEP.
+    const set = calibrationPlan({}, ["tolerance"]);
+    assert.deepEqual(["tolerance-plate", "grommet"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
   });
 });
 
@@ -1546,4 +1546,48 @@ test("the fan lid's scales fade from the grille to the corners and keep clear of
     assert.ok(!bevelledPlan("Top-Panel-Slots", ids, { accent: true }).primitives.some(p => /scale/.test(p.id)));
     assert.ok(!bevelledPlan("Top-Panel-Fan-120", ids, { accent: true, scales: false }).primitives.some(p => /scale/.test(p.id)));
   });
+});
+
+test("the tolerance plate brackets every fit still taken from a starting value, labelled, in one piece", { timeout: 180000 }, async t => {
+  const { TOLERANCE, MAGNET, NUT_TRAP, SCREW_CLEARANCE, FEET, CABLE, calibrationPlan } = await import("../shared/minirack.js");
+  // Each row brackets the value the rack uses now.
+  const within = (list, value) => Math.min(...list) <= value + 1e-9 && Math.max(...list) >= value - 1e-9;
+  assert.ok(within(TOLERANCE.magnets, MAGNET.hole), "magnet pockets");
+  assert.ok(within(TOLERANCE.nuts, NUT_TRAP.flats), "nut traps");
+  assert.ok(within(TOLERANCE.holes, SCREW_CLEARANCE) && TOLERANCE.holes.includes(FEET.hole), "screw and foot holes");
+  const plan = calibrationPlan({}, ["tolerance"]);
+  const byId = id => plan.primitives.find(p => p.id === id);
+  // Every feature carries its size, engraved 0.4 mm into the top face beside it.
+  const features = plan.primitives.filter(p => /^tolerance-(magnet|nut|hole)-\d+$/.test(p.id));
+  assert.equal(features.length, TOLERANCE.magnets.length + TOLERANCE.nuts.length + TOLERANCE.holes.length);
+  for (const f of features) {
+    const label = byId(`${f.id}-label`);
+    assert.ok(label && label.kind === "text" && Math.abs(label.position[2] - (4 - TOLERANCE.label.depth)) < 1e-9, f.id);
+  }
+  assert.deepEqual(TOLERANCE.nuts.map((f, i) => byId(`tolerance-nut-${i + 1}-label`).parameters.text), TOLERANCE.nuts.map(f => f.toFixed(1)));
+  // Pockets open upward and leave a floor; holes go through.
+  assert.ok(byId("tolerance-magnet-1").position[2] === 4 - MAGNET.depth && byId("tolerance-nut-1").position[2] === 4 - NUT_TRAP.depth);
+  assert.ok(byId("tolerance-hole-1").position[2] < 0 && byId("tolerance-hole-1").parameters.h > 4);
+  // The cable notch is the panel's: 22 mm across flats, centred on the plate's top edge.
+  const notch = byId("tolerance-notch");
+  assert.ok(Math.abs(notch.parameters.w - CABLE.width * 2 / Math.sqrt(3)) < 1e-9);
+  // Plate and grommet both build as single pieces in the kernel.
+  const dir = await mkdtemp(join(tmpdir(), "jumpstart-tolerance-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = join(dir, "kernel.cjs");
+  await build({
+    stdin: { contents: 'export { initKernel, buildBodies } from "./src/kernel.js"; export { resolveNode } from "./src/store.js";', resolveDir: root },
+    bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "error",
+    alias: { replicad: join(root, "third_party/replicad/src/index.ts"), "opentype.js": join(root, "third_party/opentype.js/dist/opentype.module.js"),
+      flatbush: join(root, "third_party/flatbush/index.js"), flatqueue: join(root, "third_party/flatqueue/index.js") },
+  });
+  const kernel = createRequire(import.meta.url)(output);
+  await kernel.initKernel(opencascade, gunzipSync(await readFile(join(root, "src/occt-gz.wasm"))));
+  const compiled = buildModelPlan({ id: "tolerance", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} }, plan);
+  assert.equal(compiled.document.bodies.length, 2);
+  for (const body of compiled.document.bodies) {
+    const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
+    assert.equal(result.ok, true, `${body.name}: ${result.error}`);
+    assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, body.name);
+  }
 });

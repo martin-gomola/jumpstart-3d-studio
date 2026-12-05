@@ -1518,7 +1518,7 @@ export const CALIBRATION = {
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
   lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay (ring and scales) in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
-  grommet: { name: "Cable grommet fit", note: "a cable grommet with a 40 mm slice of the cable panel round its notch, at the real profiles and fits: squeeze it, it clicks in and holds. About 6 g" },
+  tolerance: { name: "Tolerance plate", note: "one 4 mm plate for every fit not measured yet, each size engraved beside it: magnet pockets 4.1 to 4.5, M3 nut traps 5.5 to 5.9 across flats, M3 holes 3.2 to 3.5 and M4 holes 4.3 and 4.5, and the cable notch with a grommet printed beside it. Tell which size fits best in each row. About 20 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
 // The material fit gauge: the corner strip's dovetail without the column, so it costs a few grams and
@@ -1545,23 +1545,37 @@ export function fitGaugePlan(x = 0) {
   features.push({ id: "fit-key", name: "Fit gauge key", type: "extrude", sketch: "fit-key-profile", mode: "sym", distance: g.key });
   return { width: kx + n - x, sketches, features, primitives, operations };
 }
-// The Cable grommet fit test set, flat on the bed from `x`: the grommet, flange down, and the cable
-// panel round one notch, outer face down as it prints, at its full 4 mm.
-export const GROMMET_COUPON = { slice: 40, sliceDepth: 24 };
-// The Lid accent inlay set: how much of the lid's corner it keeps, and where it starts on the grommet's
-// row when both print.
-export const LID_COUPON = { size: 40, after: 100 };
-// The test sets that need no column and share a row of their own.
-const THIRD_ROW = ["grommet", "lid"];
-function grommetCouponPlan(x) {
-  const c = GROMMET_COUPON, W = CABLE.width, grommet = grommetPlan(x + W / 2 + GROMMET.flange);
-  const sliceX = x + W + 2 * GROMMET.flange + 6 + c.slice / 2, corners = W * 2 / Math.sqrt(3);
-  const primitives = [...grommet.primitives,
-    { id: "grommet-slice", name: "Cable panel slice", kind: "box", parameters: { w: c.slice, d: c.sliceDepth, h: FRAME.panel }, position: [sliceX, -c.sliceDepth / 2, 0] },
-    // A corner-up hex as in the panel, centred on the slice's top edge: unturned, a corner points along Y.
-    { id: "grommet-notch", kind: "prism", parameters: { w: corners, d: corners, h: FRAME.panel + 2, sides: 6 }, position: [sliceX, 0, -1] }];
-  const operations = [...grommet.operations, { id: "cut-grommet-notch", type: "combine", target: "grommet-slice", tool: "grommet-notch", operation: "cut" }];
-  return { width: sliceX + c.slice / 2 - x, bodies: ["grommet", "grommet-slice"], sketches: grommet.sketches, features: grommet.features, primitives, operations };
+// The Lid accent inlay set: how much of the lid's corner it keeps.
+export const LID_COUPON = { size: 40 };
+// The test sets that need no column and take rows of their own under the others.
+const THIRD_ROW = ["lid"];
+// The Tolerance plate: every fit the rack still takes from a starting value, on one 4 mm plate (the
+// panels' thickness), printed flat, each size engraved under its feature. Rows from the top: magnet
+// pockets (MAGNET.hole), open upward as in a shell; M3 nut traps (NUT_TRAP.flats), as deep as the
+// column's; M3 screw holes (SCREW_CLEARANCE) and M4 foot holes (FEET.hole), through. At the right end the
+// cable notch, cut from the top edge as in the cable panel, with a grommet printed beside the plate.
+export const TOLERANCE = { get magnets() { return MAGNET_FITS; }, nuts: [5.5, 5.6, 5.7, 5.8, 5.9], holes: [3.2, 3.3, 3.4, 3.5, 4.3, 4.5],
+  pitch: 13, rows: [14, 1, -12], label: { size: 3.5, depth: 0.4, below: 6 }, size: [110, 41], top: 19 };
+function tolerancePlan(x, y = 0) {
+  const t = TOLERANCE, h = FRAME.panel, [W, D] = t.size, left = x - W / 2 + 7, col = i => left + i * t.pitch;
+  const cx = x, cy = y + t.top - D / 2, primitives = [{ id: "tolerance-plate", name: "Tolerance plate", kind: "box", parameters: { w: W, d: D, h }, position: [cx + 0, cy, 0] }];
+  const tools = [];
+  const add = (id, part) => { primitives.push({ id, ...part }); tools.push(id); };
+  const label = (id, text, px, py) => add(`${id}-label`, { kind: "text", parameters: { text, size: t.label.size, h: 1 }, position: [px, py - t.label.below, h - t.label.depth] });
+  t.magnets.forEach((d, i) => { add(`tolerance-magnet-${i + 1}`, { kind: "cylinder", parameters: { w: d, d, h: MAGNET.depth + 1 }, position: [col(i), y + t.rows[0], h - MAGNET.depth] }); label(`tolerance-magnet-${i + 1}`, d.toFixed(1), col(i), y + t.rows[0]); });
+  t.nuts.forEach((f, i) => { const c = f * 2 / Math.sqrt(3);
+    add(`tolerance-nut-${i + 1}`, { kind: "prism", parameters: { w: c, d: c, h: NUT_TRAP.depth + 1, sides: 6 }, position: [col(i), y + t.rows[1], h - NUT_TRAP.depth] }); label(`tolerance-nut-${i + 1}`, f.toFixed(1), col(i), y + t.rows[1]); });
+  t.holes.forEach((d, i) => { add(`tolerance-hole-${i + 1}`, { kind: "cylinder", parameters: { w: d, d, h: h + 2 }, position: [col(i), y + t.rows[2], -1] }); label(`tolerance-hole-${i + 1}`, d.toFixed(1), col(i), y + t.rows[2]); });
+  // The cable notch: a corner-up hex centred on the plate's top edge (unturned, a corner points along Y).
+  const notchX = x + W / 2 - 19, corners = CABLE.width * 2 / Math.sqrt(3);
+  add("tolerance-notch", { kind: "prism", parameters: { w: corners, d: corners, h: h + 2, sides: 6 }, position: [notchX, y + t.top, -1] });
+  const grommet = grommetPlan(x + W / 2 + 6 + CABLE.width / 2 + GROMMET.flange);
+  // The grommet is drawn at y 0 with its open side up; move it level with the plate's top edge.
+  const operations = [{ id: "tolerance-cuts", type: "group", members: tools, operation: "union" },
+    { id: "cut-tolerance-cuts", type: "combine", target: "tolerance-plate", tool: "tolerance-cuts", operation: "cut" }, ...grommet.operations,
+    { id: "place-tolerance-grommet", type: "transform", target: "grommet", position: [0, y + t.top, 0], rotation: [0, 0, 0], relative: true }];
+  return { bodies: ["tolerance-plate", "grommet"], sketches: grommet.sketches, features: grommet.features, primitives: [...primitives, ...grommet.primitives], operations,
+    width: W + 12 + CABLE.width + 2 * GROMMET.flange };
 }
 // The Column joint test set: how much of the column it keeps, and its strip's length.
 export const JOINT = { length: 50, strip: 30 };
@@ -1571,7 +1585,7 @@ const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
 export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file = "Structure-Col-4U") {
   const asset = assetIds[`${file}.step`];
-  if (!asset && ids.some(id => !["fit", "grommet", "lid"].includes(id))) throw new Error(`Missing ${file}.step.`);
+  if (!asset && ids.some(id => !["fit", "lid", "tolerance"].includes(id))) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
   const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
@@ -1581,20 +1595,21 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...gauge[key]);
     x += gauge.width + 10;
   }
-  if (ids.includes("grommet")) {
-    // A row of its own, under the others when there are any: the plate is long enough already.
-    const set = grommetCouponPlan(0);
+
+  if (ids.includes("tolerance")) {
+    // A row of its own under the others, as wide as the plate and its grommet.
+    const rows = (ids.some(id => !THIRD_ROW.includes(id) && id !== "tolerance") ? 2 : 0) + (ids.some(id => THIRD_ROW.includes(id)) ? 1 : 0);
+    const set = tolerancePlan(TOLERANCE.size[0] / 2, -rows * CALIBRATION_ROW - (rows ? TOLERANCE.top : 0));
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...set[key]);
-    if (ids.some(id => !THIRD_ROW.includes(id))) for (const target of set.bodies) move(target, [0, -2 * CALIBRATION_ROW, 0]);
   }
   if (ids.includes("lid")) {
-    // A 40 mm corner of the lid as it prints, with its inlay, on the grommet's row: both bodies cut off
+    // A 40 mm corner of the lid as it prints, with its inlay, on a row of its own: both bodies cut off
     // square and turned top face down together (a half turn about X takes (x, y, z) to (x, -y, -z)).
     // The (+X, +Y) corner, where the scales' drawn quarter lies: only its hexes in the window are drawn.
     const c = LID_COUPON, corner = MICROLAB.footprint / 2 - c.size / 2;
     const lid = bevelledPlan(LID_GRILLE.file, assetIds, { prefix: "lid-", accent: true, scalesIn: ([x, y, w]) => Math.min(x, y) + w > corner - c.size / 2 });
     const row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
-    const x0 = (ids.includes("grommet") ? c.after : 0) + c.size / 2;
+    const x0 = c.size / 2;
     // The fan grille is in the middle of the lid, outside the corner: its hole pattern would find no face.
     plan.primitives.push(...lid.primitives);
     plan.operations.push(...lid.operations.filter(op => op.type !== "holePattern"));
