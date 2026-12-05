@@ -1105,8 +1105,47 @@ function ring(prefix, outer, inner, h, base) {
   operations.push({ id: `cut-${prefix}-hole`, type: "combine", target: prefix, tool: `${prefix}-hole`, operation: "cut" });
   return { primitives, operations, id: prefix };
 }
-// The inlay for a lid whose top face is at `top`: one ring body, cut from the lid and kept.
+// The inlay ring for a lid whose top face is at `top`.
 const accentInlay = (prefix, top) => ring(`${prefix}accent-inlay`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth, top - ACCENT.depth);
+// Shark scales on the fan lid, in the inlay's colour and layers: a honeycomb of hexes round the fan
+// grille, biggest at the grille and smaller toward the corners, so the colour fades out to the edge.
+// The filament is changed for the ring anyway, so the scales cost only their print time. The plan
+// holds 128 primitives and bodies, so one quarter is drawn, a hex per primitive, and turned round the
+// lid four times; each quarter keeps its hexes `lane` clear of the axes, so the rotated quarters
+// never meet and four lanes cross the lid at the middle of its sides. Each hex keeps `web` to its
+// neighbours (whole extrusion lines of lid between them), `gap` to the fan grille's rim, the inlay
+// ring, the corner screw's countersink and the fan screws' (`fanSink` across). Corner up like every other hex here; `sizes` across flats.
+// The inlay's body name: it is the one body of a part that may come in several pieces (ring, scales).
+export const INLAY_NAME = "Lid inlay, accent colour";
+export const SCALES = { pitch: 11, sizes: [8, 6.5, 5, 3.5], web: lines(3), gap: 2, lane: 1, fanSink: 8.1, wireHole: [99.5, 3.2] };
+export function scalePoints() {
+  const c = SCALES, row = c.pitch * Math.sqrt(3) / 2, rim = LID_GRILLE.fill + c.gap, edge = MICROLAB.footprint / 2 - ACCENT.inset - ACCENT.width - c.gap;
+  const sink = SCREW_SINK.countersinkDiameter / 2 + 0.5 + c.gap, far = Math.hypot(edge, edge), points = [];
+  for (let j = 0; j * row <= edge; j++) for (let i = 0; i * c.pitch <= edge + c.pitch; i++) {
+    const x = (i + (j % 2 ? 0.5 : 0)) * c.pitch, y = j * row, r = Math.hypot(x, y);
+    if (r < rim) continue;
+    const k = Math.min(c.sizes.length - 1, Math.floor((r - rim) / (far - rim) * c.sizes.length)), w = c.sizes[k];
+    // Unturned, a hex's corners point along Y: it reaches w / 2 across and w / sqrt(3) up.
+    const across = w / 2, up = w / Math.sqrt(3), reach = up;
+    if (r - reach < rim || x - across < c.lane || y - up < c.lane || x + across > edge || y + up > edge) continue;
+    if (Math.hypot(x - BRIDGE.at, y - BRIDGE.at) < sink + reach) continue;
+    // The stock wire hole over each column corner (3.2 mm, 99.5 mm out on both axes).
+    if (Math.hypot(x - SCALES.wireHole[0], y - SCALES.wireHole[0]) < SCALES.wireHole[1] / 2 + c.gap + reach) continue;
+    // The fan's four screws and their 8.1 mm countersinks, on the 105 mm square round the grille.
+    if (Math.hypot(x - DEVICE_HOLES.fan.pitch / 2, y - DEVICE_HOLES.fan.pitch / 2) < SCALES.fanSink / 2 + c.gap + reach) continue;
+    points.push([x, y, w]);
+  }
+  // The pitch keeps the web only between equal hexes: drop any that would come closer.
+  return points.filter(([x, y, w], i) => points.every(([u, v, z], j) => i === j || Math.hypot(x - u, y - v) >= (w + z) / Math.sqrt(3) + c.web - 1e-9));
+}
+// `keep` picks which of the quarter's points to draw (a test print keeps only its corner).
+function lidScales(prefix, at, top, keep = () => true) {
+  const id = `${prefix}scale`, primitives = scalePoints().filter(keep).map(([x, y, w], i) => ({ id: `${id}-${i + 1}`, kind: "prism",
+    parameters: { w: w * 2 / Math.sqrt(3), d: w * 2 / Math.sqrt(3), h: ACCENT.depth, sides: 6 }, position: [at[0] + x, at[1] + y, top - ACCENT.depth] }));
+  return { primitives, id: `${id}s`, operations: [{ id: `${id}-quarter`, type: "group", members: primitives.map(p => p.id), operation: "union" },
+    { id: `${id}-ring`, type: "pattern", source: `${id}-quarter`, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [at[0], at[1], 0] },
+    { id: `${id}s`, type: "group", members: [`${id}-ring`], operation: "union" }] };
+}
 // The lid and the floor are Top-Panel parts, printed top face down. Each has four screw counterbores,
 // 6 mm across and 3 mm deep from the top face, at (±89.55, ±89.55) (measured in the STEP), over a 1 mm
 // web with a 3.2 mm hole. Top face down, that web's underside is a ring hanging over the counterbore
@@ -1252,7 +1291,7 @@ export function lidGrillePoints() {
 }
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
-export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true } = {}) {
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true, scales = true, scalesIn } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
@@ -1265,9 +1304,20 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(...flares.primitives); operations.push(...flares.operations);
   }
   if (accent) {
-    const inlay = accentInlay(prefix, position[2] + FRAME.panel);
-    primitives.push(...inlay.primitives.map(p => p.id === inlay.id ? { ...p, name: "Lid inlay, accent colour" } : p));
-    operations.push(...inlay.operations, { id: `cut-${inlay.id}`, type: "combine", target, tool: inlay.id, operation: "cut", keepTool: true });
+    // The ring and, on the fan lid, its scales: one body, cut from the lid and kept as the inlay.
+    const inlay = accentInlay(prefix, position[2] + FRAME.panel), members = [inlay.id];
+    primitives.push(...inlay.primitives);
+    operations.push(...inlay.operations);
+    if (scales && file === LID_GRILLE.file) {
+      const scaled = lidScales(prefix, position, position[2] + FRAME.panel, scalesIn);
+      primitives.push(...scaled.primitives); operations.push(...scaled.operations);
+      members.push(scaled.id);
+    }
+    // A group wants two bodies: the ring alone is the inlay as it is.
+    if (members.length > 1) operations.push({ id: `${prefix}accent`, name: INLAY_NAME, type: "group", members, operation: "union" });
+    else primitives[primitives.findIndex(p => p.id === inlay.id)].name = INLAY_NAME;
+    const tool = members.length > 1 ? `${prefix}accent` : inlay.id;
+    operations.push({ id: `cut-${prefix}accent`, type: "combine", target, tool, operation: "cut", keepTool: true });
     const sinks = lidSinks(prefix, position[2]);
     primitives.push(...sinks.primitives);
     operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
@@ -1467,7 +1517,7 @@ export const CALIBRATION = {
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
-  lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
+  lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay (ring and scales) in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
   grommet: { name: "Cable grommet fit", note: "a cable grommet with a 40 mm slice of the cable panel round its notch, at the real profiles and fits: squeeze it, it clicks in and holds. About 6 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
@@ -1540,14 +1590,18 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
   if (ids.includes("lid")) {
     // A 40 mm corner of the lid as it prints, with its inlay, on the grommet's row: both bodies cut off
     // square and turned top face down together (a half turn about X takes (x, y, z) to (x, -y, -z)).
-    const lid = bevelledPlan("Top-Panel-Slots", assetIds, { prefix: "lid-", accent: true });
-    const c = LID_COUPON, corner = -MICROLAB.footprint / 2 + c.size / 2, row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
+    // The (+X, +Y) corner, where the scales' drawn quarter lies: only its hexes in the window are drawn.
+    const c = LID_COUPON, corner = MICROLAB.footprint / 2 - c.size / 2;
+    const lid = bevelledPlan(LID_GRILLE.file, assetIds, { prefix: "lid-", accent: true, scalesIn: ([x, y, w]) => Math.min(x, y) + w > corner - c.size / 2 });
+    const row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
     const x0 = (ids.includes("grommet") ? c.after : 0) + c.size / 2;
-    for (const key of ["primitives", "operations"]) plan[key].push(...lid[key]);
+    // The fan grille is in the middle of the lid, outside the corner: its hole pattern would find no face.
+    plan.primitives.push(...lid.primitives);
+    plan.operations.push(...lid.operations.filter(op => op.type !== "holePattern"));
     plan.primitives.push({ id: "lid-window", kind: "box", parameters: { w: c.size, d: c.size, h: FRAME.panel + 2 }, position: [corner, corner, -1] });
-    plan.operations.push({ id: "keep-lid-inlay-window", type: "combine", target: "lid-accent-inlay", tool: "lid-window", operation: "intersect", keepTool: true },
+    plan.operations.push({ id: "keep-lid-inlay-window", type: "combine", target: "lid-accent", tool: "lid-window", operation: "intersect", keepTool: true },
       { id: "keep-lid-window", type: "combine", target: "lid-part", tool: "lid-window", operation: "intersect" });
-    for (const target of ["lid-part", "lid-accent-inlay"]) {
+    for (const target of ["lid-part", "lid-accent"]) {
       move(target, [0, 0, 0], [180, 0, 0]);
       move(target, [x0 - corner, row - c.size / 2 + corner, FRAME.panel]);
     }
@@ -1940,7 +1994,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const panels = [], footed = [], covers = [];
   let cableRun = null, backShell = null;
   for (const part of edgeParts(plan)) {
-    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false });
+    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false, scales: false });
     take(built);
     if (isTopPanel(part.file) && !part.accent) panels.push({ target: `edge-${n}-part`, bottom: part.position[2] });
     if (part.feet) footed.push(`edge-${n}-part`);

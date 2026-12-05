@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -275,7 +275,9 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
       const plan = part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, ...(importAsset ? { importAssets: [importAsset] } : {}) });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
+      // The lid's inlay may come in several pieces (ring and scales); the part itself must be one.
+      const body = result.bodies.find(entry => entry.name !== INLAY_NAME) ?? result.bodies[0];
+      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${part.name} did not come out as one connected part.`);
       setPreview({ id: part.id, previewId: result.previewId, name: part.name });
       setStatus({ text: `${part.name}: one piece, print ${part.qty}. The document is unchanged.`, error: false });
@@ -284,12 +286,12 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   }
   async function buildTestPlate() {
     // The foot test cuts the floor and cap, the joint test the cap; the others only need the column.
-    const files = ["Structure-Col-4U.step", ...(tests.includes("feet") ? ["Top-Panel-Slots.step"] : []), ...(tests.includes("feet") || tests.includes("joint") ? ["Structure-Cap-v2.step"] : [])];
+    const files = ["Structure-Col-4U.step", ...(tests.includes("feet") ? ["Top-Panel-Slots.step"] : []), ...(tests.includes("lid") ? [`${LID_GRILLE.file}.step`] : []), ...(tests.includes("feet") || tests.includes("joint") ? ["Structure-Cap-v2.step"] : [])];
     const importAssets = await Promise.all(files.map(partAsset));
     const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
     const result = await request("preview_model", { plan: calibrationPlan(ids, tests), expectedRevision: getRevision(), includeImage: false, importAssets });
     if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-    for (const body of result.bodies) {
+    for (const body of result.bodies.filter(entry => entry.name !== INLAY_NAME)) {
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${body.name} did not come out as one connected part.`);
     }

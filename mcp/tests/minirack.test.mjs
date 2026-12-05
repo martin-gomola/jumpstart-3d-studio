@@ -830,7 +830,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   // The calibration plate: every piece sits on the bed (z = 0) in its print pose, apart from the others.
   const { calibrationPlan } = await import("../shared/minirack.js");
   const plateIds = { "Structure-Col-4U.step": assetId }, plateAssets = { ...doc.assets };
-  for (const file of ["Top-Panel-Slots.step", "Structure-Cap-v2.step"]) {
+  for (const file of ["Top-Panel-Slots.step", "Top-Panel-Fan-120.step", "Structure-Cap-v2.step"]) {
     const part = await readFile(join(root, "third_party/microlab-2/step", file));
     plateIds[file] = createHash("sha256").update(part).digest("hex");
     plateAssets[plateIds[file]] = { kind: "step", name: file, data: "" };
@@ -842,7 +842,8 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   for (const body of plate.document.bodies) {
     const [result] = kernel.buildBodies([{ id: `plate-${body.id}`, rev: `plate-${body.id}`, node: kernel.resolveNode(body.node, plate.document) }]);
     assert.equal(result.ok, true, `${body.name}: ${result.error}`);
-    assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, body.name);
+    // The lid's inlay is the ring corner and the scales in it, in pieces by design.
+    if (body.name !== "Lid inlay, accent colour") assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, body.name);
     const v = result.mesh.vertices, m = body.m, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < v.length; i += 3) for (let r = 0; r < 3; r++) {
       const w = m[r] * v[i] + m[4 + r] * v[i + 1] + m[8 + r] * v[i + 2] + m[12 + r];
@@ -854,7 +855,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const [a, b] = [boxes[i], boxes[j]];
     // The lid's inlay lies in its own lid corner by design.
-    if ([a.name, b.name].includes("Lid inlay, accent colour") && [a.name, b.name].includes("Top-Panel-Slots")) continue;
+    if ([a.name, b.name].includes("Lid inlay, accent colour") && [a.name, b.name].includes("Top-Panel-Fan-120")) continue;
     assert.ok(a.hi[0] < b.lo[0] || b.hi[0] < a.lo[0] || a.hi[1] < b.lo[1] || b.hi[1] < a.lo[1], `${a.name} and ${b.name} overlap on the plate`);
   }
   // The strip lies on its 6.9 mm bevel: 30 mm long along Y, 7.07 mm up to the key tip (2.47 + 4.6).
@@ -1476,7 +1477,8 @@ test("every test print fits one plate, the grommet fit included", () => {
     // The lid set prints the lid's corner top face down with its inlay, both bodies turned together.
     const lid = calibrationPlan(ids, ["lid"]);
     assert.ok(lid.operations.some(op => op.target === "lid-part" && op.rotation?.[0] === 180));
-    assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent-inlay,lid-part");
+    assert.ok(!lid.operations.some(op => op.type === "holePattern"), "no grille pattern on the corner");
+    assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent,lid-part");
     // The grommet fit needs no STEP.
     const set = calibrationPlan({}, ["grommet"]);
     assert.deepEqual(["grommet", "grommet-slice"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
@@ -1503,17 +1505,45 @@ test("the lid's accent is a flush colour inlay in its first layers, not a groove
   return import("../shared/minirack.js").then(({ ACCENT, bevelledPlan, rackAssemblyPlan, planRack, lines }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
     const lid = bevelledPlan("Top-Panel-Fan-120", ids, { accent: true });
-    const inlay = lid.primitives.find(p => p.id === "accent-inlay");
+    const inlay = lid.primitives.find(p => p.id === "accent-inlay"), body = lid.operations.find(op => op.id === "accent");
     // Three 0.2 mm layers from the top face (the first ones on the bed), 4 lines wide, flush.
     assert.equal(ACCENT.depth, 0.6);
     assert.equal(ACCENT.width, lines(4));
     assert.ok(Math.abs(inlay.position[2] + inlay.parameters.h - 4) < 1e-9 && Math.abs(inlay.parameters.h - ACCENT.depth) < 1e-9);
-    // Cut from the lid and kept as the second body.
-    assert.ok(lid.operations.some(op => op.id === "cut-accent-inlay" && op.operation === "cut" && op.keepTool));
-    assert.equal(inlay.name, "Lid inlay, accent colour");
+    // Ring and scales are one body, cut from the lid and kept as the second body.
+    assert.ok(lid.operations.some(op => op.id === "cut-accent" && op.operation === "cut" && op.keepTool));
+    assert.equal(body.name, "Lid inlay, accent colour");
+    assert.deepEqual(body.members, ["accent-inlay", "scales"]);
     assert.ok(!lid.primitives.some(p => /groove/.test(p.id)));
     // No separate ring to print any more.
     assert.ok(!planRack({ counts: { rpi4b: 1 }, fan: true }).corners.some(part => part.id === "corner-accent"));
     assert.ok(rackAssemblyPlan(planRack({ counts: { rpi4b: 1 }, fan: true }), ids).primitives.some(p => /accent-inlay$/.test(p.id)));
+  });
+});
+
+test("the fan lid's scales fade from the grille to the corners and keep clear of everything", () => {
+  return import("../shared/minirack.js").then(({ SCALES, ACCENT, LID_GRILLE, BRIDGE, SCREW_SINK, scalePoints, bevelledPlan }) => {
+    const points = scalePoints(), reach = w => w / Math.sqrt(3), edge = 106 - ACCENT.inset - ACCENT.width - SCALES.gap;
+    assert.ok(points.length > 30 && points.length * 1 + 20 <= 128, `${points.length} scales a quarter`);
+    // Biggest at the grille, smaller outward.
+    const meanR = w => { const own = points.filter(p => p[2] === w); return own.reduce((s, [x, y]) => s + Math.hypot(x, y), 0) / own.length; };
+    const used = SCALES.sizes.filter(w => points.some(p => p[2] === w));
+    used.slice(1).forEach((w, i) => assert.ok(meanR(w) > meanR(used[i]), `${w} mm scales lie outside ${used[i]} mm ones`));
+    for (const [x, y, w] of points) {
+      assert.ok(Math.hypot(x, y) - reach(w) >= LID_GRILLE.fill + SCALES.gap - 1e-9, "clear of the grille");
+      assert.ok(x + w / 2 <= edge + 1e-9 && y + reach(w) <= edge + 1e-9, "inside the inlay ring");
+      assert.ok(x - w / 2 >= SCALES.lane - 1e-9 && y - reach(w) >= SCALES.lane - 1e-9, "the quarter keeps off the axes");
+      assert.ok(Math.hypot(x - BRIDGE.at, y - BRIDGE.at) >= SCREW_SINK.countersinkDiameter / 2 + 0.5 + SCALES.gap + reach(w) - 1e-9, "clear of the corner screw");
+      assert.ok(Math.hypot(x - 52.5, y - 52.5) >= SCALES.fanSink / 2 + SCALES.gap + reach(w) - 1e-9, "clear of the fan screw");
+      assert.ok(Math.hypot(x - 99.5, y - 99.5) >= 1.6 + SCALES.gap + reach(w) - 1e-9, "clear of the corner wire hole");
+    }
+    for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
+      const [x, y, w] = points[i], [u, v, z] = points[j];
+      assert.ok(Math.hypot(x - u, y - v) >= reach(w) + reach(z) + SCALES.web - 1e-9, "the web between scales");
+    }
+    // Only the fan lid gets them, and the rack assembly leaves them out.
+    const ids = new Proxy({}, { get: () => "1".repeat(64) });
+    assert.ok(!bevelledPlan("Top-Panel-Slots", ids, { accent: true }).primitives.some(p => /scale/.test(p.id)));
+    assert.ok(!bevelledPlan("Top-Panel-Fan-120", ids, { accent: true, scales: false }).primitives.some(p => /scale/.test(p.id)));
   });
 });
