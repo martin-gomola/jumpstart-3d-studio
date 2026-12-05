@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, accentRingPlan, trimPlan, grommetPlan, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -271,8 +271,8 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const file = `${part.file}.step`, importAsset = part.ring || part.panel || part.strip ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
-      const plan = part.ring ? accentRingPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
+      const file = `${part.file}.step`, importAsset = part.ring || part.trim || part.grommet || part.panel || part.strip ? null : await partAsset(file), ids = { [file]: importAsset?.assetId };
+      const plan = part.ring ? accentRingPlan() : part.trim ? trimPlan(part.trim) : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, ...(importAsset ? { importAssets: [importAsset] } : {}) });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -469,7 +469,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
               {Object.entries(VENT_STYLES).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(vents === value)} disabled={busy}
                 onClick={() => change(() => setVents(value))}><span>{label}</span></button>)}
             </div>
-            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets every half U, so the same print hangs on magnets or on the four corner screws. The back wall over the cable panel always gets bubbles rising from its notches.</p>}
+            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets every half U, so the same print hangs on magnets or on the four corner screws. The back wall over the cable panel always gets the thermal gradient, framed by an accent trim.</p>}
           </section>
           {!error && plan.warnings.length > 0 && <section className="drawer-section" aria-label="Power and wiring">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="plug">Power &amp; wiring</Labelled></h3></div>
@@ -485,7 +485,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             <ul className="rack-parts" aria-label="Generated parts to preview">
               {[...plan.trays.map(tray => ({ id: tray.id, ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "starter tray with device stops, print floor down", blocked: !clearanceValid, open: () => previewTray(tray.id) })),
                 ...plan.covers.map(cover => ({ id: cover.id, ref: cover.id, name: cover.name, qty: cover.qty, note: "closes the face window over the device, clips in from the front, back face down", blocked: !clearanceValid, open: () => previewCover(cover) })),
-                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, bubbles rise from the cable notches, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
+                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, vents grow toward the top, groove for the accent trim, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
                 ...(plan.passthrough ? [{ id: plan.passthrough.id, ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "same plate as the shells, outer face down", open: () => previewShell(plan.passthrough, true) }] : []),
                 ...plan.corners.map(part => ({ id: part.id, ref: part.id, name: part.name, qty: part.qty, note: part.note, open: () => previewCorner(part) }))]
                 .map(row => <li key={row.ref} className="rack-part" data-selected={String(preview?.id === row.id)}>

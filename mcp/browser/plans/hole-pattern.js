@@ -79,7 +79,9 @@ function projectedFace(data, face, angle) {
   };
 }
 
-function findFace(body, data, direction) {
+// Every flat face facing `direction` at the body's far side in that direction, largest first. A
+// groove that encloses a field (a trim frame) leaves several there; the caller picks among them.
+function findFaces(body, data, direction) {
   const d = dirs[direction];
   const found = [];
   for (let i = 0; i < data.faceInfo.length; i++) {
@@ -102,7 +104,7 @@ function findFace(body, data, direction) {
     }
     return sum;
   };
-  return tied.sort((a, b) => area(b.index) - area(a.index))[0].index;
+  return tied.sort((a, b) => area(b.index) - area(a.index)).map((entry) => entry.index);
 }
 
 function outerRadius(hole) {
@@ -166,14 +168,25 @@ function spotsOnFace(frame, layout, radius) {
 }
 
 export function buildHolePattern(body, data, pattern) {
-  const face = findFace(body, data, pattern.face);
-  const frame = projectedFace(data, face, pattern.layout.type === "grid" ? pattern.layout.angle : 0);
   const shape = pattern.shape || { type: "round" };
   const hole = pattern.hole;
   const radius = shape.type === "round" ? outerRadius(hole) : shapeRadius(shape);
   // `up` is a world direction; the face frame lives in the body's own coordinates.
   const m = body.m, upLocal = pattern.layout.up && unit([0, 4, 8].map((k) => dot([m[k], m[k + 1], m[k + 2]], dirs[pattern.layout.up])));
-  const layout = spotsOnFace(frame, { ...pattern.layout, upLocal, kind: hole?.kind || "simple" }, radius);
+  // Of the faces level at the far side, the one that takes the most holes; the largest on a tie.
+  let face, frame, layout, failure;
+  for (const index of findFaces(body, data, pattern.face)) {
+    try {
+      const candidate = projectedFace(data, index, pattern.layout.type === "grid" ? pattern.layout.angle : 0);
+      const spots = spotsOnFace(candidate, { ...pattern.layout, upLocal, kind: hole?.kind || "simple" }, radius);
+      if (!layout || spots.positions.length > layout.positions.length) [face, frame, layout] = [index, candidate, spots];
+    } catch (error) {
+      // Only "none fit here" moves on to the next face; any other error is the pattern's own.
+      if (!/^No holes fit/.test(error.message)) throw error;
+      failure ??= error;
+    }
+  }
+  if (!layout) throw failure;
   if (shape.type !== "round") return buildShapedPattern(data, pattern, frame, face, layout, shape);
   const tapped = hole.kind === "tapped";
   return {

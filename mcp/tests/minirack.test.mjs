@@ -31,7 +31,7 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   const qty = Object.fromEntries(plan.corners.filter(part => part.chamfer).map(part => [`${part.file}.step`, part.qty]));
   assert.equal(qty["Tray-0.5U-RPi4x2.step"], 2);
   assert.equal(qty["Structure-Col-4U.step"], undefined);
-  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["corner-strip", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["corner-accent", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty])]);
+  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["corner-strip", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["corner-accent", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty]), ["cable-grommet", 1]]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
   assert.equal(qty["Top-Panel-Fan-120.step"], undefined);
   assert.equal(qty["Panel-1U-Solid.step"], 2); // the cable panel is generated, so it is not a stock part
@@ -974,7 +974,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
 });
 
 test("one-piece sides are the default and carry magnet pockets beside the screw holes", async () => {
-  const { MAGNET, PLATE, lines, magnetLevels, planRack, panelPlan, shellPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
+  const { MAGNET, PLATE, lines, magnetLevels, planRack, panelPlan, shellPlan, columnPlan, rackAssemblyPlan, GRADIENT, TRIM } = await import("../shared/minirack.js");
   const FRAME_PANEL = 4;
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   assert.equal(plan.shell, "mono");
@@ -999,12 +999,27 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   for (const z of [mid - up, mid + up, ...magnetLevels(run.z, run.units).map(slotZ)]) assert.ok(spans.some(([lo, hi]) => z - lo >= PLATE.pad / 2 - 1e-6 && hi - z >= PLATE.pad / 2 - 1e-6), `no pad at ${z}`);
   // Thin walls are whole extrusion lines for the 0.4 mm nozzle: 0.42 outer, 0.45 inner.
   assert.deepEqual([lines(4), lines(6), PLATE.rim, PLATE.field], [1.74, 2.64, 2.64, 1.6]);
-  // The back over the passthrough rises in bubbles from its notches, one column per port.
+  // The back over the passthrough carries the thermal gradient: the hexes grow toward the top, every
+  // hole stays inside the trim frame, and the web between neighbours stays 2 mm.
   const back = plan.shells.find(run => run.side === "back");
   assert.equal(back.ports, 1);
-  const bubbles = shellPlan(back, ids, { angle: 180 }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id));
-  const lowest = bubbles.flatMap(op => op.layout.points.map(p => [...p, op.width])).sort((a, b) => a[1] - b[1])[0];
-  assert.ok(Math.abs(lowest[0]) < 1e-9 && lowest[2] === 8, `the biggest bubble sits on the notch: ${lowest}`);
+  const backPlan = shellPlan(back, ids, { angle: 180 });
+  const holes = backPlan.operations.filter(op => op.type === "holePattern" && /vents/.test(op.id)).flatMap(op => op.layout.points.map(([x, y]) => ({ x, y, w: op.width })));
+  assert.deepEqual([...new Set(holes.map(h => h.w))].sort((a, b) => a - b), GRADIENT.sizes);
+  const meanY = w => holes.filter(h => h.w === w).reduce((sum, h) => sum + h.y, 0) / holes.filter(h => h.w === w).length;
+  GRADIENT.sizes.slice(1).forEach((w, i) => assert.ok(meanY(w) > meanY(GRADIENT.sizes[i]), `${w} mm hexes sit above ${GRADIENT.sizes[i]} mm`));
+  assert.ok(GRADIENT.pitch - GRADIENT.sizes.at(-1) >= 2, "the 2 mm web");
+  const frameInner = SHELL.width / 2 - TRIM.inset - TRIM.width;
+  assert.ok(holes.every(h => Math.abs(h.x) + h.w / Math.sqrt(3) <= frameInner - GRADIENT.gap + 1e-9), "every hole inside the trim frame");
+  // The trim groove replaces the shadow grooves on the back wall and on the cable panel.
+  assert.ok(backPlan.operations.some(op => op.id === "cut-trim-groove"));
+  assert.ok(!backPlan.primitives.some(p => p.id === "groove"));
+  assert.ok(!passthroughPlan({ z: 0, ports: 1 }, ids).primitives.some(p => p.id === "groove"));
+  assert.ok(shellPlan(plan.shells[0], ids, { angle: -90 }).primitives.some(p => p.id === "groove"), "the side walls keep theirs");
+  // The rack assembly shows the trim in place instead of cutting its groove: the same two boxes.
+  const inlay = shellPlan(back, ids, { angle: 180, trim: "inlay" });
+  assert.equal(inlay.primitives.filter(p => /^trim-/.test(p.id)).length, 2);
+  assert.ok(!inlay.operations.some(op => op.id === "cut-trim-groove"));
   // The 6U dual-magnet column keeps its 8 mm pockets at mid-U, so only whole U lines get a magnet.
   assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * 5 * 3);
   assert.match(plan.hardware.find(entry => entry.id === "magnet").item, /4\.05 × 1\.68/);
@@ -1370,4 +1385,54 @@ test("the parts and shopping lists split into table columns", async () => {
   const cost = costRows(plan, 500).rows;
   assert.deepEqual([cost[0].name, cost[0].qty], ["Filament", 0.5]);
   assert.deepEqual(["name", "spec", "use"].map(key => cost.find(entry => entry.id === "screw-flange")[key]), ["M3 × 10 countersunk screw", "ISO 10642 / DIN 7991", "cap flanges into the columns, flush"]);
+});
+
+test("the back trim and the cable grommet print flat in the accent colour and fit their part", { timeout: 180000 }, async t => {
+  const { TRIM, GROMMET, CABLE, printFit, trimPlan, grommetPlan, lines, planRack } = await import("../shared/minirack.js");
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
+  const back = plan.shells.find(run => run.ports);
+  // Both are listed once the rack has a cable panel, the grommet once per notch.
+  assert.deepEqual(plan.corners.filter(part => part.trim || part.grommet).map(part => [part.id, part.qty]), [["back-trim", 1], ["cable-grommet", plan.passthrough.ports]]);
+  // Trim: as wide as the groove less the slide fit per side, four lines wide, and its bed side stepped
+  // in against elephant's foot (print-design, bed edges), as the groove's mouth flares out.
+  assert.equal(TRIM.fit, printFit("slide"));
+  assert.equal(TRIM.width, lines(4));
+  assert.ok(TRIM.step >= 0.4 && TRIM.mouth.flare > 0 && TRIM.mouth.depth >= TRIM.step, "stepped frame, flared mouth");
+  const trim = trimPlan(back), top = trim.primitives.find(p => p.id === "trim"), step = trim.primitives.find(p => p.id === "trim-step");
+  assert.equal(step.position[2], 0);
+  assert.ok(Math.abs(top.parameters.w - step.parameters.w - 2 * TRIM.step) < 1e-9, "the bed side steps in");
+  assert.ok(Math.abs(top.position[2] + top.parameters.h - (TRIM.depth + TRIM.proud)) < 1e-9, "stands proud of the face");
+  // 4 layers stay under the groove in the 1.6 mm field.
+  assert.ok(1.6 - TRIM.depth >= 0.8);
+  // Grommet: the web lines the notch at the seat fit, the flange covers the plate, and the lip's
+  // underside rises at 45 degrees (print-design, overhangs).
+  assert.equal(GROMMET.fit, printFit("seat"));
+  assert.equal(GROMMET.web, lines(4));
+  const grommet = grommetPlan(), lip = grommet.sketches.find(sk => sk.id === "grommet-lip-profile").profile.points;
+  const [, base, tip] = lip;
+  assert.ok(Math.abs((tip[1] - base[1]) - (tip[0] - base[0])) < 1e-9, "45 degree lip underside");
+  assert.ok(Math.abs(base[1] - (GROMMET.face + 4 + 0.1)) < 1e-9, "the lip clears the plate's back face");
+  const web = grommet.sketches.find(sk => sk.id === "grommet-web-profile").profile.points;
+  assert.ok(Math.abs(Math.max(...web.map(p => p[0])) - (CABLE.width / 2 - GROMMET.fit)) < 1e-9, "web at the seat fit in the notch");
+  // Both build as one piece in the kernel.
+  const dir = await mkdtemp(join(tmpdir(), "jumpstart-trim-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = join(dir, "kernel.cjs");
+  await build({
+    stdin: { contents: 'export { initKernel, buildBodies } from "./src/kernel.js"; export { resolveNode } from "./src/store.js";', resolveDir: root },
+    bundle: true, platform: "node", format: "cjs", outfile: output, logLevel: "error",
+    alias: { replicad: join(root, "third_party/replicad/src/index.ts"), "opentype.js": join(root, "third_party/opentype.js/dist/opentype.module.js"),
+      flatbush: join(root, "third_party/flatbush/index.js"), flatqueue: join(root, "third_party/flatqueue/index.js") },
+  });
+  const kernel = createRequire(import.meta.url)(output);
+  await kernel.initKernel(opencascade, gunzipSync(await readFile(join(root, "src/occt-gz.wasm"))));
+  for (const part of [trim, grommet]) {
+    const doc = { id: part.name, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} };
+    const compiled = buildModelPlan(doc, part);
+    assert.equal(compiled.document.bodies.length, 1, part.name);
+    const [body] = compiled.document.bodies;
+    const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, part.name);
+  }
 });
