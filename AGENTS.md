@@ -49,6 +49,14 @@ part: choose the print pose, give every standing wall a root fillet or gusset,
 chamfer mating bottom edges, and add a test for each rule the part relies on.
 A rule left out needs a comment saying why.
 
+## Versioning
+
+Bump the Studio patch version with every new feature or changed printed part,
+in the same commit: `package.json`, `package-lock.json`,
+`mcp/plugin/.codex-plugin/plugin.json`, the three `serverInfo` versions in
+`mcp/server/server.mjs` and the README badge. Installed plugins and open tabs
+key their caches on it, so an unbumped change can stay hidden.
+
 ## Verification
 
 Build with `npm run build`. Run `npm test` when a change affects code contracts,
