@@ -90,10 +90,10 @@ export const BLANK_UNITS = [0.5, 1];
 
 
 // Outside size of the assembled rack (mm) for a column height in U: the floor under the bottom cap, the
-// caps, the slots, the lid and its accent ring. The rubber feet add `feet` below.
+// caps, the slots and the lid (its accent is a flush inlay). The rubber feet add `feet` below.
 export function rackSize(units) {
   const lidTop = FRAME.slotBase + units * MICROLAB.unit + FRAME.capGap + FRAME.capHeight + FRAME.panel;
-  return { width: MICROLAB.footprint, depth: MICROLAB.footprint, height: Math.round((lidTop + ACCENT.proud + FRAME.panel) * 10) / 10, feet: FEET.height };
+  return { width: MICROLAB.footprint, depth: MICROLAB.footprint, height: Math.round((lidTop + FRAME.panel) * 10) / 10, feet: FEET.height };
 }
 
 // The default stack, bottom up: supply first (heaviest), then the switch, then compute, Pis two to a tray.
@@ -305,8 +305,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
       note: `the bevelled corner, slides down the column's groove before the top cap goes on, print bevel face down${column.units * MICROLAB.unit > 200 ? ", corner to corner on the plate" : ""}` });
     corners.push({ id: "corner-cap", file: "Structure-Cap-v2", qty: 2, feet: true, name: "Cap", note: "Structure-Cap-v2, bevelled, M4 holes for the feet, countersunk flange screws, a shaft beside each to drop its M3 nut in, print as modelled, wide face down" });
     corners.push({ id: "corner-lid", file: fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", qty: 1, accent: true,
-      name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, print top face down` });
-    corners.push({ id: "corner-accent", qty: 1, ring: true, name: "Accent ring", note: "print flat in the accent colour, press into the lid's groove" });
+      name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, accent inlay in its first 3 layers (assemble both bodies, inlay on the accent filament), print top face down` });
     corners.push({ id: "corner-floor", file: "Top-Panel-Slots", qty: 1, feet: true, name: "Floor", note: "Top-Panel-Slots, bevelled, M4 holes for the feet, print top face down" });
     if (panels2U.length) corners.push({ id: "panel-2u", qty: panels2U.length, panel: true,
       name: "Panel 2U, screws or magnets", note: "solid plate, 4 corner screws, magnet pockets every half U, print outer face down" });
@@ -1087,18 +1086,13 @@ function cornerTrim(id, inset = 0) {
   const w = (MICROLAB.footprint - CORNER.bevel - inset * Math.SQRT2) * Math.SQRT2;
   return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
 }
-// The accent is its own ring, printed flat in the accent colour and pressed into a groove in the
-// lid's top face, so the lid prints face down with no filament change. The ring traces the bevelled
-// outline `inset` in from the edge and stands `proud` above the lid; `fit` is the clearance on each
-// side of the groove, the material's slide fit: the ring runs 830 mm round, too long to press at the
-// seat fit. The lid is 4 mm thick only in its outer 10 mm and has a screw hole
-// 6.5 mm in from each corner, so the groove keeps a 1.2 mm lip outside and 1.7 mm to those holes.
-// The ring is 4 extrusion lines wide, so it prints as solid perimeters with no gap between them.
-// The lid prints top face down, so the groove's floor is a ceiling on the bed: a flat one 1.86 mm wide
-// is a bridge, and it did not print clean. Past `depth` the groove narrows `step` per side every
-// `step` deeper, 45 degrees from the bed, like a teardrop hole (print-design, horizontal holes), until
-// it closes. The ring, wider than the first step, sits on its shoulders exactly `depth` down.
-export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, step: 0.2, get fit() { return printFit("slide"); } };
+// The accent is a colour inlay in the lid's top face: the lid prints top face down, so the inlay is its
+// first `depth` of layers (3 at 0.2 mm), printed in the accent colour by a filament change and flush
+// with the face. No groove to bridge, no ring to press in, no fit. It traces the bevelled outline `inset`
+// in from the edge, 4 extrusion lines wide, so it prints as solid perimeters; the lid's corner screw
+// holes stay 1.7 mm clear of it. Two bodies, the lid cut by the inlay and the inlay itself: in Bambu
+// Studio assemble them into one object and give the inlay the second filament.
+export const ACCENT = { inset: 1.3, width: lines(4), depth: 0.6 };
 function ring(prefix, outer, inner, h, base) {
   const primitives = [], operations = [];
   const shape = (id, inset, height, z) => {
@@ -1111,19 +1105,8 @@ function ring(prefix, outer, inner, h, base) {
   operations.push({ id: `cut-${prefix}-hole`, type: "combine", target: prefix, tool: `${prefix}-hole`, operation: "cut" });
   return { primitives, operations, id: prefix };
 }
-// `top` is the lid's top face. One tool: the groove and its stepped ceiling.
-function accentGroove(prefix, top) {
-  const a = ACCENT, id = `${prefix}accent-groove`, outer = a.inset - a.fit, inner = a.inset + a.width + a.fit;
-  const parts = [ring(id, outer, inner, a.depth + 1, top - a.depth)];
-  for (let k = 1; inner - outer - 2 * k * a.step > 0; k++)
-    parts.push(ring(`${id}-step-${k}`, outer + k * a.step, inner - k * a.step, a.step + 0.01, top - a.depth - k * a.step));
-  return { primitives: parts.flatMap(part => part.primitives), id: `${id}-set`,
-    operations: [...parts.flatMap(part => part.operations), { id: `${id}-set`, type: "group", members: parts.map(part => part.id), operation: "union" }] };
-}
-export function accentRingPlan({ prefix = "", top = FRAME.panel } = {}) {
-  const built = ring(`${prefix}accent-ring`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth + ACCENT.proud, top - ACCENT.depth);
-  return { name: "Microlab lid accent ring", mode: "advanced", source: source("accentRingPlan"), primitives: built.primitives, operations: built.operations };
-}
+// The inlay for a lid whose top face is at `top`: one ring body, cut from the lid and kept.
+const accentInlay = (prefix, top) => ring(`${prefix}accent-inlay`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth, top - ACCENT.depth);
 // The lid and the floor are Top-Panel parts, printed top face down. Each has four screw counterbores,
 // 6 mm across and 3 mm deep from the top face, at (±89.55, ±89.55) (measured in the STEP), over a 1 mm
 // web with a 3.2 mm hole. Top face down, that web's underside is a ring hanging over the counterbore
@@ -1269,8 +1252,7 @@ export function lidGrillePoints() {
 }
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
-// `groove` false leaves the accent groove uncut: the rack assembly shows the ring standing in it.
-export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true, groove: cutGroove = true } = {}) {
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
@@ -1283,11 +1265,9 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(...flares.primitives); operations.push(...flares.operations);
   }
   if (accent) {
-    if (cutGroove) {
-      const groove = accentGroove(prefix, position[2] + FRAME.panel);
-      primitives.push(...groove.primitives);
-      operations.push(...groove.operations, { id: `cut-${groove.id}`, type: "combine", target, tool: groove.id, operation: "cut" });
-    }
+    const inlay = accentInlay(prefix, position[2] + FRAME.panel);
+    primitives.push(...inlay.primitives.map(p => p.id === inlay.id ? { ...p, name: "Lid inlay, accent colour" } : p));
+    operations.push(...inlay.operations, { id: `cut-${inlay.id}`, type: "combine", target, tool: inlay.id, operation: "cut", keepTool: true });
     const sinks = lidSinks(prefix, position[2]);
     primitives.push(...sinks.primitives);
     operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
@@ -1487,6 +1467,7 @@ export const CALIBRATION = {
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
+  lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
   grommet: { name: "Cable grommet fit", note: "a cable grommet with a 40 mm slice of the cable panel round its notch, at the real profiles and fits: squeeze it, it clicks in and holds. About 6 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
@@ -1517,6 +1498,11 @@ export function fitGaugePlan(x = 0) {
 // The Cable grommet fit test set, flat on the bed from `x`: the grommet, flange down, and the cable
 // panel round one notch, outer face down as it prints, at its full 4 mm.
 export const GROMMET_COUPON = { slice: 40, sliceDepth: 24 };
+// The Lid accent inlay set: how much of the lid's corner it keeps, and where it starts on the grommet's
+// row when both print.
+export const LID_COUPON = { size: 40, after: 100 };
+// The test sets that need no column and share a row of their own.
+const THIRD_ROW = ["grommet", "lid"];
 function grommetCouponPlan(x) {
   const c = GROMMET_COUPON, W = CABLE.width, grommet = grommetPlan(x + W / 2 + GROMMET.flange);
   const sliceX = x + W + 2 * GROMMET.flange + 6 + c.slice / 2, corners = W * 2 / Math.sqrt(3);
@@ -1535,7 +1521,7 @@ const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
 export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file = "Structure-Col-4U") {
   const asset = assetIds[`${file}.step`];
-  if (!asset && ids.some(id => id !== "fit" && id !== "grommet")) throw new Error(`Missing ${file}.step.`);
+  if (!asset && ids.some(id => !["fit", "grommet", "lid"].includes(id))) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
   const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
@@ -1549,8 +1535,24 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     // A row of its own, under the others when there are any: the plate is long enough already.
     const set = grommetCouponPlan(0);
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...set[key]);
-    if (ids.some(id => id !== "grommet")) for (const target of set.bodies) move(target, [0, -2 * CALIBRATION_ROW, 0]);
+    if (ids.some(id => !THIRD_ROW.includes(id))) for (const target of set.bodies) move(target, [0, -2 * CALIBRATION_ROW, 0]);
   }
+  if (ids.includes("lid")) {
+    // A 40 mm corner of the lid as it prints, with its inlay, on the grommet's row: both bodies cut off
+    // square and turned top face down together (a half turn about X takes (x, y, z) to (x, -y, -z)).
+    const lid = bevelledPlan("Top-Panel-Slots", assetIds, { prefix: "lid-", accent: true });
+    const c = LID_COUPON, corner = -MICROLAB.footprint / 2 + c.size / 2, row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
+    const x0 = (ids.includes("grommet") ? c.after : 0) + c.size / 2;
+    for (const key of ["primitives", "operations"]) plan[key].push(...lid[key]);
+    plan.primitives.push({ id: "lid-window", kind: "box", parameters: { w: c.size, d: c.size, h: FRAME.panel + 2 }, position: [corner, corner, -1] });
+    plan.operations.push({ id: "keep-lid-inlay-window", type: "combine", target: "lid-accent-inlay", tool: "lid-window", operation: "intersect", keepTool: true },
+      { id: "keep-lid-window", type: "combine", target: "lid-part", tool: "lid-window", operation: "intersect" });
+    for (const target of ["lid-part", "lid-accent-inlay"]) {
+      move(target, [0, 0, 0], [180, 0, 0]);
+      move(target, [x0 - corner, row - c.size / 2 + corner, FRAME.panel]);
+    }
+  }
+
   if (ids.includes("corner")) {
     const coupon = cornerCouponPlan(assetIds, file);
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...coupon[key]);
@@ -1938,11 +1940,10 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const panels = [], footed = [], covers = [];
   let cableRun = null, backShell = null;
   for (const part of edgeParts(plan)) {
-    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false, groove: false });
+    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false });
     take(built);
     if (isTopPanel(part.file) && !part.accent) panels.push({ target: `edge-${n}-part`, bottom: part.position[2] });
     if (part.feet) footed.push(`edge-${n}-part`);
-    if (part.accent) { const ringed = accentRingPlan({ prefix: `edge-${n}-`, top: part.position[2] + FRAME.panel }); primitives.push(...ringed.primitives); operations.push(...ringed.operations); }
   }
 
   const columnTargets = [];

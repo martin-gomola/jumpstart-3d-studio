@@ -31,7 +31,7 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   const qty = Object.fromEntries(plan.corners.filter(part => part.chamfer).map(part => [`${part.file}.step`, part.qty]));
   assert.equal(qty["Tray-0.5U-RPi4x2.step"], 2);
   assert.equal(qty["Structure-Col-4U.step"], undefined);
-  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["corner-strip", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["corner-accent", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty]), ["cable-grommet", 1]]);
+  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["corner-strip", 4], ["Structure-Cap-v2", 2], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty]), ["cable-grommet", 1]]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
   assert.equal(qty["Top-Panel-Fan-120.step"], undefined);
   assert.equal(qty["Panel-1U-Solid.step"], 2); // the cable panel is generated, so it is not a stock part
@@ -122,11 +122,12 @@ test("generated trays build as one connected solid on the Microlab starter tray"
       if (across !== null) face.push([SHELL.width / 2 - across, p[2]]);
       for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); }
       diagonal = Math.max(diagonal, Math.abs(p[0]) + Math.abs(p[1]));
-      // Above the lid's top face only the separate accent ring exists, in its groove by the edge.
-      if (p[2] > lidTop + 0.01) {
-        above++;
+      // The accent is an inlay, flush: nothing stands above the lid's top face.
+      if (p[2] > lidTop + 0.01) above++;
+      // The inlay body lies in the lid's top face, round its edge.
+      if (body.name === "Lid inlay, accent colour") {
         const fromEdge = Math.min(106 - Math.max(Math.abs(p[0]), Math.abs(p[1])), (212 - CORNER.bevel - Math.abs(p[0]) - Math.abs(p[1])) / Math.SQRT2);
-        assert.ok(fromEdge > ACCENT.inset - 0.01 && fromEdge < ACCENT.inset + ACCENT.width + 0.01, `${body.name} has material above the lid ${fromEdge} mm in from the edge`);
+        assert.ok(fromEdge > ACCENT.inset - 0.01 && fromEdge < ACCENT.inset + ACCENT.width + 0.01 && p[2] > lidTop - ACCENT.depth - 0.01, `inlay ${fromEdge} mm in from the edge at ${p[2]}`);
       }
     }
     // Every vertical edge is one 45 degree bevel: nothing, cap or lid included, sits outside it.
@@ -138,12 +139,13 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     if (body.name === "Cable grommet") { assert.ok(hi[1] - 106 <= 1.2 + 1e-6, `grommet proud by ${hi[1] - 106}`); continue; }
     for (let k = 0; k < 3; k++) { world.min[k] = Math.min(world.min[k], lo[k]); world.max[k] = Math.max(world.max[k], hi[k]); }
   }
-  assert.ok(above > 0, "the lid carries an accent ring");
-  assert.equal(assembly.document.bodies.length, 27); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the accent ring, 4 trays, the switch's notch cover, 8 side panels, the cable grommet
+  assert.equal(above, 0, "nothing stands above the lid");
+  assert.ok(assembly.document.bodies.some(body => body.name === "Lid inlay, accent colour"));
+  assert.equal(assembly.document.bodies.length, 27); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the lid inlay, 4 trays, the switch's notch cover, 8 side panels, the cable grommet
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
-  assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.proud)) < 0.2, `height ${world.max[2]}`);
-  // The size the Studio shows is the built rack's, floor to accent ring.
+  assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4)) < 0.2, `height ${world.max[2]}`);
+  // The size the Studio shows is the built rack's, floor to lid.
   assert.ok(Math.abs(rack.size.height - (world.max[2] - world.min[2])) < 0.2, `size ${rack.size.height} vs ${world.max[2] - world.min[2]}`);
   // Columns span both caps; each front part stays between the caps.
   for (const column of boxes["Structure-Col-4U"]) assert.ok(Math.abs(column.lo[2] - 5) < 0.1 && column.hi[2] > 203.5);
@@ -641,7 +643,7 @@ test("the stack can be reordered: add in weight order or at a gap, fill a Pi tra
   assert.match(planRack({ stack: stackMove(stack, 0, 2) }).orderWarning, /supply sits above 1 lighter shelf\. Put it on the bottom shelf/);
   assert.equal(planRack({ stack: [{ id: "blank", units: 0.5 }, ...stack] }).orderWarning, null);
   // The rack's outer size follows the columns the stack needs.
-  assert.deepEqual([plan.size.height, planRack({ stack: [...stack, { id: "blank", units: 1 }, { id: "zboxCI325", devices: 1 }] }).size.height], [236.9, 325.9]);
+  assert.deepEqual([plan.size.height, planRack({ stack: [...stack, { id: "blank", units: 1 }, { id: "zboxCI325", devices: 1 }] }).size.height], [236.3, 325.3]);
   // Taking one Pi off a full tray leaves the tray; the last one takes the shelf.
   assert.deepEqual(ids(stackRemove(stackRemove(stack, 1), 1)), ["lrs75 1", "rpi4b 2", "flexMini 1"]);
   assert.deepEqual(ids(stackRemove(gapped, 2)), ids(stack));
@@ -835,7 +837,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     kernel.setAsset(plateIds[file], "step", new Uint8Array(part));
   }
   const plate = buildModelPlan({ ...doc, id: "plate", assets: plateAssets }, calibrationPlan(plateIds));
-  assert.equal(plate.document.bodies.length, 17); // fit gauge bar and key, grommet, notch slice, column slice, three strips, lying slice, nut block, plate, floor and cap foot points, joint column end and cap corner, two magnet pieces
+  assert.equal(plate.document.bodies.length, 19); // fit gauge bar and key, grommet, notch slice, lid corner and ring corner, column slice, three strips, lying slice, nut block, plate, floor and cap foot points, joint column end and cap corner, two magnet pieces
   const boxes = [];
   for (const body of plate.document.bodies) {
     const [result] = kernel.buildBodies([{ id: `plate-${body.id}`, rev: `plate-${body.id}`, node: kernel.resolveNode(body.node, plate.document) }]);
@@ -851,6 +853,8 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   }
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const [a, b] = [boxes[i], boxes[j]];
+    // The lid's inlay lies in its own lid corner by design.
+    if ([a.name, b.name].includes("Lid inlay, accent colour") && [a.name, b.name].includes("Top-Panel-Slots")) continue;
     assert.ok(a.hi[0] < b.lo[0] || b.hi[0] < a.lo[0] || a.hi[1] < b.lo[1] || b.hi[1] < a.lo[1], `${a.name} and ${b.name} overlap on the plate`);
   }
   // The strip lies on its 6.9 mm bevel: 30 mm long along Y, 7.07 mm up to the key tip (2.47 + 4.6).
@@ -935,7 +939,8 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     kernel.setAsset(lidId, "step", new Uint8Array(lidBytes));
     const lidDoc = { ...doc, id: "lid", assets: { [lidId]: { kind: "step", name: "Top-Panel-Fan-120.step", data: "" } } };
     const lid = buildModelPlan(lidDoc, bevelledPlan("Top-Panel-Fan-120", { "Top-Panel-Fan-120.step": lidId }, { accent: true }));
-    const [lidBuilt] = kernel.buildBodies([{ id: "lid", rev: "lid", node: kernel.resolveNode(lid.document.bodies[0].node, lid.document) }]);
+    const lidBody = lid.document.bodies.find(body => body.name !== "Lid inlay, accent colour");
+    const [lidBuilt] = kernel.buildBodies([{ id: "lid", rev: "lid", node: kernel.resolveNode(lidBody.node, lid.document) }]);
     assert.equal(lidBuilt.ok, true, lidBuilt.error);
     assert.equal(inspectTriangleMesh(lidBuilt.mesh).boundaryEdges, 0);
     V = lidBuilt.mesh.vertices; T = lidBuilt.mesh.triangles;
@@ -948,17 +953,16 @@ test("the corner fit test: strip slides in the column groove with clearance and 
       // The stock hole over the column corner stays open for a wire down the groove.
       assert.equal(column(sx * 99.5, sy * 99.5).length, 0, `lid corner hole at ${sx},${sy}`);
     }
-    // Under the middle of the accent groove the lid ends where its stepped ceiling closes, 45 degrees
-    // up from both walls, not on a flat bridge.
+    // Under the middle of the inlay the lid stops `depth` short of its top face: the inlay fills the rest.
     const { ACCENT: A } = await import("../shared/minirack.js");
-    const mid = column(0, -(106 - A.inset - A.width / 2)), closes = FRAME_PANEL - A.depth - Math.floor((A.width + 2 * A.fit) / (2 * A.step)) * A.step;
-    assert.ok(mid.length === 2 && Math.abs(mid[1] - closes) < 0.05, `groove ceiling ${mid}, expected ${closes}`);
+    const mid = column(0, -(106 - A.inset - A.width / 2));
+    assert.ok(mid.length === 2 && Math.abs(mid[1] - (FRAME_PANEL - A.depth)) < 0.05, `inlay recess ${mid}`);
     // The fan grille: the fill fuses into the top face, so every hex lands whole on it, none dropped,
     // the lid stays one piece, and the fan still gets over half its swept area open.
     const { LID_GRILLE } = await import("../shared/minirack.js");
     assert.equal(inspectTriangleMesh(lidBuilt.mesh).disconnectedComponents, 1);
     const [grille] = lid.pendingHolePatterns.filter(pattern => /grille/.test(pattern.id));
-    const generated = buildHolePattern(lid.document.bodies[0], lidBuilt.mesh, grille);
+    const generated = buildHolePattern(lidBody, lidBuilt.mesh, grille);
     assert.equal(generated.dropped, 0, `grille dropped ${generated.dropped} of ${generated.total}`);
     const open = generated.holes * LID_GRILLE.width ** 2 * Math.sqrt(3) / 2, swept = Math.PI * (60 ** 2 - 20 ** 2);
     assert.ok(open > 0.5 * swept, `grille opens ${Math.round(open)} of ${Math.round(swept)} mm² swept`);
@@ -1345,8 +1349,10 @@ test("stock screw bosses get a 45 degree ring at their roots", { timeout: 300000
   // World-space mesh of the plan's one body, checked to be a single closed piece.
   const mesh = (label, plan) => {
     const built = buildModelPlan({ id: label, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, plan);
-    assert.equal(built.document.bodies.length, 1, label);
-    const body = built.document.bodies[0], m = body.m;
+    // The lid's accent inlay is its own body, in the lid's top face; the bosses are the lid's.
+    const parts = built.document.bodies.filter(entry => entry.name !== "Lid inlay, accent colour");
+    assert.equal(parts.length, 1, label);
+    const body = parts[0], m = body.m;
     const [result] = kernel.buildBodies([{ id: label, rev: label, node: kernel.resolveNode(body.node, built.document) }]);
     assert.equal(result.ok, true, `${label}: ${result.error}`);
     const v = result.mesh.vertices, w = new Float64Array(v.length);
@@ -1467,6 +1473,10 @@ test("every test print fits one plate, the grommet fit included", () => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
     const all = calibrationPlan(ids, Object.keys(CALIBRATION));
     assert.ok(all.sketches.length <= 12, `${all.sketches.length} sketches`);
+    // The lid set prints the lid's corner top face down with its inlay, both bodies turned together.
+    const lid = calibrationPlan(ids, ["lid"]);
+    assert.ok(lid.operations.some(op => op.target === "lid-part" && op.rotation?.[0] === 180));
+    assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent-inlay,lid-part");
     // The grommet fit needs no STEP.
     const set = calibrationPlan({}, ["grommet"]);
     assert.deepEqual(["grommet", "grommet-slice"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
@@ -1489,21 +1499,21 @@ test("the Pi tray's USB windows are closed by a flush skin, Ethernet stays open"
   });
 });
 
-test("the lid's accent groove closes in 45 degree steps, so its bed-side ceiling never bridges", () => {
-  return import("../shared/minirack.js").then(({ ACCENT, bevelledPlan, rackAssemblyPlan, planRack }) => {
+test("the lid's accent is a flush colour inlay in its first layers, not a groove", () => {
+  return import("../shared/minirack.js").then(({ ACCENT, bevelledPlan, rackAssemblyPlan, planRack, lines }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
     const lid = bevelledPlan("Top-Panel-Fan-120", ids, { accent: true });
-    const steps = lid.primitives.filter(p => /accent-groove-step-\d+$/.test(p.id)).sort((p, q) => q.position[2] - p.position[2]);
-    const width = ACCENT.width + 2 * ACCENT.fit;
-    // Each step a layer deeper and a layer narrower per side, until the last is under one step wide.
-    assert.equal(steps.length, Math.ceil(width / (2 * ACCENT.step)) - 1);
-    steps.forEach((p, i) => assert.ok(Math.abs(p.position[2] - (4 - ACCENT.depth - (i + 1) * ACCENT.step)) < 1e-9, `step ${i + 1}`));
-    assert.ok(width - 2 * steps.length * ACCENT.step < 2 * ACCENT.step, "closes in one layer");
-    // The ring, as wide as the first step's shoulders allow, sits on them `depth` down.
-    assert.ok(ACCENT.width > width - 2 * ACCENT.step);
-    assert.ok(lid.operations.some(op => op.id === "cut-accent-groove-set"));
-    // The rack assembly shows the ring standing in an uncut lid.
-    const assembly = rackAssemblyPlan(planRack({ counts: { rpi4b: 1 }, fan: true }), ids);
-    assert.ok(!assembly.primitives.some(p => /accent-groove/.test(p.id)) && assembly.primitives.some(p => /accent-ring$/.test(p.id)));
+    const inlay = lid.primitives.find(p => p.id === "accent-inlay");
+    // Three 0.2 mm layers from the top face (the first ones on the bed), 4 lines wide, flush.
+    assert.equal(ACCENT.depth, 0.6);
+    assert.equal(ACCENT.width, lines(4));
+    assert.ok(Math.abs(inlay.position[2] + inlay.parameters.h - 4) < 1e-9 && Math.abs(inlay.parameters.h - ACCENT.depth) < 1e-9);
+    // Cut from the lid and kept as the second body.
+    assert.ok(lid.operations.some(op => op.id === "cut-accent-inlay" && op.operation === "cut" && op.keepTool));
+    assert.equal(inlay.name, "Lid inlay, accent colour");
+    assert.ok(!lid.primitives.some(p => /groove/.test(p.id)));
+    // No separate ring to print any more.
+    assert.ok(!planRack({ counts: { rpi4b: 1 }, fan: true }).corners.some(part => part.id === "corner-accent"));
+    assert.ok(rackAssemblyPlan(planRack({ counts: { rpi4b: 1 }, fan: true }), ids).primitives.some(p => /accent-inlay$/.test(p.id)));
   });
 });
