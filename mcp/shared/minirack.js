@@ -1586,6 +1586,7 @@ export const CALIBRATION = {
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
   lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay (ring and scales) in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
   tolerance: { name: "Tolerance plate", note: "one 4 mm plate for every fit not measured yet, each size engraved beside it: magnet pockets 4.1 to 4.5, M3 nut traps 5.5 to 5.9 across flats, M3 holes 3.2 to 3.5 and M4 holes 4.3 and 4.5, and the cable notch with a grommet printed beside it. Tell which size fits best in each row. About 20 g" },
+  connector: { name: "Back connector cutouts", note: "a 1.6 mm plate like the cable panel's field, outer face down: the IEC C14 inlet with switch and fuse lying on its side in 46.5 × 27, 47 × 27.5 and 47.5 × 28 mm cutouts, and an RJ45 keystone in 14.5 × 16, 14.8 × 16.3 and 15.1 × 16.6 mm. Snap each in from the outer face: which one clicks and holds without play? If none takes the inlet, measure its body behind the flange. About 20 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
 // The material fit gauge: the corner strip's dovetail without the column, so it costs a few grams and
@@ -1615,7 +1616,7 @@ export function fitGaugePlan(x = 0) {
 // The Lid accent inlay set: how much of the lid's corner it keeps.
 export const LID_COUPON = { size: 40 };
 // The test sets that need no column and take rows of their own under the others.
-const THIRD_ROW = ["lid"];
+const THIRD_ROW = ["lid", "connector"];
 // The Tolerance plate: every fit the rack still takes from a starting value, on one 4 mm plate (the
 // panels' thickness), printed flat, each size engraved under its feature. Rows from the top: magnet
 // pockets (MAGNET.hole), open upward as in a shell; M3 nut traps (NUT_TRAP.flats), as deep as the
@@ -1646,15 +1647,44 @@ function tolerancePlan(x, y = 0) {
   return { bodies: ["tolerance-plate", "grommet"], sketches: grommet.sketches, features: grommet.features, primitives: [...primitives, ...grommet.primitives], operations,
     width: W + 12 + CABLE.width + 2 * GROMMET.flange };
 }
+// The Back connector coupon: cutouts for an IEC C14 inlet with switch and fuse and for RJ45
+// keystones, in the cable panel's 1.6 mm field (PLATE.field), the panel thickness their snap
+// latches are made for. Nothing is measured: the C14 sizes bracket the usual 47 × 27.5 mm snap-in
+// cutout, lying on its side (standing, the module is taller than the 1U panel), and the keystone
+// ones the standard 14.5 × 16 mm. One column per size step, the inlet above the keystone. A rim 6
+// lines wide (PLATE.rim) rises to the panel's 4 mm round the edge to keep the plate flat; it takes
+// no load, so it stands without a root gusset. Printed outer face down like the shells, so each
+// flange seats on the bed face: print-design, bed edges, wants a 45 degree chamfer there, but a box
+// cannot taper, so each cutout opens `relief` wider for its first `relief` mm instead.
+export const CONNECTOR = { c14: [[46.5, 27], [47, 27.5], [47.5, 28]], keystone: [[14.5, 16], [14.8, 16.3], [15.1, 16.6]],
+  pitch: 54, size: [170, 78], relief: 0.4, label: { size: 5, depth: 0.6 } };
+function connectorCouponPlan(x, top) {
+  const c = CONNECTOR, [W, D] = c.size, cx = x + W / 2, cy = top - D / 2, h = FRAME.panel, f = PLATE.field;
+  const primitives = [{ id: "connector-plate", name: "Back connector cutouts", kind: "box", parameters: { w: W, d: D, h }, position: [cx, cy, 0] },
+    { id: "connector-field", kind: "box", parameters: { w: W - 2 * PLATE.rim, d: D - 2 * PLATE.rim, h }, position: [cx, cy, f] }];
+  const tools = ["connector-field"], add = (id, part) => { primitives.push({ id, ...part }); tools.push(id); };
+  const cut = (id, [w, d], px, py, text) => {
+    add(id, { kind: "box", parameters: { w, d, h: h + 2 }, position: [px, py, -1] });
+    add(`${id}-relief`, { kind: "box", parameters: { w: w + 2 * c.relief, d: d + 2 * c.relief, h: c.relief + 1 }, position: [px, py, -1] });
+    add(`${id}-label`, { kind: "text", parameters: { text, size: c.label.size, h: 1 }, position: [px, py - d / 2 - c.label.size / 2 - 2, f - c.label.depth] });
+  };
+  const size = ([w, d]) => `${w}x${d}`; // "×" is not in every engraving font
+  c.c14.forEach((s, i) => cut(`connector-c14-${i + 1}`, s, cx + (i - 1) * c.pitch, cy + D / 2 - PLATE.rim - 4 - s[1] / 2, size(s)));
+  c.keystone.forEach((s, i) => cut(`connector-keystone-${i + 1}`, s, cx + (i - 1) * c.pitch, cy - 15, size(s)));
+  return { primitives, operations: [{ id: "connector-cuts", type: "group", members: tools, operation: "union" },
+    { id: "cut-connector-cuts", type: "combine", target: "connector-plate", tool: "connector-cuts", operation: "cut" }] };
+}
 // The Column joint test set: how much of the column it keeps, and its strip's length.
 export const JOINT = { length: 50, strip: 30 };
 // Pocket sizes the magnet coupon tries, around MAGNET.hole, smallest first.
 export const MAGNET_FITS = [-0.2, -0.1, 0, 0.1, 0.2].map(step => Math.round((MAGNET.hole + step) * 100) / 100);
 const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
-export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file = "Structure-Col-4U") {
+// The back connector coupon is a print of its own: the other tests already fill most of one plan's
+// primitives, so "all" leaves it out, and with too many others it asks to be printed alone.
+export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(id => id !== "connector"), file = "Structure-Col-4U") {
   const asset = assetIds[`${file}.step`];
-  if (!asset && ids.some(id => !["fit", "lid", "tolerance"].includes(id))) throw new Error(`Missing ${file}.step.`);
+  if (!asset && ids.some(id => !["fit", "lid", "tolerance", "connector"].includes(id))) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
   const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
@@ -1667,7 +1697,8 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
 
   if (ids.includes("tolerance")) {
     // A row of its own under the others, as wide as the plate and its grommet.
-    const rows = (ids.some(id => !THIRD_ROW.includes(id) && id !== "tolerance") ? 2 : 0) + (ids.some(id => THIRD_ROW.includes(id)) ? 1 : 0);
+    // The connector coupon runs deeper than a row: it takes the next one too.
+    const rows = (ids.some(id => !THIRD_ROW.includes(id) && id !== "tolerance") ? 2 : 0) + (ids.some(id => THIRD_ROW.includes(id)) ? 1 : 0) + (ids.includes("connector") ? 1 : 0);
     const set = tolerancePlan(TOLERANCE.size[0] / 2, -rows * CALIBRATION_ROW - (rows ? TOLERANCE.top : 0));
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...set[key]);
   }
@@ -1691,6 +1722,12 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     }
   }
 
+  if (ids.includes("connector")) {
+    // On the lid's row, after the lid corner when both print, its top edge level with the lid's.
+    const row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
+    const set = connectorCouponPlan(ids.includes("lid") ? LID_COUPON.size + 10 : 0, row);
+    plan.primitives.push(...set.primitives); plan.operations.push(...set.operations);
+  }
   if (ids.includes("corner")) {
     const coupon = cornerCouponPlan(assetIds, file);
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...coupon[key]);
@@ -1818,6 +1855,7 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     const row = { feet: ["feet-floor", "feet-cap"], nut: ["nut-column", "nut-plate"], joint: ["joint-column", "joint-cap", ...(ids.includes("corner") ? [] : ["joint-strip"])], magnet: ["magnet-plate", "magnet-wall"] };
     for (const target of Object.entries(row).filter(([id]) => ids.includes(id)).flatMap(([, targets]) => targets)) move(target, [-secondRow, -CALIBRATION_ROW, 0]);
   }
+  if (ids.includes("connector") && plan.primitives.length > MCP_PRIMITIVES) throw new Error(`${CALIBRATION.connector.name}: print them with fewer other tests, ${plan.primitives.length} shapes is over the ${MCP_PRIMITIVES} one plate takes.`);
   return plan;
 }
 // The column's M3 nut traps are 5.5 mm across flats, the nut's own size, so a printed trap comes out

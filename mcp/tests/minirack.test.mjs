@@ -1515,7 +1515,9 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
 test("every test print fits one plate, the tolerance plate included", () => {
   return import("../shared/minirack.js").then(({ CALIBRATION, calibrationPlan }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
-    const all = calibrationPlan(ids, Object.keys(CALIBRATION));
+    // The back connector coupon prints on its own: with every other test it says so.
+    assert.throws(() => calibrationPlan(ids, Object.keys(CALIBRATION)), /print them with fewer other tests/);
+    const all = calibrationPlan(ids, Object.keys(CALIBRATION).filter(id => id !== "connector"));
     assert.ok(all.sketches.length <= 12, `${all.sketches.length} sketches`);
     // The lid set prints the lid's corner top face down with its inlay, both bodies turned together.
     const lid = calibrationPlan(ids, ["lid"]);
@@ -1634,4 +1636,27 @@ test("the tolerance plate brackets every fit still taken from a starting value, 
     assert.equal(result.ok, true, `${body.name}: ${result.error}`);
     assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, body.name);
   }
+});
+
+test("the back connector coupon tries three C14 and three keystone cutouts in the cable panel's field", async () => {
+  const { calibrationPlan, CONNECTOR, PLATE, LID_COUPON } = await import("../shared/minirack.js");
+  const plan = calibrationPlan({}, ["connector"]), get = id => plan.primitives.find(p => p.id === id);
+  // The field the latches clip into is the cable panel's, inside a 4 mm rim.
+  assert.equal(get("connector-field").position[2], PLATE.field);
+  for (const [kind, sizes] of [["c14", CONNECTOR.c14], ["keystone", CONNECTOR.keystone]]) sizes.forEach(([w, d], i) => {
+    const cut = get(`connector-${kind}-${i + 1}`), relief = get(`connector-${kind}-${i + 1}-relief`);
+    assert.deepEqual([cut.parameters.w, cut.parameters.d], [w, d]);
+    assert.ok(cut.position[2] < 0 && cut.position[2] + cut.parameters.h > 4, `${kind} ${i + 1} goes through`);
+    // print-design, bed edges: each opening is relieved at the bed face, where its flange seats.
+    assert.ok(Math.abs(relief.parameters.w - w - 2 * CONNECTOR.relief) < 1e-9);
+    assert.ok(Math.abs(relief.position[2] + relief.parameters.h - CONNECTOR.relief) < 1e-9);
+    assert.match(get(`connector-${kind}-${i + 1}-label`).parameters.text, new RegExp(`^${w}x${d}$`));
+  });
+  // With the lid corner on the same row it still fits the X2D's 256 mm bed.
+  assert.ok(LID_COUPON.size + 10 + CONNECTOR.size[0] <= 256);
+  const both = calibrationPlan({}, ["connector", "tolerance"]);
+  assert.ok(both.primitives.some(p => p.id === "tolerance-plate") && both.primitives.some(p => p.id === "connector-plate"));
+  // "All tests" leaves it out: it is a print of its own.
+  const ids = { "Structure-Col-4U.step": "a".repeat(64), "Structure-Cap-v2.step": "b".repeat(64), "Top-Panel-Slots.step": "c".repeat(64), "Top-Panel-Fan-120.step": "d".repeat(64) };
+  assert.ok(!calibrationPlan(ids).primitives.some(p => p.id === "connector-plate"));
 });
