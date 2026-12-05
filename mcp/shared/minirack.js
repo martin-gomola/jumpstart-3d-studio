@@ -229,7 +229,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     for (const run of runs) {
       if (monoSide(run.side)) {
         place(null, run.side, run.z, run.units);
-        // The back run that starts on top of the passthrough carries the thermal gradient and its trim.
+        // The back run that starts on top of the passthrough carries the bubbles and the cable openings' upper halves.
         const above = run.side === "back" && cableLevel && Math.abs(run.z - cableLevel.z - 1) < 1e-9;
         Object.assign(placements.at(-1), { shell: "solid", ...(above ? { ports } : {}) });
       }
@@ -311,10 +311,11 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
       name: "Panel 2U, screws or magnets", note: "solid plate, 4 corner screws, magnet pockets every half U, print outer face down" });
   }
   corners.push(...chamfered);
-  // The accent parts of the back wall, in the lid ring's colour.
-  const backRun = shells.find(run => run.ports);
-  if (backRun) corners.push({ id: "back-trim", qty: 1, trim: backRun, name: `Back trim ${backRun.units}U`, note: "frame round the back wall's vents, print flat in the accent colour, stepped side down" });
-  if (cablePanel) corners.push({ id: "cable-grommet", qty: cablePanel.cables, grommet: true, name: "Cable grommet", note: "lines each cable notch, squeeze to click in, print flat in the accent colour, flange down" });
+  // The cable notches' lining, in the lid ring's colour.
+  // Two per opening under a back shell: the cable panel's lower half and the shell's upper half meet
+  // in one hex. Under a stock panel (classic walls) only the cable panel has a notch.
+  const halves = shells.some(run => run.ports) ? 2 : 1;
+  if (cablePanel) corners.push({ id: "cable-grommet", qty: halves * cablePanel.cables, grommet: true, name: "Cable grommet", note: `${halves > 1 ? "one for each half of every cable opening" : "lines each cable notch"}, squeeze to click in, print flat in the accent colour, flange down` });
   return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, covers, shells, passthrough, hardware, placements };
 }
 
@@ -667,7 +668,7 @@ const isSolidPanel = file => /^Panel-[\d.]+U-Solid$/.test(file);
 // screw bosses and the stacking rims, and the tallest 6U wall stays under the 200 holes one
 // pattern allows.
 export const VENT = { width: 10, pitch: 14, margin: 24, corner: 2, max: 200, style: "camo" };
-export const VENT_STYLES = { camo: "Hex camo", honeycomb: "Honeycomb", rosette: "Rosette", gradient: "Thermal gradient" };
+export const VENT_STYLES = { camo: "Hex camo", honeycomb: "Honeycomb", rosette: "Rosette" };
 // Hex camo: one honeycomb grid whose hole size follows a smooth field (four summed sine waves, fixed
 // phases, so every print of a wall is the same), from none through 2.5 mm to 8 mm across flats.
 // The hexes are cut points sideways, so the grid runs in columns: every neighbour then faces a flat,
@@ -722,28 +723,40 @@ function camoFields(width, height) {
   }
   return fields.filter(field => field.points.length).map(field => ({ ...field, points: field.points.slice(0, VENT.max) }));
 }
-// The thermal gradient, the back wall's default: one fine honeycomb (the camo grid on a 7 mm pitch)
-// whose hexes grow from 2.5 mm at the bottom to 5 mm at the top, where the rack's warm air collects,
-// so the open area follows the heat. A little of the camo field dithers the band edges so they read
-// as a fade, not stripes. 5 mm on 7 mm keeps the 2 mm web. The window keeps the walls' margin.
-export const GRADIENT = { pitch: 7, sizes: [2.5, 3.5, 4.5, 5], dither: 0.6 };
-function gradientFields(width, height) {
-  const row = GRADIENT.pitch * Math.sqrt(3) / 2, sizes = GRADIENT.sizes, fields = sizes.map(size => ({ width: size, points: [] }));
-  const ax = width / 2 - VENT.margin, az = height / 2 - VENT.margin;
-  for (let i = -Math.ceil(ax / row); i <= Math.ceil(ax / row); i++) for (let j = -Math.ceil(az / GRADIENT.pitch) - 1; j <= Math.ceil(az / GRADIENT.pitch) + 1; j++) {
-    const x = i * row, y = (j + (i % 2 ? 0.5 : 0)) * GRADIENT.pitch, t = (y + az) / (2 * az);
-    const k = Math.max(0, Math.min(sizes.length - 1, Math.floor(t * sizes.length + GRADIENT.dither * (camoField(x, y) - 0.5))));
-    // Points sideways: a hex reaches w / sqrt(3) across and w / 2 up.
-    if (Math.abs(x) + sizes[k] / Math.sqrt(3) <= ax && Math.abs(y) + sizes[k] / 2 <= az) fields[k].points.push([x, y]);
+// Bubbles rising off the sea floor, the back wall's over the cable panel, to go with the sides' shark:
+// `streams` columns of hexes start at staggered heights near the bottom and climb with a small fixed
+// sideways wobble, and each bubble grows as it rises, as real ones do, from 2.5 mm to 6.5 mm across
+// flats. So the open area grows toward the top, where the rack's warm air collects. Each bubble keeps
+// `gap` (the walls' 2 mm web) to every other, measured corner to corner so it holds at any angle; one
+// that would come closer is left out. Fixed phases, so every print is the same. The window keeps the
+// walls' margin, which also keeps the bubbles clear of the cable notch and its grommet.
+// About half the open area of a full grid (2200 mm² on a 3U back): the lid's fan does the moving.
+export const BUBBLES = { streams: 16, sizes: [2.5, 3.5, 4.5, 5.5, 6.5], gap: 2, wobble: 2, rise: 0.8, start: 14 };
+function bubbleFields(width, height) {
+  const b = BUBBLES, corner = size => size * 2 / Math.sqrt(3), hash = n => (Math.sin(n * 12.9898) * 43758.5453) % 1;
+  const ax = width / 2 - VENT.margin, az = height / 2 - VENT.margin, holes = [];
+  const pitch = 2 * ax / b.streams;
+  for (let i = 0; i < b.streams; i++) {
+    const base = -ax + pitch * (i + 0.5), phase = 6.3 * Math.abs(hash(i + 1));
+    let y = -az + b.start * Math.abs(hash(i + 7)), k = 0;
+    for (;;) {
+      const t = Math.max(0, (y + az) / (2 * az)), size = b.sizes[Math.min(b.sizes.length - 1, Math.floor(t * b.sizes.length))];
+      const x = base + b.wobble * Math.sin(0.9 * k + phase);
+      if (y + size / 2 > az) break;
+      if (Math.abs(x) + size / Math.sqrt(3) <= ax && y - size / 2 >= -az
+        && holes.every(([hx, hy, hs]) => Math.hypot(x - hx, y - hy) >= corner(size) / 2 + corner(hs) / 2 + b.gap)) holes.push([x, y, size]);
+      y += corner(size) + b.gap + b.rise * (1 + Math.abs(hash(31 * i + k)));
+      k++;
+    }
   }
-  return fields.filter(field => field.points.length).map(field => ({ ...field, points: field.points.slice(0, VENT.max) }));
+  return b.sizes.map(size => ({ width: size, points: holes.filter(h => h[2] === size).map(([x, y]) => [x, y]).slice(0, VENT.max) })).filter(field => field.points.length);
 }
 
 // Every vent field of a face: [{ width across flats, points }], one hole pattern each.
 export function ventFields(width, height, style = VENT.style) {
   if (!style) return [];
   if (style === "camo") return camoFields(width, height);
-  if (style === "gradient") return gradientFields(width, height);
+  if (style === "bubbles") return bubbleFields(width, height);
   return [{ width: style === "rosette" ? ROSETTE.width : VENT.width, points: ventPoints(width, height, style) }].filter(field => field.points.length);
 }
 // Rosette holes are smaller, so a 45 degree wedge holds a real field: 6 mm across flats on an 8.5 mm
@@ -802,8 +815,8 @@ export function shellFootprint(run) { return run.units * MICROLAB.unit - 0.05; }
 // 1 mm bridge, so they print clean with no filament change.
 export const REVEAL = 0.5;
 export const GROOVE = { width: 1, depth: 0.6, inset: 12, length: 140 };
-// `grooves` false leaves them off: the back wall over the cable panel and the cable panel itself
-// carry the accent trim and the grommet instead (TRIM, GROMMET).
+// `grooves` false leaves them off: the back wall over the cable panel stays plain round its vents,
+// and the cable panel carries the grommet instead (GROMMET).
 function faceFinish(prefix, run, angle, at, grooves = true) {
   const half = MICROLAB.footprint / 2, edge = SHELL.width / 2, s = REVEAL * Math.SQRT2;
   const bottom = FRAME.slotBase + run.z * MICROLAB.unit, h = shellFootprint(run);
@@ -879,7 +892,8 @@ export function panelPlan(assetIds, options = {}) {
 export const PLATE = { field: 1.6, rim: lines(6), pad: MAGNET.hole + 2 * lines(6) };
 // The recess outline in wall coordinates: a along the wall (symmetric), b = rack z.
 // `bites` keep the full plate round the cable notches: [a, half width, depth from the top edge].
-function recessOutline(bottom, top, pads, bites = []) {
+// `low` are the same for the bottom edge.
+function recessOutline(bottom, top, pads, bites = [], low = []) {
   const e = SHELL.width / 2 - PLATE.rim, lo = bottom + PLATE.rim, hi = top - PLATE.rim, inner = PANEL.spanX / 2 - PLATE.pad / 2;
   const spans = [];
   for (const z of [...pads].sort((p, q) => p - q)) {
@@ -896,13 +910,10 @@ function recessOutline(bottom, top, pads, bites = []) {
     return chain.map(([a, b]) => [sign * a, b]);
   };
   const lips = [...bites].sort((p, q) => q[0] - p[0]).flatMap(([a, r, deep]) => [[a + r, hi], [a + r, top - deep], [a - r, top - deep], [a - r, hi]]);
-  return [...side(1), ...lips, ...side(-1).reverse()];
+  const lows = [...low].sort((p, q) => p[0] - q[0]).flatMap(([a, r, deep]) => [[a - r, lo], [a - r, bottom + deep], [a + r, bottom + deep], [a + r, lo]]);
+  return [...side(1), ...lips, ...side(-1).reverse(), ...lows];
 }
-// `trim`: on the back wall over the cable panel (run.ports), "groove" cuts the accent trim's groove
-// (the printed part), "inlay" shows the trim itself in place instead and cuts nothing (the rack
-// assembly, at its primitive limit: the same two boxes either way).
-// `backVents` is the style of the back wall over the cable panel; `vents` that of every other wall.
-export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, backVents = "gradient", bites = [], grooves = !run.ports, trim = "groove" } = {}) {
+export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [], grooves = !run.ports } = {}) {
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
@@ -917,7 +928,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   if (recess) {
     // From the field's back face to 1 mm past the inner face, so no skin is left on it.
     const pads = [middle - up, middle + up, ...magnetLevels(run.z, run.units).map(slot)];
-    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, bites), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
+    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, bites, run.ports ? cableBites(run.ports) : []), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
     sketches.push(cut.sketch); features.push(cut.feature);
     operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
   }
@@ -937,16 +948,13 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   // A pattern's across axis is up x outward normal: on the left wall that points to the rack front,
   // on the right wall to the back, so the right wall is mirrored and both shark heads face front.
   const mirror = FACE_DIR[angle] === "+x";
-  if (run.ports && trim) {
-    const frame = trimFrame(`${prefix}trim`, trimSize(shellFootprint(run)), trim === "inlay" ? "inlay" : "groove");
-    for (const p of frame.primitives) primitives.push({ ...p, position: at([p.position[0], -half + p.position[1]], (bottom + top) / 2 + p.position[2]), rotation: [0, 0, angle] });
-    operations.push(...frame.operations);
-    if (trim !== "inlay") operations.push({ id: `cut-${frame.tool}`, type: "combine", target, tool: frame.tool, operation: "cut" });
+  // The back wall over the passthrough always gets the bubbles and the upper half of each cable
+  // opening; the bubbles' 24 mm margin keeps them clear of the notch and its grommet.
+  if (run.ports) {
+    const ports = cablePorts(`${prefix}port`, target, run.ports, angle, offset, slot(run.z));
+    primitives.push(...ports.primitives); operations.push(...ports.operations);
   }
-  // The back wall over the passthrough has its own style, and keeps its vents inside the trim frame.
-  const [frameW, frameH] = trimSize(shellFootprint(run)), inside = run.ports && trim ? TRIM.width + TRIM.gap : -Infinity;
-  const clip = field => ({ ...field, points: field.points.filter(([x, y]) => Math.abs(x) + field.width / Math.sqrt(3) <= frameW / 2 - inside && Math.abs(y) + field.width / 2 <= frameH / 2 - inside) });
-  ventFields(SHELL.width, run.units * MICROLAB.unit - SHELL.gap, run.ports ? backVents : vents).map(clip).filter(field => field.points.length).forEach((field, i) => operations.push({ id: `${prefix}vents${i ? `-${i + 1}` : ""}`,
+  ventFields(SHELL.width, run.units * MICROLAB.unit - SHELL.gap, run.ports ? "bubbles" : vents).forEach((field, i) => operations.push({ id: `${prefix}vents${i ? `-${i + 1}` : ""}`,
     type: "holePattern", target, face: FACE_DIR[angle], shape: "hex", width: field.width,
     layout: { type: "points", points: mirror ? field.points.map(([x, y]) => [-x, y]) : field.points, up: "+z" } }));
   // Screws only in the four corners, where the column nuts wait: the outer holes of the lowest and
@@ -985,51 +993,8 @@ function stockSinks(id, target, { angle = 0, outer = -MICROLAB.footprint / 2, bo
   return { primitive: { id, kind: "cone", parameters: { w: 2 * mouth, d: 2 * mouth, h, top: tip / mouth }, position: start, rotation: pointAlong(turn([0, 1], angle)) }, operations };
 }
 
-// The accent trim: a frame printed flat in a second colour and pressed into a groove round the back
-// wall's vent field, as the lid's accent ring is, replacing the two shadow grooves there. `inset`
-// keeps its outer edge 16 mm in from every plate edge, clear of the corner screws' countersinks
-// (85.95 mm out) and on the plate's 1.6 mm field, so `depth` stops at 0.8 and leaves 4 layers under
-// the groove. `fit` per side is the material's slide fit: the frame runs over 500 mm round.
-// print-design, bed edges: the groove's mouth is the shell's bed face, so it opens `mouth.flare` wider
-// for its first `mouth.depth`, and the frame's bed side (the side that goes in) steps in by `step`:
-// both keep elephant's foot from jamming the press fit. A step, not a 45 degree chamfer: square boxes
-// cost the rack assembly no extra primitive, and against elephant's foot they do the same job.
-// `gap`: no vent comes closer than this to the frame's inner edge, whatever the style.
-export const TRIM = { inset: 16, width: lines(4), depth: 0.8, proud: 0.6, step: 0.4, gap: 3, mouth: { depth: 0.4, flare: 0.3 }, get fit() { return printFit("slide"); } };
-// The frame's boxes for a frame W x H, in wall terms: x along it, y in from the outer face, z from
-// the plate's middle. "groove" is the cut (one tool, `tool`), "inlay" the frame in place (`tool` is it).
-const trimSize = h => [SHELL.width - 2 * TRIM.inset, h - 2 * TRIM.inset];
-function trimFrame(id, [W, H], mode) {
-  const t = TRIM, w = t.width;
-  const box = (key, width, height, depth, y) => ({ id: `${id}-${key}`, kind: "box", parameters: { w: width, d: depth, h: height }, position: [0, y, -height / 2] });
-  if (mode === "inlay") {
-    const d = t.depth + t.proud, y = (t.depth - t.proud) / 2;
-    return { primitives: [box("outer", W, H, d, y), box("inner", W - 2 * w, H - 2 * w, d + 2, y)],
-      operations: [{ id: `cut-${id}-inner`, type: "combine", target: `${id}-outer`, tool: `${id}-inner`, operation: "cut" }], tool: `${id}-outer` };
-  }
-  const g = t.fit, m = t.mouth;
-  return { primitives: [box("outer", W + 2 * g, H + 2 * g, 2 * t.depth, 0), box("inner", W - 2 * w - 2 * g, H - 2 * w - 2 * g, 2 * t.depth + 2, 0),
-    box("mouth", W + 2 * (g + m.flare), H + 2 * (g + m.flare), 2 * m.depth, 0), box("mouth-inner", W - 2 * w - 2 * (g + m.flare), H - 2 * w - 2 * (g + m.flare), 2 * m.depth + 2, 0)],
-  operations: [{ id: `cut-${id}-inner`, type: "combine", target: `${id}-outer`, tool: `${id}-inner`, operation: "cut" },
-    { id: `cut-${id}-mouth-inner`, type: "combine", target: `${id}-mouth`, tool: `${id}-mouth-inner`, operation: "cut" },
-    { id: `${id}-groove`, type: "group", members: [`${id}-outer`, `${id}-mouth`], operation: "union" }], tool: `${id}-groove` };
-}
-// A trim frame W x H flat on the bed, stepped side down, centred on x.
-function trimRing(id, [W, H], x = 0) {
-  const t = TRIM, w = t.width, s = t.step;
-  const ring = (key, width, height, band, z, h) => [
-    { id: key, ...(key === id ? { name: "Trim frame" } : {}), kind: "box", parameters: { w: width, d: height, h }, position: [x, 0, z] },
-    { id: `${key}-hole`, kind: "box", parameters: { w: width - 2 * band, d: height - 2 * band, h: h + 2 }, position: [x, 0, z - 1] }];
-  return { primitives: [...ring(id, W, H, w, s, t.depth + t.proud - s), ...ring(`${id}-step`, W - 2 * s, H - 2 * s, w - 2 * s, 0, s + 0.01)],
-    operations: [{ id: `cut-${id}-hole`, type: "combine", target: id, tool: `${id}-hole`, operation: "cut" },
-      { id: `cut-${id}-step-hole`, type: "combine", target: `${id}-step`, tool: `${id}-step-hole`, operation: "cut" },
-      { id: `join-${id}-step`, type: "combine", target: id, tool: `${id}-step`, operation: "join" }] };
-}
-// The trim for the back run.
-export function trimPlan(run) {
-  return { name: `Microlab back trim · ${run.units}U`, mode: "advanced", source: source("trimPlan"), ...trimRing("trim", trimSize(shellFootprint(run))) };
-}
-// The cable grommet: an accent-colour lining for each hex notch, so the lead bears on a smooth edge and
+// The cable grommet: an accent-colour lining for each half of a cable opening (a notch in the cable
+// panel or the back shell over it), so the lead bears on a smooth edge and
 // the notch reads as a finished part. Printed flat, front `face` flange down: the flange covers the
 // plate `flange` mm round the notch, the `web` lines the notch through the 4 mm plate at the seat fit,
 // and a `lip` past the plate's back face clicks it in. The lips sit only on the notch's two upright
@@ -1066,6 +1031,28 @@ export function grommetPlan(x = 0) {
       { id: "join-grommet-lip", type: "combine", target: "grommet", tool: "grommet-lip", operation: "join" }] };
 }
 
+// The cable opening is one hex per port, centred ON the seam between the cable panel and the back
+// shell above it: the panel takes its lower half as a notch open upwards, the shell its upper half as
+// a notch open downwards. A moulded mains plug will not pass a closed hole; the lead drops into the
+// panel's notch and the shell closes over it. Each half gets its own grommet, and the two meet in one
+// hex outline. A notch through the 1.6 mm field alone would leave a thin edge for the lead to bear on,
+// so both plates keep their full 4 mm in a lip 6 lines wide round every notch, the same as the rim.
+const cableAcross = (ports, i) => (i - (ports - 1) / 2) * CABLE.pitch;
+const cableBites = ports => Array.from({ length: ports }, (_, i) => [cableAcross(ports, i), CABLE.width / 2 + lines(6), CABLE.width / Math.sqrt(3) + lines(6)]);
+// One hexagonal prism per port laid on its side, centred on the plate's mid-plane at height `seam`.
+// A prism's w and d span its corners; turned [90, 0, 0] it is corner up and extrudes along -y, so it
+// starts depth / 2 past the mid-plane. The wall faces +y or -y (the back), where that is the same cut.
+function cablePorts(id, target, ports, angle, offset, seam) {
+  const corners = CABLE.width * 2 / Math.sqrt(3), depth = FRAME.panel + 4, [, mid] = turn([0, -MICROLAB.footprint / 2 + FRAME.panel / 2], angle);
+  const primitives = [], operations = [];
+  for (let i = 0; i < ports; i++) {
+    const cut = `${id}-${i + 1}`;
+    primitives.push({ id: cut, kind: "prism", parameters: { w: corners, d: corners, h: depth, sides: 6 },
+      position: [cableAcross(ports, i) + offset[0], mid + depth / 2 + offset[1], seam + offset[2]], rotation: [90, 0, 0] });
+    operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
+  }
+  return { primitives, operations };
+}
 // The cable panel: a stock 1U solid panel with a row of hexagonal openings cut straight through,
 // so it screws down like any other panel and matches the vents. One opening by default.
 export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 0], angle = 180, magnets = true, recess = true, finish = true } = {}) {
@@ -1073,24 +1060,9 @@ export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 
   if (!(Number.isInteger(ports) && ports >= 1 && ports <= CABLE.max)) throw new Error(`Choose 1 to ${CABLE.max} cable passthroughs.`);
   if (angle !== 180) throw new Error("The cable panel only goes on the back wall.");
   // The same plate as the shells (4 corner screws, magnets, recess, reveal), 1U tall and unvented.
-  // A notch through the 1.6 mm field alone would leave a thin edge for the lead to bear on, so the
-  // plate keeps its full 4 mm in a lip 6 lines wide round every notch, the same as the rim.
-  const across = i => (i - (ports - 1) / 2) * CABLE.pitch, lip = lines(6);
-  const bites = Array.from({ length: ports }, (_, i) => [across(i), CABLE.width / 2 + lip, CABLE.width / Math.sqrt(3) + lip]);
-  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null, bites, grooves: false });
-  const half = MICROLAB.footprint / 2, base = FRAME.slotBase + entry.z * MICROLAB.unit, target = `${prefix}skin`;
-  // Each opening is one hexagonal prism laid on its side and centred ON the plate's top edge, so
-  // only its lower half eats into it: the result is a hex notch open upwards. A moulded mains plug
-  // will not pass a closed hole; the lead drops in from above and the panel over it closes the notch.
-  const corners = CABLE.width * 2 / Math.sqrt(3), depth = FRAME.panel + 4;
-  for (let i = 0; i < ports; i++) {
-    const cut = `${prefix}port-${i + 1}`;
-    // A prism's w and d span its corners (r is a fillet), and it extrudes along -y once turned, so
-    // it starts past the outer face and is centred on the plate's mid-plane.
-    plan.primitives.push({ id: cut, kind: "prism", parameters: { w: corners, d: corners, h: depth, sides: 6 },
-      position: [across(i) + offset[0], half - FRAME.panel / 2 + depth / 2 + offset[1], base + MICROLAB.unit + offset[2]], rotation: [90, 0, 0] });
-    plan.operations.push({ id: `cut-${cut}`, type: "combine", target, tool: cut, operation: "cut" });
-  }
+  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null, bites: cableBites(ports), grooves: false });
+  const cuts = cablePorts(`${prefix}port`, `${prefix}skin`, ports, angle, offset, FRAME.slotBase + (entry.z + 1) * MICROLAB.unit);
+  plan.primitives.push(...cuts.primitives); plan.operations.push(...cuts.operations);
   return { ...plan, name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80) };
 }
 // The stock column stands 4.2 mm inside the cap edge and the panels stop 6.2 mm short of it, so
@@ -1495,7 +1467,7 @@ export const CALIBRATION = {
   lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
-  accent: { name: "Grommet and trim fit", note: "a cable grommet with a 40 mm slice of the cable panel round its notch, and a 24 mm trim frame with a matching groove in a 1.6 mm plate, all at the real profiles and fits: the grommet clicks in and holds, the frame presses in and stays. About 8 g" },
+  grommet: { name: "Cable grommet fit", note: "a cable grommet with a 40 mm slice of the cable panel round its notch, at the real profiles and fits: squeeze it, it clicks in and holds. About 6 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
 };
 // The material fit gauge: the corner strip's dovetail without the column, so it costs a few grams and
@@ -1522,28 +1494,18 @@ export function fitGaugePlan(x = 0) {
   features.push({ id: "fit-key", name: "Fit gauge key", type: "extrude", sketch: "fit-key-profile", mode: "sym", distance: g.key });
   return { width: kx + n - x, sketches, features, primitives, operations };
 }
-// The Grommet and trim fit test set, flat on the bed from `x`: the grommet, flange down; the cable
-// panel round one notch, outer face down as it prints, at its full 4 mm; and a small trim frame beside
-// a 1.6 mm plate (the shell's field) with its groove cut into the bed face, as on the back wall.
-export const ACCENT_COUPON = { slice: 40, sliceDepth: 24, frame: 24, plate: 32 };
-function accentCouponPlan(x) {
-  const c = ACCENT_COUPON, W = CABLE.width, grommet = grommetPlan(x + W / 2 + GROMMET.flange);
+// The Cable grommet fit test set, flat on the bed from `x`: the grommet, flange down, and the cable
+// panel round one notch, outer face down as it prints, at its full 4 mm.
+export const GROMMET_COUPON = { slice: 40, sliceDepth: 24 };
+function grommetCouponPlan(x) {
+  const c = GROMMET_COUPON, W = CABLE.width, grommet = grommetPlan(x + W / 2 + GROMMET.flange);
   const sliceX = x + W + 2 * GROMMET.flange + 6 + c.slice / 2, corners = W * 2 / Math.sqrt(3);
-  const primitives = [...(grommet.primitives ?? []),
-    { id: "accent-slice", name: "Cable panel slice", kind: "box", parameters: { w: c.slice, d: c.sliceDepth, h: FRAME.panel }, position: [sliceX, -c.sliceDepth / 2, 0] },
+  const primitives = [...grommet.primitives,
+    { id: "grommet-slice", name: "Cable panel slice", kind: "box", parameters: { w: c.slice, d: c.sliceDepth, h: FRAME.panel }, position: [sliceX, -c.sliceDepth / 2, 0] },
     // A corner-up hex as in the panel, centred on the slice's top edge: unturned, a corner points along Y.
-    { id: "accent-notch", kind: "prism", parameters: { w: corners, d: corners, h: FRAME.panel + 2, sides: 6 }, position: [sliceX, 0, -1] }];
-  const operations = [...grommet.operations, { id: "cut-accent-notch", type: "combine", target: "accent-slice", tool: "accent-notch", operation: "cut" }];
-  // The groove plate: the shell's groove boxes, wall depth turned to Z, opening on the bed face.
-  const plateX = sliceX + c.slice / 2 + 6 + c.plate / 2, size = [c.frame, c.frame];
-  primitives.push({ id: "accent-plate", name: "Trim groove plate", kind: "box", parameters: { w: c.plate, d: c.plate, h: PLATE.field }, position: [plateX, 0, 0] });
-  const groove = trimFrame("accent-groove", size, "groove");
-  for (const p of groove.primitives) primitives.push({ ...p, parameters: { w: p.parameters.w, d: p.parameters.h, h: p.parameters.d },
-    position: [plateX, p.position[2] + p.parameters.h / 2, p.position[1] - p.parameters.d / 2] });
-  operations.push(...groove.operations, { id: "cut-accent-groove", type: "combine", target: "accent-plate", tool: groove.tool, operation: "cut" });
-  const ringX = plateX + c.plate / 2 + 6 + c.frame / 2, ring = trimRing("accent-trim", size, ringX);
-  primitives.push(...ring.primitives); operations.push(...ring.operations);
-  return { width: ringX + c.frame / 2 - x, bodies: ["grommet", "accent-slice", "accent-plate", "accent-trim"], sketches: grommet.sketches, features: grommet.features, primitives, operations };
+    { id: "grommet-notch", kind: "prism", parameters: { w: corners, d: corners, h: FRAME.panel + 2, sides: 6 }, position: [sliceX, 0, -1] }];
+  const operations = [...grommet.operations, { id: "cut-grommet-notch", type: "combine", target: "grommet-slice", tool: "grommet-notch", operation: "cut" }];
+  return { width: sliceX + c.slice / 2 - x, bodies: ["grommet", "grommet-slice"], sketches: grommet.sketches, features: grommet.features, primitives, operations };
 }
 // The Column joint test set: how much of the column it keeps, and its strip's length.
 export const JOINT = { length: 50, strip: 30 };
@@ -1553,7 +1515,7 @@ const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
 export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file = "Structure-Col-4U") {
   const asset = assetIds[`${file}.step`];
-  if (!asset && ids.some(id => id !== "fit" && id !== "accent")) throw new Error(`Missing ${file}.step.`);
+  if (!asset && ids.some(id => id !== "fit" && id !== "grommet")) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
   const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
@@ -1563,11 +1525,11 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION), file =
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...gauge[key]);
     x += gauge.width + 10;
   }
-  if (ids.includes("accent")) {
+  if (ids.includes("grommet")) {
     // A row of its own, under the others when there are any: the plate is long enough already.
-    const accent = accentCouponPlan(0);
-    for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...accent[key]);
-    if (ids.some(id => id !== "accent")) for (const target of accent.bodies) move(target, [0, -2 * CALIBRATION_ROW, 0]);
+    const set = grommetCouponPlan(0);
+    for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...set[key]);
+    if (ids.some(id => id !== "grommet")) for (const target of set.bodies) move(target, [0, -2 * CALIBRATION_ROW, 0]);
   }
   if (ids.includes("corner")) {
     const coupon = cornerCouponPlan(assetIds, file);
@@ -1924,7 +1886,7 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
   return primitives.length <= room ? { primitives, operations } : { primitives: [], operations: [], skipped: primitives.length };
 }
 
-export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false, vents = VENT.style, backVents = "gradient" } = {}) {
+export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false, vents = VENT.style } = {}) {
   if (plan.errors.length || !plan.column) throw new Error(plan.errors[0] || "Choose columns first.");
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
   const operations = [], primitives = [], sketches = [], features = [];
@@ -1937,6 +1899,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const half = MICROLAB.footprint / 2, top = slot(plan.height) + FRAME.capGap;
   const panels = [], footed = [], covers = [];
+  let cableRun = null, backShell = null;
   for (const part of edgeParts(plan)) {
     const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false });
     take(built);
@@ -1973,10 +1936,12 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     }
     if (entry.cables) {
       take(passthroughPlan(entry, assetIds, { prefix: `cables-${++n}-`, angle }));
+      cableRun = { prefix: `cables-${n}-`, ports: entry.cables, seam: slot(entry.z + 1), angle };
       continue;
     }
     if (entry.shell) {
-      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, vents, backVents, trim: "inlay" }));
+      take(shellPlan(entry, assetIds, { prefix: `shell-${++n}-`, angle, vents }));
+      if (entry.ports) backShell = `shell-${n}-`;
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
@@ -1990,6 +1955,31 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     const corners = wallChamfer(`wall-${side}-chamfer`, SIDES[side], bounds);
     sketches.push(corners.sketch); features.push(corners.feature);
     operations.push(...targets.map((target, i) => ({ id: `cut-${corners.id}-${i + 1}`, type: "combine", target, tool: corners.id, operation: "cut", ...(i < targets.length - 1 ? { keepTool: true } : {}) })));
+  }
+  if (cableRun) {
+    // Each cable opening's prism cuts the cable panel and then, kept, the back shell over it, so the
+    // two halves cost one primitive; the shell's own copy goes. The freed one shows the grommets, both
+    // halves as one hex ring on the outer face (their webs and lips stay in the part previews).
+    const { prefix, ports, seam, angle } = cableRun, g = GROMMET;
+    if (backShell) {
+      const own = new Set(Array.from({ length: ports }, (_, i) => `${backShell}port-${i + 1}`));
+      for (let k = primitives.length - 1; k >= 0; k--) if (own.has(primitives[k].id)) primitives.splice(k, 1);
+      for (let k = operations.length - 1; k >= 0; k--) if (own.has(operations[k].tool) && operations[k].type === "combine") operations.splice(k, 1);
+      for (let i = 1; i <= ports; i++) {
+        const tool = `${prefix}port-${i}`, first = operations.find(op => op.type === "combine" && op.tool === tool);
+        first.keepTool = true;
+        operations.push({ id: `cut-${backShell}${tool}`, type: "combine", target: `${backShell}skin`, tool, operation: "cut" });
+      }
+    }
+    const [, face] = turn([0, -half], angle), out = Math.sign(face);
+    for (let i = 0; i < ports; i++) {
+      const id = `${prefix}grommet-${i + 1}`, x = cableAcross(ports, i);
+      const hex = (key, flats, h, from) => ({ id: key, kind: "prism", parameters: { w: hexCorners(flats), d: hexCorners(flats), h, sides: 6 }, position: [x, face + out * from, seam], rotation: [90, 0, 0] });
+      // Turned [90, 0, 0] a prism runs along -y from its position: start it on the far side of its span.
+      primitives.push({ ...hex(id, CABLE.width + 2 * g.flange, g.face, out > 0 ? g.face : 0), name: "Cable grommet" },
+        hex(`${id}-bore`, CABLE.width - 2 * g.fit - 2 * g.web, g.face + 2, out > 0 ? g.face + 1 : 1));
+      operations.push({ id: `cut-${id}-bore`, type: "combine", target: id, tool: `${id}-bore`, operation: "cut" });
+    }
   }
   const shared = shareCornerTrim(primitives, operations);
   // The notch covers are loose parts that clip on afterwards, printed from Generated parts; a rack
