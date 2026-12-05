@@ -557,10 +557,16 @@ export const faceWindowWidth = (id, clearance) => DEVICES[id].size[0] + clearanc
 // to the next shelf. A cover clips into the window over the device, flush with the face and the top.
 // The joined stock panel is a 2 mm field (the window) on a 2 mm rim (measured on the rack): behind
 // the field, beside the window, is a pocket out to the tray floor's edge, closed at the top by a
-// 2 mm rail. At each end of the cover a beam hangs from a top bridge with a 45 degree barb at its
-// foot. Pushed in from the front, the beams flex inward and the barbs catch behind the field.
-// Print it back face down: beam length and its bending both lie in the layers.
-export const COVER = { gap: 0.5, side: 0.2, beam: 1.6, slot: 1.2, bridge: 2, barb: 0.8, barbHeight: 4, catch: 0.2, field: 2, rim: 2, minBeam: 6 };
+// 2 mm rail. At each end of the cover a beam hangs from a top bridge with a barb at its foot: a 45
+// degree lead-in at the back and a square catch face at the front, so pushed in from the front the
+// beams flex inward and the barbs snap behind the field, and a pull is taken square, not slid off.
+// The beams sit behind a `skin` (the face) with a `gap` in front of them, so the face shows no slits;
+// the middle of the face is a honeycomb vent like the lid's grille, over the device's top.
+// Print it back face down: beam length and its bending both lie in the layers. print-design,
+// overhangs: the skin over each beam is a ledge `beam + slot` wide, held along its inner edge and
+// under the bridge, `gap` above the beam so a droop does not fuse it; there is no other face for it.
+export const COVER = { gap: 0.5, side: 0.2, beam: 1.6, slot: 1.2, bridge: 2, barb: 0.8, barbHeight: 4, catch: 0.2, field: 2, rim: 2, minBeam: 6,
+  skin: 1.2, skinGap: 0.6, vent: { width: 4.5, pitch: 5.6, margin: 2.4, clear: 3 } };
 
 // Cover height over a device in its tray, or null when the device leaves no room for the beams.
 export function coverSize(id) {
@@ -582,21 +588,38 @@ export function notchCoverPlan(id, clearance = 0.6, { prefix = "", offset = [0, 
   const cover = `${prefix}cover`;
   const primitives = [{ id: cover, kind: "box", parameters: { w: 2 * outer, d: depth, h: size.height }, position: at(0, front + depth / 2, size.bottom) }];
   const operations = [];
-  // One primitive each for both slots and both barbs, copied across: the rack plan's primitive budget is tight.
-  const slot = `${prefix}cover-slot`, barb = `${prefix}cover-barb`, slotX = outer - c.beam - c.slot / 2;
+  // One primitive each for both slots, gaps and barbs, copied across: the rack plan's primitive budget is tight.
+  const slot = `${prefix}cover-slot`, gap = `${prefix}cover-gap`, barb = `${prefix}cover-barb`, catchFace = `${prefix}cover-catch`;
+  const slotX = outer - c.beam - c.slot / 2, behind = front + c.skin, back = front + depth;
   // print-design, snap beams: the slot ends in a full round under the bridge, so the beam's root
   // has a c.slot / 2 radius instead of a square corner that cracks when the beam flexes.
   const slotEnd = `${prefix}cover-slot-end`, endZ = size.bottom + size.height - c.bridge - c.slot / 2;
-  primitives.push({ id: slot, kind: "box", parameters: { w: c.slot, d: depth + 2, h: endZ - size.bottom + 1 }, position: at(-slotX, front + depth / 2, size.bottom - 1) });
-  primitives.push({ id: slotEnd, kind: "cylinder", parameters: { w: c.slot, d: c.slot, h: depth + 2 }, rotation: [-90, 0, 0], position: at(-slotX, front - 1, endZ) });
-  // A square turned 45 degrees about the beam's outer face: c.barb out, so (c.barb - c.side) past the
-  // window edge. Its return face meets that edge c.catch behind the field.
-  const s = c.barb * Math.SQRT2;
-  primitives.push({ id: barb, kind: "box", parameters: { w: s, d: s, h: c.barbHeight }, rotation: [0, 0, 45], position: at(-outer, front + c.field + c.catch + c.barb - c.side, size.bottom) });
-  for (const [tool, spacing, operation] of [[slot, 2 * slotX, "cut"], [slotEnd, 2 * slotX, "cut"], [barb, 2 * outer, "join"]]) operations.push(
+  const slotD = back + 1 - behind, gapW = c.beam + c.slot + 1;
+  primitives.push({ id: slot, kind: "box", parameters: { w: c.slot, d: slotD, h: endZ - size.bottom + 1 }, position: at(-slotX, behind + slotD / 2, size.bottom - 1) });
+  primitives.push({ id: slotEnd, kind: "cylinder", parameters: { w: c.slot, d: c.slot, h: slotD }, rotation: [-90, 0, 0], position: at(-slotX, behind, endZ) });
+  // The gap between the skin and the beam, from the slot out past the cover's end.
+  primitives.push({ id: gap, kind: "box", parameters: { w: gapW, d: c.skinGap, h: endZ - size.bottom + 1 }, position: at(-outer - 1 + gapW / 2, behind + c.skinGap / 2, size.bottom - 1) });
+  // The barb: a square turned 45 degrees about the beam's outer face, c.barb out, with its front half
+  // cut away, so its catch face stands square c.catch behind the field and its lead-in runs back at 45.
+  const s = c.barb * Math.SQRT2, catchY = front + c.field + c.catch;
+  primitives.push({ id: barb, kind: "box", parameters: { w: s, d: s, h: c.barbHeight }, rotation: [0, 0, 45], position: at(-outer, catchY, size.bottom) });
+  primitives.push({ id: catchFace, kind: "box", parameters: { w: 2 * c.barb + 1, d: c.barb + 1, h: c.barbHeight + 2 }, position: at(-outer, catchY - (c.barb + 1) / 2, size.bottom - 1) });
+  const pair = (tool, spacing) => operations.push(
     { id: `${tool}-pair`, type: "pattern", source: tool, mode: "linear", axis: "X", count: 2, spacing },
-    { id: `${tool}-set`, type: "group", members: [`${tool}-pair`], operation: "union" },
-    { id: `${operation}-${tool}`, type: "combine", target: cover, tool: `${tool}-set`, operation });
+    { id: `${tool}-set`, type: "group", members: [`${tool}-pair`], operation: "union" });
+  for (const [tool, spacing] of [[slot, 2 * slotX], [slotEnd, 2 * slotX], [gap, 2 * (outer + 1) - gapW]]) {
+    pair(tool, spacing); operations.push({ id: `cut-${tool}`, type: "combine", target: cover, tool: `${tool}-set`, operation: "cut" });
+  }
+  pair(barb, 2 * outer); pair(catchFace, 2 * outer);
+  operations.push({ id: `cut-${catchFace}`, type: "combine", target: `${barb}-set`, tool: `${catchFace}-set`, operation: "cut" },
+    { id: `join-${barb}`, type: "combine", target: cover, tool: `${barb}-set`, operation: "join" });
+  // The vent: a honeycomb like the lid's grille (corners across), clear of the beams by vent.clear.
+  const v = c.vent, step = v.pitch * Math.sqrt(3) / 2, reachX = outer - c.beam - c.slot - v.clear - v.width / Math.sqrt(3), reachZ = size.height / 2 - v.margin - v.width / 2, points = [];
+  for (let i = -Math.floor(reachX / step); i * step <= reachX; i++) for (let j = -Math.ceil(reachZ / v.pitch); j * v.pitch <= reachZ + v.pitch; j++) {
+    const a = i * step, b = (j + (Math.abs(i) % 2 ? 0.5 : 0)) * v.pitch;
+    if (Math.abs(b) <= reachZ + 1e-9) points.push([a, b]);
+  }
+  if (points.length) operations.push({ id: `${prefix}cover-vent`, type: "holePattern", target: cover, face: "-y", shape: "hex", width: v.width, layout: { type: "points", points, up: "+z" } });
   return { name: `Microlab notch cover · ${DEVICES[id].name}`.slice(0, 80), mode: "advanced", source: source("notchCoverPlan"), primitives, operations };
 }
 

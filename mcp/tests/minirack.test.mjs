@@ -1271,20 +1271,35 @@ test("a notch cover closes the face window over a short device and clips behind 
   assert.equal(checked.boundaryEdges, 0);
   const edge = faceWindowWidth("flexMini", 0.6) / 2, { bottom, top } = coverSize("flexMini"), front = STARTER_TRAY.front;
   const span = (axis, point) => sampleSolidIntervals(mesh, { axis, point }).intervals;
-  // Across the barb, just behind the field: the barb reaches past the window edge into the pocket.
-  const [, end] = span("x", [0, front + COVER.field + COVER.catch + 0.6, bottom + 1]).at(-1);
+  // Across the barb, just behind its catch face: the barb reaches past the window edge into the pocket.
+  const catchY = front + COVER.field + COVER.catch;
+  const [, end] = span("x", [0, catchY + 0.1, bottom + 1]).at(-1);
   assert.ok(end > edge + 0.4 && end < edge + COVER.barb, `barb reaches ${end}, window edge ${edge}`);
+  // Just in front of it nothing sticks out: the catch face stands square, a pull cannot slide it off.
+  const [, before] = span("x", [0, catchY - 0.1, bottom + 1]).at(-1);
+  assert.ok(Math.abs(before - (edge - COVER.side)) < 1e-3, `in front of the catch at ${before}`);
   // In the field, the cover stays inside the window with its side clearance.
   const side = span("x", [0, front + 1, bottom + 1]).at(-1)[1];
   assert.ok(Math.abs(side - (edge - COVER.side)) < 1e-3, `cover side at ${side}`);
-  // The slot frees the beam everywhere but under the bridge.
-  const beamX = edge - COVER.side - COVER.beam - COVER.slot / 2;
-  const [[from, to], ...rest] = span("z", [beamX, front + 1, 0]);
+  // Behind the skin the slot frees the beam everywhere but under the bridge.
+  const beamX = edge - COVER.side - COVER.beam - COVER.slot / 2, inBack = front + 3;
+  const [[from, to], ...rest] = span("z", [beamX, inBack, 0]);
   assert.ok(!rest.length && Math.abs(from - (top - COVER.bridge)) < 1e-3 && Math.abs(to - top) < 1e-3, `slot column ${from}..${to}`);
+  // The face shows no slit: the skin runs the full height in front of the slot.
+  const [[skinFrom, skinTo], ...skinRest] = span("z", [beamX, front + COVER.skin / 2, 0]);
+  assert.ok(!skinRest.length && Math.abs(skinFrom - bottom) < 1e-3 && Math.abs(skinTo - top) < 1e-3, `skin ${skinFrom}..${skinTo}`);
+  // And the beam is free of the skin: in the gap in front of it, only the bridge.
+  const [[gapFrom]] = span("z", [edge - COVER.side - COVER.beam / 2, front + COVER.skin + COVER.skinGap / 2, 0]);
+  assert.ok(gapFrom > top - COVER.bridge - COVER.slot - 1e-3, `beam joins the skin at ${gapFrom}`);
   // print-design, snap beams: the slot ends round, so beside its centre the bridge starts lower.
   const offCentre = COVER.slot / 2 * 0.8, rise = COVER.slot / 2 - Math.sqrt((COVER.slot / 2) ** 2 - offCentre ** 2);
-  const [[low]] = span("z", [beamX + offCentre, front + 1, 0]);
+  const [[low]] = span("z", [beamX + offCentre, inBack, 0]);
   assert.ok(Math.abs(low - (top - COVER.bridge - rise)) < 0.03, `slot end at ${low}, round would be ${top - COVER.bridge - rise}`);
+  // The vent: every hex of the honeycomb lands on the face, clear of the beams.
+  const [vent] = compiled.pendingHolePatterns.filter(pattern => /cover-vent/.test(pattern.id));
+  const placed = buildHolePattern(body, result.mesh, vent);
+  assert.ok(placed.holes >= 20 && placed.dropped === 0, `vent ${placed.holes} placed, ${placed.dropped} dropped`);
+  assert.ok(vent.layout.points.every(([a]) => Math.abs(a) + COVER.vent.width / Math.sqrt(3) <= edge - COVER.side - COVER.beam - COVER.slot - COVER.vent.clear + 1e-9));
 });
 
 test("the cap keeps its corner holes open and puts nothing in the strip groove", async () => {
