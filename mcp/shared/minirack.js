@@ -1314,6 +1314,13 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
       const scaled = lidScales(prefix, position, position[2] + FRAME.panel, scalesIn);
       primitives.push(...scaled.primitives); operations.push(...scaled.operations);
       members.push(scaled.id);
+    } else if (file === LID_GRILLE.file) {
+      // No room for a primitive per scale (the 3D rack): show them as 0.6 mm hex recesses, one
+      // pattern per size. With up +x a pattern's hex corners point along Y, as the scale prisms' do.
+      const all = scalePoints().flatMap(([x, y, w]) => [[x, y, w], [-y, x, w], [-x, -y, w], [y, -x, w]]);
+      SCALES.sizes.forEach((w, i) => { const points = all.filter(p => p[2] === w).map(([x, y]) => [-y, x]);
+        if (points.length) operations.push({ id: `${prefix}scale-recess-${i + 1}`, type: "holePattern", target, face: "+z", shape: "hex", width: w, depth: ACCENT.depth,
+          layout: { type: "points", points, up: "+x" } }); });
     }
     // A group wants two bodies: the ring alone is the inlay as it is.
     if (members.length > 1) operations.push({ id: `${prefix}accent`, name: INLAY_NAME, type: "group", members, operation: "union" });

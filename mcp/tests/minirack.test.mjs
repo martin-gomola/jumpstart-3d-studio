@@ -967,6 +967,15 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     assert.equal(generated.dropped, 0, `grille dropped ${generated.dropped} of ${generated.total}`);
     const open = generated.holes * LID_GRILLE.width ** 2 * Math.sqrt(3) / 2, swept = Math.PI * (60 ** 2 - 20 ** 2);
     assert.ok(open > 0.5 * swept, `grille opens ${Math.round(open)} of ${Math.round(swept)} mm² swept`);
+    // The 3D rack, with no primitives to spare, shows the scales as recess patterns: every hex lands.
+    const { scalePoints } = await import("../shared/minirack.js");
+    const bare = buildModelPlan(lidDoc, bevelledPlan("Top-Panel-Fan-120", { "Top-Panel-Fan-120.step": lidId }, { accent: true, scales: false }));
+    const bareBody = bare.document.bodies.find(body => body.name !== "Lid inlay, accent colour");
+    const [bareBuilt] = kernel.buildBodies([{ id: "lid-bare", rev: "lid-bare", node: kernel.resolveNode(bareBody.node, bare.document) }]);
+    const recesses = bare.pendingHolePatterns.filter(pattern => /scale-recess/.test(pattern.id));
+    assert.ok(recesses.length > 1);
+    const placed = recesses.map(pattern => buildHolePattern(bareBody, bareBuilt.mesh, pattern)).reduce((sum, g) => (assert.equal(g.dropped, 0), sum + g.holes), 0);
+    assert.equal(placed, 4 * scalePoints().length);
   }
 
   const spanX = Math.max(...boxes.map(box => box.hi[0])) - Math.min(...boxes.map(box => box.lo[0]));
