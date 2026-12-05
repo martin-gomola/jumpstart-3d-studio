@@ -139,7 +139,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     for (let k = 0; k < 3; k++) { world.min[k] = Math.min(world.min[k], lo[k]); world.max[k] = Math.max(world.max[k], hi[k]); }
   }
   assert.ok(above > 0, "the lid carries an accent ring");
-  assert.equal(assembly.document.bodies.length, 28); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the accent ring, 4 trays, 2 notch covers, 8 side panels, the cable grommet
+  assert.equal(assembly.document.bodies.length, 27); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the accent ring, 4 trays, the switch's notch cover, 8 side panels, the cable grommet
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4 + ACCENT.proud)) < 0.2, `height ${world.max[2]}`);
@@ -191,9 +191,10 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     const edgeAt = z => sampleSolidIntervals(placed, { axis: "x", point: [0, frontStop, z] }).intervals.find(([a, b]) => a < -half && b > -half - 1)?.[1];
     assert.ok(gi === 0.5 && Math.abs(edgeAt(floor + 0.1) - (-half + gi - 0.1)) < 0.02, `${id} inner gusset edge ${edgeAt(floor + 0.1)} for face ${-half}`);
     assert.ok(Math.abs(edgeAt(floor + gi + 0.1) + half) < 0.02, `${id} stop face above the gusset ${edgeAt(floor + gi + 0.1)}`);
-    // The front lips are cut away by the face window above the floor, so they need no gusset.
+    // The front lips are cut away by the face window above the floor, so they need no gusset. A
+    // closed face (the supply) has no window: there the plate itself stands in front of them.
     const lip = sampleSolidIntervals(placed, { axis: "y", point: [-(half - 6), 0, floor + 1] }).intervals;
-    assert.ok(!lip.some(([a, b]) => a < STARTER_TRAY.front + TRAY_WALL && b > STARTER_TRAY.front + 0.1), `${id} lip ${JSON.stringify(lip)}`);
+    if (!DEVICES[id].closed) assert.ok(!lip.some(([a, b]) => a < STARTER_TRAY.front + TRAY_WALL && b > STARTER_TRAY.front + 0.1), `${id} lip ${JSON.stringify(lip)}`);
   }
 
   // Every stock wall part and generated tray takes its screws flush: a 45 degree cone opens each of
@@ -358,7 +359,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     }
   }
 
-  // The reveal and the grooves take material off the show face only: same outside size, less volume.
+  // The reveal takes material off the show face's edges only: same outside size, less volume.
   {
     const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
     for (const angle of [0, -90]) {
@@ -377,9 +378,9 @@ test("generated trays build as one connected solid on the Microlab starter tray"
       };
       const cut = volume(full), base = volume(plain);
       for (let k = 0; k < 3; k++) assert.ok(Math.abs((cut.bbox.max[k] - cut.bbox.min[k]) - (base.bbox.max[k] - base.bbox.min[k])) < 0.05, `angle ${angle} axis ${k} moved`);
-      // Four 0.5 mm reveals and two 140 x 1 x 0.6 mm grooves: roughly 0.6 cm3, never more than a few.
+      // Four 0.5 mm reveals round the face: under a tenth of a cm3.
       const removed = base.volume - cut.volume;
-      assert.ok(removed > 100 && removed < 3000, `angle ${angle} removed ${removed} mm3`);
+      assert.ok(removed > 50 && removed < 300, `angle ${angle} removed ${removed} mm3`);
     }
   }
 
@@ -443,7 +444,10 @@ test("a one-piece side shell is refused when it does not fit the saved printer",
 });
 
 test("every generated tray closes its slot with a face plate and a port window", () => {
-  for (const id of ["flexMini", "lrs75", "macMiniM4", "zboxCI325"]) {
+  // The supply's plate stays whole: nothing on its front is used.
+  const supply = trayPlan("lrs75", FAKE_IDS, 0.6);
+  assert.ok(!supply.primitives.some(part => part.id === "face-window") && !supply.operations.some(op => op.tool === "face-window"));
+  for (const id of ["flexMini", "macMiniM4", "zboxCI325"]) {
     const plan = trayPlan(id, FAKE_IDS, 0.6);
     const window = plan.primitives.find(part => part.id === "face-window");
     const faces = plan.operations.filter(op => op.type === "import" && op.id.startsWith("face-"));
@@ -944,6 +948,11 @@ test("the corner fit test: strip slides in the column groove with clearance and 
       // The stock hole over the column corner stays open for a wire down the groove.
       assert.equal(column(sx * 99.5, sy * 99.5).length, 0, `lid corner hole at ${sx},${sy}`);
     }
+    // Under the middle of the accent groove the lid ends where its stepped ceiling closes, 45 degrees
+    // up from both walls, not on a flat bridge.
+    const { ACCENT: A } = await import("../shared/minirack.js");
+    const mid = column(0, -(106 - A.inset - A.width / 2)), closes = FRAME_PANEL - A.depth - Math.floor((A.width + 2 * A.fit) / (2 * A.step)) * A.step;
+    assert.ok(mid.length === 2 && Math.abs(mid[1] - closes) < 0.05, `groove ceiling ${mid}, expected ${closes}`);
     // The fan grille: the fill fuses into the top face, so every hex lands whole on it, none dropped,
     // the lid stays one piece, and the fan still gets over half its swept area open.
     const { LID_GRILLE } = await import("../shared/minirack.js");
@@ -1028,10 +1037,8 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   assert.equal(portCuts.length, 2);
   assert.ok(portCuts[0].keepTool, "the prism survives the first cut");
   assert.ok(rackWithCables.primitives.some(p => p.name === "Cable grommet"));
-  // The back wall and the cable panel stay plain: no shadow grooves; the side walls keep theirs.
-  assert.ok(!backPlan.primitives.some(p => p.id === "groove"));
-  assert.ok(!cablePanel.primitives.some(p => p.id === "groove"));
-  assert.ok(shellPlan(plan.shells[0], ids, { angle: -90 }).primitives.some(p => p.id === "groove"), "the side walls keep theirs");
+  // Nothing is cut into a face that prints on the bed but the edge reveal: a groove there bridges.
+  for (const part of [backPlan, cablePanel, ...plan.shells.map(run => shellPlan(run, ids, { angle: -90 }))]) assert.ok(!part.primitives.some(p => /groove/.test(p.id)));
   // The 6U dual-magnet column keeps its 8 mm pockets at mid-U, so only whole U lines get a magnet.
   assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * 5 * 3);
   assert.match(plan.hardware.find(entry => entry.id === "magnet").item, /4\.05 × 1\.68/);
@@ -1222,9 +1229,11 @@ test("the column sleeve seats both columns in the stock cap with the material's 
 
 test("a notch cover closes the face window over a short device and clips behind the field", async t => {
   const plan = planRack({ counts: { lrs75: 1, flexMini: 1 } });
-  assert.deepEqual(plan.covers.map(cover => [cover.device, cover.qty]), [["lrs75", 1], ["flexMini", 1]]);
-  // Flush with the plate top, 0.5 mm over the device (the gaps measured on the rack: 11.35 and 20.18 mm).
-  assert.ok(Math.abs(coverSize("lrs75").height - 11.35) < 1e-9 && Math.abs(coverSize("flexMini").height - 20.18) < 1e-9);
+  // The supply's face is closed (nothing on its front is used), so only the switch gets a cover.
+  assert.deepEqual(plan.covers.map(cover => [cover.device, cover.qty]), [["flexMini", 1]]);
+  assert.equal(coverSize("lrs75"), null);
+  // Flush with the plate top, 0.5 mm over the device (the gap measured on the rack: 20.18 mm).
+  assert.ok(Math.abs(coverSize("flexMini").height - 20.18) < 1e-9);
   const dir = await mkdtemp(join(tmpdir(), "jumpstart-cover-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const output = join(dir, "kernel.cjs");
@@ -1237,7 +1246,7 @@ test("a notch cover closes the face window over a short device and clips behind 
   const kernel = createRequire(import.meta.url)(output);
   await kernel.initKernel(opencascade, gunzipSync(await readFile(join(root, "src/occt-gz.wasm"))));
   const doc = { id: "cover", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} };
-  const compiled = buildModelPlan(doc, notchCoverPlan("lrs75", 0.6));
+  const compiled = buildModelPlan(doc, notchCoverPlan("flexMini", 0.6));
   assert.equal(compiled.document.bodies.length, 1);
   const [body] = compiled.document.bodies;
   const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
@@ -1246,7 +1255,7 @@ test("a notch cover closes the face window over a short device and clips behind 
   const checked = inspectTriangleMesh(mesh);
   assert.equal(checked.disconnectedComponents, 1);
   assert.equal(checked.boundaryEdges, 0);
-  const edge = faceWindowWidth("lrs75", 0.6) / 2, { bottom, top } = coverSize("lrs75"), front = STARTER_TRAY.front;
+  const edge = faceWindowWidth("flexMini", 0.6) / 2, { bottom, top } = coverSize("flexMini"), front = STARTER_TRAY.front;
   const span = (axis, point) => sampleSolidIntervals(mesh, { axis, point }).intervals;
   // Across the barb, just behind the field: the barb reaches past the window edge into the pocket.
   const [, end] = span("x", [0, front + COVER.field + COVER.catch + 0.6, bottom + 1]).at(-1);
@@ -1400,20 +1409,22 @@ test("the parts and shopping lists split into table columns", async () => {
 });
 
 test("the cable grommet prints flat in the accent colour and fits the notch", { timeout: 180000 }, async t => {
-  const { GROMMET, CABLE, printFit, grommetPlan, lines, planRack } = await import("../shared/minirack.js");
+  const { GROMMET, CABLE, printFit, grommetPlan, grommetLipHeight, lines, planRack } = await import("../shared/minirack.js");
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   // Two per opening: one for each half.
   assert.deepEqual(plan.corners.filter(part => part.grommet).map(part => [part.id, part.qty]), [["cable-grommet", 2 * plan.passthrough.ports]]);
   // Grommet: the web lines the notch at the seat fit, the flange covers the plate, and the lip's
   // underside rises at 45 degrees (print-design, overhangs).
-  assert.equal(GROMMET.fit, printFit("seat"));
+  assert.equal(GROMMET.fit, 0);
   assert.equal(GROMMET.web, lines(4));
-  const grommet = grommetPlan(), lip = grommet.primitives.find(p => p.id === "grommet-lip");
-  // A roof on its side: its faces rise lipSpan/2 over lip, steeper than 45 degrees from the bed.
-  assert.ok(GROMMET.lipSpan / 2 >= GROMMET.lip, "lip underside within 45 degrees of vertical");
-  assert.ok(Math.abs(lip.position[2] - GROMMET.lipSpan / 2 - (GROMMET.face + 4 + 0.1)) < 1e-9, "the lip clears the plate's back face");
+  const grommet = grommetPlan(), lips = grommet.primitives.filter(p => /^grommet-lip-\d$/.test(p.id));
+  // The lip rings step out lip / steps per 0.2 mm layer: steeper than 45 degrees from the bed.
+  assert.equal(lips.length, GROMMET.steps);
+  assert.ok(GROMMET.rise >= GROMMET.lip / GROMMET.steps, "lip underside within 45 degrees of vertical");
+  // It starts right at the plate's back face: no gap to move in.
+  assert.ok(Math.abs(lips[0].position[2] - (GROMMET.face + 4)) < 1e-9, "the lip starts at the plate's back face");
   const keep = grommet.primitives.find(p => p.id === "grommet-keep");
-  assert.ok(Math.abs(keep.parameters.w * Math.sqrt(3) / 2 - (CABLE.width - 2 * GROMMET.fit)) < 1e-9, "web at the seat fit in the notch");
+  assert.ok(Math.abs(keep.parameters.w * Math.sqrt(3) / 2 - (CABLE.width - 2 * GROMMET.fit)) < 1e-9, "web line to line in the notch");
   assert.equal(grommet.sketches.length, 1);
   // Both build as one piece in the kernel.
   const dir = await mkdtemp(join(tmpdir(), "jumpstart-grommet-"));
@@ -1443,6 +1454,9 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
     const webs = sampleSolidIntervals(mesh, { axis: "x", point: [0, -3, 3] }).intervals;
     assert.equal(webs.length, 2, JSON.stringify(webs));
     for (const [a, b] of webs) assert.ok(Math.abs(Math.max(Math.abs(a), Math.abs(b)) - edge) < 0.01 && Math.abs(b - a - GROMMET.web) < 0.01, JSON.stringify(webs));
+    // The lip runs round the bottom of the U too: at the V's corner it stands lip out past the web.
+    const lipZ = GROMMET.face + 4 + grommetLipHeight() / 2, [[atLip]] = [sampleSolidIntervals(mesh, { axis: "y", point: [0, 0, lipZ] }).intervals];
+    assert.ok(Math.abs(atLip[0] + (CABLE.width - 2 * GROMMET.fit + 2 * GROMMET.lip) / Math.sqrt(3)) < 0.01, `lip at the V: ${atLip}`);
     const [[low]] = [sampleSolidIntervals(mesh, { axis: "y", point: [0, 0, 0.6] }).intervals];
     assert.ok(Math.abs(low[0] + (CABLE.width + 2 * GROMMET.flange) / Math.sqrt(3)) < 0.01, `flange reaches the V's corner: ${low}`);
   }
@@ -1456,5 +1470,40 @@ test("every test print fits one plate, the grommet fit included", () => {
     // The grommet fit needs no STEP.
     const set = calibrationPlan({}, ["grommet"]);
     assert.deepEqual(["grommet", "grommet-slice"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
+  });
+});
+
+test("the Pi tray's USB windows are closed by a flush skin, Ethernet stays open", () => {
+  return import("../shared/minirack.js").then(({ PI_BLANK, chamferedPlan, rackAssemblyPlan, planRack, lines }) => {
+    const ids = new Proxy({}, { get: () => "1".repeat(64) });
+    const printed = chamferedPlan("Tray-0.5U-RPi4x2", ids, 0.5), skin = printed.primitives.find(p => p.id === "usb-blank");
+    // On the face's outer side, spanning both USB windows of a board, copied to the other board.
+    assert.ok(Math.abs(skin.position[1] - skin.parameters.d / 2 - PI_BLANK.face) < 1e-9 && skin.parameters.d === lines(2));
+    assert.ok(skin.position[0] - skin.parameters.w / 2 <= -72.55 && skin.position[0] + skin.parameters.w / 2 >= -39.5 && skin.position[0] + skin.parameters.w / 2 < -36.5, "stops short of the Ethernet window");
+    assert.equal(printed.operations.find(op => op.id === "usb-blank-pair").spacing, PI_BLANK.pitch);
+    assert.ok(printed.operations.some(op => op.id === "join-usb-blank" && op.operation === "join"));
+    // The assembled rack shows it on every Pi tray.
+    const plan = planRack({ counts: { rpi4b: 4 } });
+    const trays = plan.placements.filter(entry => entry.file === "Tray-0.5U-RPi4x2").length;
+    assert.equal(rackAssemblyPlan(plan, ids).primitives.filter(p => /usb-blank$/.test(p.id)).length, trays);
+  });
+});
+
+test("the lid's accent groove closes in 45 degree steps, so its bed-side ceiling never bridges", () => {
+  return import("../shared/minirack.js").then(({ ACCENT, bevelledPlan, rackAssemblyPlan, planRack }) => {
+    const ids = new Proxy({}, { get: () => "1".repeat(64) });
+    const lid = bevelledPlan("Top-Panel-Fan-120", ids, { accent: true });
+    const steps = lid.primitives.filter(p => /accent-groove-step-\d+$/.test(p.id)).sort((p, q) => q.position[2] - p.position[2]);
+    const width = ACCENT.width + 2 * ACCENT.fit;
+    // Each step a layer deeper and a layer narrower per side, until the last is under one step wide.
+    assert.equal(steps.length, Math.ceil(width / (2 * ACCENT.step)) - 1);
+    steps.forEach((p, i) => assert.ok(Math.abs(p.position[2] - (4 - ACCENT.depth - (i + 1) * ACCENT.step)) < 1e-9, `step ${i + 1}`));
+    assert.ok(width - 2 * steps.length * ACCENT.step < 2 * ACCENT.step, "closes in one layer");
+    // The ring, as wide as the first step's shoulders allow, sits on them `depth` down.
+    assert.ok(ACCENT.width > width - 2 * ACCENT.step);
+    assert.ok(lid.operations.some(op => op.id === "cut-accent-groove-set"));
+    // The rack assembly shows the ring standing in an uncut lid.
+    const assembly = rackAssemblyPlan(planRack({ counts: { rpi4b: 1 }, fan: true }), ids);
+    assert.ok(!assembly.primitives.some(p => /accent-groove/.test(p.id)) && assembly.primitives.some(p => /accent-ring$/.test(p.id)));
   });
 });

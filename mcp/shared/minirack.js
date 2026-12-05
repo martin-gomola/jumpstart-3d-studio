@@ -43,7 +43,8 @@ export const STARTER_TRAY = {
 // Watts are estimates: `peak` is a busy device, `max` its supply rating. `external` ("mains" or "dc")
 // means the device brings its own supply and stays off the 5 V rail.
 export const DEVICES = {
-  lrs75: { name: "Mean Well LRS-75-5 (5 V, 14 A)", order: 0, size: [99, 97, 30], supply: 70, perTray: 1, units: 1, generated: true, limit: 1,
+  // `closed`: nothing on the front is used (mains and 5 V leave at the back), so its face plate has no window.
+  lrs75: { name: "Mean Well LRS-75-5 (5 V, 14 A)", order: 0, size: [99, 97, 30], supply: 70, perTray: 1, units: 1, generated: true, limit: 1, closed: true,
     group: "Power", power: "Mains input: face the terminals inward, feed AC through the back passthrough panel with strain relief" },
   macMiniM4: { name: "Mac Mini M4", order: 1, size: [127, 127, 50], peak: 30, max: 155, external: "mains", perTray: 1, units: 2, generated: true, limit: 2,
     group: "Compute", power: "Mains: its own outlet behind the rack, cable through the back passthrough panel" },
@@ -487,7 +488,7 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
   // prints floor down. Above the device it stays open: notchCoverPlan clips in and closes it.
   const window = { w: faceWindowWidth(id, clearance), z: t.floorTop - 0.2 };
   window.h = plateH + 1 - window.z;
-  if (window.w > SHELL.width - FACE.frame * 2) throw new Error(`${device.name} is too wide for a face plate.`);
+  if (!device.closed && window.w > SHELL.width - FACE.frame * 2) throw new Error(`${device.name} is too wide for a face plate.`);
   if (t.floorTop + h + clearance > plateH) throw new Error(`${device.name} is too tall for its ${device.units}U face plate.`);
   const port = { id: `${prefix}face-window`, kind: "box", parameters: { w: window.w, d: FRAME.panel + 2, h: window.h },
     position: [offset[0], t.front + FRAME.panel / 2 + offset[1], window.z + offset[2]] };
@@ -528,12 +529,13 @@ export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = 
       { id: `${gid}-set`, type: "group", members: [`${gid}-pair`], operation: "union" },
       { id: `join-${gid}`, type: "combine", target: tray, tool: `${gid}-set`, operation: "join" });
   }
-  operations.push({ id: `cut-${port.id}`, type: "combine", target: tray, tool: port.id, operation: "cut" });
+  // A closed face (the supply) keeps the whole plate: the device goes onto the tray before it slides in.
+  if (!device.closed) operations.push({ id: `cut-${port.id}`, type: "combine", target: tray, tool: port.id, operation: "cut" });
   // The starter tray's own face holes sit 11.10 mm up, the joined panels' 11.15: the cone goes between.
   const sinks = stockSinks(`${prefix}screw-sinks`, tray, { outer: t.front, units: device.units, first: 11.125, offset });
   primitives.push(sinks.primitive);
   operations.push(...sinks.operations);
-  primitives.push(port);
+  if (!device.closed) primitives.push(port);
   // Screw clearance through the floor under the device's own bottom threads (DEVICE_HOLES), where
   // the dummy sits: centred across, against the front stops. Screwed from below; the head hangs
   // under the floor, which is the cap's open space on the bottom level the supply always takes.
@@ -564,7 +566,7 @@ export const COVER = { gap: 0.5, side: 0.2, beam: 1.6, slot: 1.2, bridge: 2, bar
 // Cover height over a device in its tray, or null when the device leaves no room for the beams.
 export function coverSize(id) {
   const device = DEVICES[id], c = COVER;
-  if (!device?.generated) return null;
+  if (!device?.generated || device.closed) return null;
   const bottom = STARTER_TRAY.floorTop + device.size[2] + c.gap, top = device.units * MICROLAB.unit - 0.05;
   const height = top - bottom;
   // The barb has to sit in the pocket under the rim's top rail.
@@ -634,9 +636,11 @@ export function chamferedPlan(file, assetIds, units) {
   // screw grid stockSinks cuts. Stock trays have filleted roots.
   const flares = isSolidPanel(file) ? bossFlares("boss-flare", "part", [-PANEL.spanX / 2, -MICROLAB.footprint / 2 + FRAME.panel - BOSS.height, STOCK_HOLES.first], [0, 1, 0],
     [["X", 2, PANEL.spanX], ["Z", Math.round(units / 0.5), PANEL.pitchZ]]) : { primitives: [], operations: [] };
-  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive, ...flares.primitives],
+  const blank = file === PI_TRAY_FILE ? piBlank("usb-blank") : null;
+  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive, ...flares.primitives, ...(blank ? [blank.primitive] : [])],
     operations: [{ id: "part", type: "import", assetId: id, position: [0, -MICROLAB.footprint / 2 + depth / 2, 0], rotation: [0, 0, isSolidPanel(file) ? PANEL.flip : 0] },
-      ...flares.operations, { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }, ...sinks.operations] };
+      ...flares.operations, ...(blank ? [...blank.operations, { id: "join-usb-blank", type: "combine", target: "part", tool: blank.tool, operation: "join" }] : []),
+      { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }, ...sinks.operations] };
 }
 
 // One printed shell per open run: the stock panels for that run, bridged by a skin that
@@ -810,14 +814,10 @@ export function shellFootprint(run) { return run.units * MICROLAB.unit - 0.05; }
 
 // The shell prints show face down, so its face edges are first layers. A 0.5 mm reveal on all four
 // takes off the elephant's foot that would otherwise flare into the column beside it, and leaves
-// the thin shadow line that hides a height step between neighbours. The grooves are the accent
-// lines, in shadow rather than colour: on the bed they are a 1 mm gap in the first layers under a
-// 1 mm bridge, so they print clean with no filament change.
+// the thin shadow line that hides a height step between neighbours. Nothing else is cut into that
+// face: a groove there is a gap in the first layers under a bridge, and it did not print clean.
 export const REVEAL = 0.5;
-export const GROOVE = { width: 1, depth: 0.6, inset: 12, length: 140 };
-// `grooves` false leaves them off: the back wall over the cable panel stays plain round its vents,
-// and the cable panel carries the grommet instead (GROMMET).
-function faceFinish(prefix, run, angle, at, grooves = true) {
+function faceFinish(prefix, run, angle, at) {
   const half = MICROLAB.footprint / 2, edge = SHELL.width / 2, s = REVEAL * Math.SQRT2;
   const bottom = FRAME.slotBase + run.z * MICROLAB.unit, h = shellFootprint(run);
   const alongX = angle % 180 === 0, axis = alongX ? "X" : "Y", k = alongX ? 0 : 1;
@@ -834,11 +834,6 @@ function faceFinish(prefix, run, angle, at, grooves = true) {
     parameters: alongX ? { w: SHELL.width + 2, d: s, h: s } : { w: s, d: SHELL.width + 2, h: s },
     position: alongX ? [e[0], e[1] + lift, e[2] - lift] : [e[0] - lift, e[1], e[2] - lift], rotation: alongX ? [45, 0, 0] : [0, 45, 0] });
   twice(`${prefix}reveal-edge`, "Z", h);
-  if (grooves && h - 2 * GROOVE.inset > GROOVE.width * 4) {
-    primitives.push({ id: `${prefix}groove`, kind: "box", parameters: { w: GROOVE.length, d: GROOVE.depth * 2, h: GROOVE.width },
-      position: at([0, -half], bottom + GROOVE.inset - GROOVE.width / 2), rotation: [0, 0, angle] });
-    twice(`${prefix}groove`, "Z", h - 2 * GROOVE.inset);
-  }
   operations.push({ id: `${prefix}finish`, type: "group", members, operation: "union" });
   return { primitives, operations, tool: `${prefix}finish` };
 }
@@ -913,7 +908,7 @@ function recessOutline(bottom, top, pads, bites = [], low = []) {
   const lows = [...low].sort((p, q) => p[0] - q[0]).flatMap(([a, r, deep]) => [[a - r, lo], [a - r, bottom + deep], [a + r, bottom + deep], [a + r, lo]]);
   return [...side(1), ...lips, ...side(-1).reverse(), ...lows];
 }
-export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [], grooves = !run.ports } = {}) {
+export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [] } = {}) {
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
@@ -940,7 +935,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     layout: { type: "points", points: levels.flatMap(level => [-1, 1].map(side => [side * PANEL.spanX / 2, slot(level) - (bottom + top) / 2])), up: "+z" },
     hole: { diameter: MAGNET.hole, depth: MAGNET.depth } });
   if (finish) {
-    const face = faceFinish(prefix, run, angle, at, grooves);
+    const face = faceFinish(prefix, run, angle, at);
     primitives.push(...face.primitives);
     operations.push(...face.operations, { id: `cut-${face.tool}`, type: "combine", target, tool: face.tool, operation: "cut" });
   }
@@ -994,41 +989,52 @@ function stockSinks(id, target, { angle = 0, outer = -MICROLAB.footprint / 2, bo
 }
 
 // The cable grommet: an accent-colour lining for each half of a cable opening (a notch in the cable
-// panel or the back shell over it), so the lead bears on a smooth edge and
-// the notch reads as a finished part. Printed flat, front `face` flange down: the flange covers the
-// plate `flange` mm round the notch, the `web` lines the notch through the 4 mm plate at the seat fit,
-// and a `lip` past the plate's back face clicks it in. The lips sit only on the notch's two upright
-// sides, near the open top, so squeezing the two arms of the U together lets them through: the arms
-// bend about the bottom of the U in the plane of the layers, not across them. Each lip is a roof laid
-// on its side, `lip` out over `lipSpan` up: its underside and its lead-in rise 50 degrees from the bed
-// (print-design, overhangs: within 45 degrees of vertical). One sketch for the whole band, raised to
-// the web's height, and two hex prisms cut it back to the flange outside the web: the test plate
-// holds 12 sketches.
+// panel or the back shell over it), so the lead bears on a smooth edge and the notch reads as a
+// finished part. Printed flat, front `face` flange down: the flange covers the plate `flange` mm round
+// the notch, the `web` lines the notch through the 4 mm plate, and a `lip` round the web's whole
+// outline, starting right at the plate's back face, clicks it in from behind.
+// `fit` per side is line to line: the first test print (X2D, PETG) at the seat fit (0.05) moved in its
+// notch, and so did the 0.1 mm the lip then stood off the plate's back face. Pressed in, the arms of
+// the U bend in the plane of the layers, not across them, so the lip at the bottom of the U goes in last.
+// The lip is `steps` rings, each `lip / steps` further out and one 0.2 mm layer shorter at both ends:
+// its underside and its lead-in climb 0.2 mm per 0.13 mm out, 56 degrees from the bed (print-design,
+// overhangs: within 45 degrees of vertical), with a `flat` between. Rings of hex prisms, not a sketch:
+// the test plate holds 12 sketches. One sketch for the band, raised to the web's height, and two hex
+// prisms cut it back to the flange outside the web.
 // print-design, wall roots: the flange stops flush with the web's inner face, so that side has no
 // root at all. The outer root is left square: that corner seats on the notch edge, a gusset would
 // hold the flange off the plate, and the web only takes the squeeze, in the layer plane.
-export const GROMMET = { flange: 2.5, face: 1.2, web: lines(4), lip: 0.5, lipSpan: 1.2, get fit() { return printFit("seat"); } };
+export const GROMMET = { flange: 2.5, face: 1.2, web: lines(4), lip: 0.4, steps: 3, rise: 0.2, flat: 0.2, fit: 0 };
 // The lower half of a corner-up hex `f` across flats, from the right end of its top line round to the left.
 const lowerHex = f => { const r = f / Math.sqrt(3); return [[f / 2, 0], [f / 2, -r / 2], [0, -r], [-f / 2, -r / 2], [-f / 2, 0]]; };
 const hexBand = (outer, inner) => [...lowerHex(outer), ...lowerHex(inner).reverse()];
 const hexCorners = flats => flats * 2 / Math.sqrt(3);
+export const grommetLipHeight = () => 2 * GROMMET.steps * GROMMET.rise + GROMMET.flat;
 export function grommetPlan(x = 0) {
-  const g = GROMMET, W = CABLE.width, fit = g.fit, bore = W - 2 * fit - 2 * g.web;
-  const top = g.face + FRAME.panel + 0.1, lipH = g.lipSpan, r = W / Math.sqrt(3), along = r / 2 - 1;
+  const g = GROMMET, W = CABLE.width, outer = W - 2 * g.fit, bore = outer - 2 * g.web;
+  const top = g.face + FRAME.panel, lipH = grommetLipHeight();
+  // Corner-up hexes like the notch (a prism's w spans its corners): unturned, a corner points along Y.
+  const hex = (id, flats, h, z) => ({ id, kind: "prism", parameters: { w: hexCorners(flats), d: hexCorners(flats), h, sides: 6 }, position: [x, 0, z] });
+  const primitives = [hex("grommet-trim", W + 2 * g.flange + 2, top + lipH, g.face), hex("grommet-keep", outer, top + lipH + 2, g.face - 1)];
+  const operations = [
+    { id: "cut-grommet-keep", type: "combine", target: "grommet-trim", tool: "grommet-keep", operation: "cut" },
+    { id: "cut-grommet-trim", type: "combine", target: "grommet", tool: "grommet-trim", operation: "cut" }];
+  const rings = [];
+  for (let k = 1; k <= g.steps; k++) {
+    const id = `grommet-lip-${k}`, z = top + (k - 1) * g.rise, h = lipH - 2 * (k - 1) * g.rise;
+    primitives.push(hex(id, outer + 2 * g.lip * k / g.steps, h, z), hex(`${id}-core`, outer - 1, h + 2, z - 1));
+    operations.push({ id: `cut-${id}-core`, type: "combine", target: id, tool: `${id}-core`, operation: "cut" });
+    rings.push(id);
+  }
+  // The rings are whole hexes; the U is open above y = 0, so their upper half goes.
+  primitives.push({ id: "grommet-lip-open", kind: "box", parameters: { w: W + 10, d: W, h: lipH + 2 }, position: [x, W / 2, top - 1] });
+  operations.push({ id: "grommet-lip", type: "group", members: rings, operation: "union" },
+    { id: "cut-grommet-lip-open", type: "combine", target: "grommet-lip", tool: "grommet-lip-open", operation: "cut" },
+    { id: "join-grommet-lip", type: "combine", target: "grommet", tool: "grommet-lip", operation: "join" });
   return { name: "Microlab cable grommet", mode: "advanced", source: source("grommetPlan"),
     sketches: [{ id: "grommet-profile", plane: "XY", origin: [x, 0, 0], profile: { type: "polygon", points: hexBand(W + 2 * g.flange, bore) } }],
     features: [{ id: "grommet", name: "Cable grommet", type: "extrude", sketch: "grommet-profile", distance: top + lipH }],
-    primitives: [
-      // Corner-up hexes like the notch (a prism's w spans its corners): unturned, a corner points along Y.
-      { id: "grommet-trim", kind: "prism", parameters: { w: hexCorners(W + 2 * g.flange + 2), d: hexCorners(W + 2 * g.flange + 2), h: top + lipH, sides: 6 }, position: [x, 0, g.face] },
-      { id: "grommet-keep", kind: "prism", parameters: { w: hexCorners(W - 2 * fit), d: hexCorners(W - 2 * fit), h: top + lipH + 2, sides: 6 }, position: [x, 0, g.face - 1] },
-      // Turned a quarter about Y, the roof's base stands on the web's outer face and its ridge points out.
-      { id: "grommet-lip", kind: "roof", parameters: { w: g.lipSpan, d: along, h: g.lip }, position: [x + W / 2 - fit - 0.05, -0.5 - along / 2, top + g.lipSpan / 2], rotation: [0, 90, 0] }],
-    operations: [
-      { id: "cut-grommet-keep", type: "combine", target: "grommet-trim", tool: "grommet-keep", operation: "cut" },
-      { id: "cut-grommet-trim", type: "combine", target: "grommet", tool: "grommet-trim", operation: "cut" },
-      { id: "grommet-lips", type: "mirror", source: "grommet-lip", plane: { origin: [x, 0, 0], normal: [1, 0, 0] }, behavior: "join" },
-      { id: "join-grommet-lip", type: "combine", target: "grommet", tool: "grommet-lip", operation: "join" }] };
+    primitives, operations };
 }
 
 // The cable opening is one hex per port, centred ON the seam between the cable panel and the back
@@ -1060,7 +1066,7 @@ export function passthroughPlan(entry, assetIds, { prefix = "", offset = [0, 0, 
   if (!(Number.isInteger(ports) && ports >= 1 && ports <= CABLE.max)) throw new Error(`Choose 1 to ${CABLE.max} cable passthroughs.`);
   if (angle !== 180) throw new Error("The cable panel only goes on the back wall.");
   // The same plate as the shells (4 corner screws, magnets, recess, reveal), 1U tall and unvented.
-  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null, bites: cableBites(ports), grooves: false });
+  const plan = shellPlan({ side: "back", z: entry.z, units: 1 }, assetIds, { prefix, offset, angle, magnets, recess, finish, vents: null, bites: cableBites(ports) });
   const cuts = cablePorts(`${prefix}port`, `${prefix}skin`, ports, angle, offset, FRAME.slotBase + (entry.z + 1) * MICROLAB.unit);
   plan.primitives.push(...cuts.primitives); plan.operations.push(...cuts.operations);
   return { ...plan, name: `Microlab cable panel · ${ports} × ${CABLE.width} mm hex notch`.slice(0, 80) };
@@ -1088,7 +1094,11 @@ function cornerTrim(id, inset = 0) {
 // seat fit. The lid is 4 mm thick only in its outer 10 mm and has a screw hole
 // 6.5 mm in from each corner, so the groove keeps a 1.2 mm lip outside and 1.7 mm to those holes.
 // The ring is 4 extrusion lines wide, so it prints as solid perimeters with no gap between them.
-export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, get fit() { return printFit("slide"); } };
+// The lid prints top face down, so the groove's floor is a ceiling on the bed: a flat one 1.86 mm wide
+// is a bridge, and it did not print clean. Past `depth` the groove narrows `step` per side every
+// `step` deeper, 45 degrees from the bed, like a teardrop hole (print-design, horizontal holes), until
+// it closes. The ring, wider than the first step, sits on its shoulders exactly `depth` down.
+export const ACCENT = { inset: 1.3, width: lines(4), depth: 1, proud: 0.6, step: 0.2, get fit() { return printFit("slide"); } };
 function ring(prefix, outer, inner, h, base) {
   const primitives = [], operations = [];
   const shape = (id, inset, height, z) => {
@@ -1101,8 +1111,15 @@ function ring(prefix, outer, inner, h, base) {
   operations.push({ id: `cut-${prefix}-hole`, type: "combine", target: prefix, tool: `${prefix}-hole`, operation: "cut" });
   return { primitives, operations, id: prefix };
 }
-// `top` is the lid's top face.
-const accentGroove = (prefix, top) => ring(`${prefix}accent-groove`, ACCENT.inset - ACCENT.fit, ACCENT.inset + ACCENT.width + ACCENT.fit, ACCENT.depth + 1, top - ACCENT.depth);
+// `top` is the lid's top face. One tool: the groove and its stepped ceiling.
+function accentGroove(prefix, top) {
+  const a = ACCENT, id = `${prefix}accent-groove`, outer = a.inset - a.fit, inner = a.inset + a.width + a.fit;
+  const parts = [ring(id, outer, inner, a.depth + 1, top - a.depth)];
+  for (let k = 1; inner - outer - 2 * k * a.step > 0; k++)
+    parts.push(ring(`${id}-step-${k}`, outer + k * a.step, inner - k * a.step, a.step + 0.01, top - a.depth - k * a.step));
+  return { primitives: parts.flatMap(part => part.primitives), id: `${id}-set`,
+    operations: [...parts.flatMap(part => part.operations), { id: `${id}-set`, type: "group", members: parts.map(part => part.id), operation: "union" }] };
+}
 export function accentRingPlan({ prefix = "", top = FRAME.panel } = {}) {
   const built = ring(`${prefix}accent-ring`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth + ACCENT.proud, top - ACCENT.depth);
   return { name: "Microlab lid accent ring", mode: "advanced", source: source("accentRingPlan"), primitives: built.primitives, operations: built.operations };
@@ -1252,7 +1269,8 @@ export function lidGrillePoints() {
 }
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
-export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true } = {}) {
+// `groove` false leaves the accent groove uncut: the rack assembly shows the ring standing in it.
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, bridges = true, feet = false, nutShafts = true, groove: cutGroove = true } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
@@ -1265,9 +1283,11 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(...flares.primitives); operations.push(...flares.operations);
   }
   if (accent) {
-    const groove = accentGroove(prefix, position[2] + FRAME.panel);
-    primitives.push(...groove.primitives);
-    operations.push(...groove.operations, { id: `cut-${groove.id}`, type: "combine", target, tool: groove.id, operation: "cut" });
+    if (cutGroove) {
+      const groove = accentGroove(prefix, position[2] + FRAME.panel);
+      primitives.push(...groove.primitives);
+      operations.push(...groove.operations, { id: `cut-${groove.id}`, type: "combine", target, tool: groove.id, operation: "cut" });
+    }
     const sinks = lidSinks(prefix, position[2]);
     primitives.push(...sinks.primitives);
     operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
@@ -1809,6 +1829,23 @@ const turn = ([x, y], degrees) => {
 // board's back edge, so the 85 x 56 mm board runs from 102.38 to 17.38 mm behind the rack centre's front
 // face line, and nothing on the tray rises above the standoffs under either board.
 export const PI_TRAY = { standoff: 4.2, holes: [49, 58], boardX: 45.88, boardY: [-102.38, -17.38] };
+// The stock Pi tray's face has three windows per board, measured in the tray's front pose: the two
+// USB stacks open to the top (x -72.55 to -57.35 and -54.35 to -39.5 for the left board, from 6 mm up)
+// and the Ethernet jack, closed above (-36.5 to -19.8, 5.5 to 19.7 mm); the right board's are 91.8 mm
+// over. Only Ethernet is used, so one skin closes both USB windows of a board and the divider between,
+// on the face's outer side (y -106), flush with it. The USB jacks reach into the 1.6 mm face beside the
+// windows, so the skin is 2 extrusion lines (print-design asks 1.0 mm for a wall held on its edges:
+// this one is held on three, carries nothing, and a thicker one would meet the jacks). Check the jacks
+// clear `skin` before printing.
+const PI_TRAY_FILE = "Tray-0.5U-RPi4x2";
+export const PI_BLANK = { x: [-72.55, -39.5], z: [6, 22.2], pitch: 91.8, face: -106, skin: lines(2) };
+// The skin for both boards as one tool, in the tray's front pose moved by `offset`.
+function piBlank(id, offset = [0, 0, 0]) {
+  const b = PI_BLANK, w = b.x[1] - b.x[0] + 0.1, h = b.z[1] - b.z[0] + 0.1;
+  return { primitive: { id, kind: "box", parameters: { w, d: b.skin, h }, position: [(b.x[0] + b.x[1]) / 2 + offset[0], b.face + b.skin / 2 + offset[1], b.z[0] - 0.1 + offset[2]] },
+    operations: [{ id: `${id}-pair`, type: "pattern", source: id, mode: "linear", axis: "X", count: 2, spacing: b.pitch },
+      { id: `${id}-set`, type: "group", members: [`${id}-pair`], operation: "union" }], tool: `${id}-set` };
+}
 
 // Mounting holes from each maker's own drawing, so a dummy shows whether a screw lands where the
 // rack expects one. Positions are [x, y] from the box centre, with the box as the rack holds it.
@@ -1901,7 +1938,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const panels = [], footed = [], covers = [];
   let cableRun = null, backShell = null;
   for (const part of edgeParts(plan)) {
-    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false });
+    const built = bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation, accent: part.accent, bridges: false, nutShafts: false, groove: false });
     take(built);
     if (isTopPanel(part.file) && !part.accent) panels.push({ target: `edge-${n}-part`, bottom: part.position[2] });
     if (part.feet) footed.push(`edge-${n}-part`);
@@ -1947,6 +1984,12 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
     put(entry.file, [...turn([0, -half + depth / 2], angle), slot(entry.z)], [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)]);
     wall(entry, `part-${n}`);
+    // Pi trays only ever sit on the front, unturned.
+    if (entry.file === PI_TRAY_FILE) {
+      const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)]);
+      primitives.push(blank.primitive);
+      operations.push(...blank.operations, { id: `join-part-${n}-usb-blank`, type: "combine", target: `part-${n}`, tool: blank.tool, operation: "join" });
+    }
     const sinks = stockSinks(`part-${n}-screw-sinks`, `part-${n}`, { angle, bottom: slot(entry.z), units: entry.units });
     primitives.push(sinks.primitive);
     operations.push(...sinks.operations);
