@@ -296,7 +296,10 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     const files = ["Structure-Col-4U.step", ...(tests.includes("feet") ? ["Top-Panel-Slots.step"] : []), ...(tests.includes("lid") ? [`${LID_GRILLE.file}.step`] : []), ...(tests.includes("feet") || tests.includes("joint") ? ["Structure-Cap-v2.step"] : [])];
     const importAssets = await Promise.all(files.map(partAsset));
     const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-    const result = await request("preview_model", { plan: calibrationPlan(ids, tests), expectedRevision: getRevision(), includeImage: false, importAssets });
+    // Send only the files the plan imports: the server refuses import bytes no operation uses
+    // (the fit gauge, tolerance plate and connector coupon import nothing).
+    const plan = calibrationPlan(ids, tests), used = new Set(plan.operations.filter(op => op.type === "import").map(op => op.assetId));
+    const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, importAssets: importAssets.filter(asset => used.has(asset.assetId)) });
     if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
     for (const body of result.bodies.filter(entry => entry.name !== INLAY_NAME)) {
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
