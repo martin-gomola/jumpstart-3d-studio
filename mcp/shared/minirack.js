@@ -283,7 +283,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     ...(screws ? [{ id: "screw-flange", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991), cap flanges into the columns, flush`, qty: Math.min(screws, CAP_FLANGE_SCREWS) }] : []),
     ...(screws ? [{ id: "nut", item: `M3 hex nut (ISO 4032 / DIN 934)`, qty: screws }] : []),
     // The LRS-75 allows 3 mm of screw inside its case; through the 2.6 mm tray floor that is M3 x 5.
-    ...(generated.has("lrs75") ? [{ id: "screw-psu", item: "M3 × 5 socket head screw (ISO 4762), supply through its tray floor (no longer: the LRS-75 takes 3 mm)", qty: 2 * generated.get("lrs75") }] : []),
+    ...(generated.has("lrs75") ? [{ id: "screw-psu", item: "M3 × 5 socket head screw (ISO 4762), supply through its 2.6 mm tray floor, 2.4 mm into the case (the LRS-75 allows 3 mm, so not longer)", qty: 2 * generated.get("lrs75") }] : []),
     // The lid's corner holes are countersunk (LID_SINK), so its head sits flush like the walls'.
     ...(column ? [{ id: "screw-lid", item: `M3 × ${JOINTS.cap.length} countersunk screw (ISO 10642 / DIN 7991), lid into the caps, flush`, qty: 4 },
       { id: "screw-cap", item: `M3 × ${JOINTS.cap.length} socket head screw (ISO 4762), floor into the caps`, qty: 4 }] : []),
@@ -294,7 +294,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     ...(magnets ? [{ id: "magnet", item: `Ø${MAGNET.d} × ${MAGNET.t} mm disc magnet, shells, 2U panels and the cable panel to columns (optional, instead of their screws); glue every column magnet with the same pole out and every shell magnet with the other`, qty: magnets }] : []),
     ...(fan && column ? [{ id: "fan", item: FAN.name, qty: 1 },
       // The lid's 90° countersink (8.1 mm) takes a DIN 7991 head; 2 mm lid + 27 mm fan at its pads + 3.2 mm nut.
-      { id: "screw-fan", item: "M4 × 35 countersunk screw (DIN 7991), fan through the lid", qty: 4 },
+      { id: "screw-fan", item: `M4 × ${JOINTS.fan.length} countersunk screw (DIN 7991), fan through the lid`, qty: 4 },
       { id: "nut-fan", item: "M4 hex nut (ISO 4032 / DIN 934), fan screws", qty: 4 }] : []),
   ];
   // Every part on a vertical edge is printed with the bevelled corner, so none comes from the stock list.
@@ -319,8 +319,10 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, shell, cables: ports, power, warnings, errors, parts, trays, covers, shells, passthrough, hardware, placements };
 }
 
-// M3 socket head screw (ISO 4762 / DIN 912) and hex nut (ISO 4032 / DIN 934), nominal sizes.
-export const FASTENER = { d: 3, head: 5.5, headHeight: 3, key: 2.5, nutFlats: 5.5, nutHeight: 2.4, pitch: 0.5, lengths: [6, 8, 10, 12] };
+// M3 socket head screw (ISO 4762 / DIN 912), countersunk screw (ISO 10642 / DIN 7991, from the
+// seller's table: dk 6 mm, 90°, 2 mm key, thread b 12 mm, its length counted from the top of the
+// head) and hex nut (ISO 4032 / DIN 934), nominal sizes.
+export const FASTENER = { d: 3, head: 5.5, headHeight: 3, key: 2.5, csink: 6, csinkKey: 2, thread: 12, nutFlats: 5.5, nutHeight: 2.4, pitch: 0.5, lengths: [6, 8, 10, 12] };
 
 // Every screwed joint in the rack, measured by ray casts through the stock STEP files in assembly:
 // `grip` is plastic under the head before the thread has to bite. Panel joint: a 4 mm panel (its
@@ -330,22 +332,32 @@ export const FASTENER = { d: 3, head: 5.5, headHeight: 3, key: 2.5, nutFlats: 5.
 // Cap joint: the 4 mm lid or floor, then a 2.9 mm tapping hole 5 mm into the cap, with solid
 // column behind it. Microlab's README asks for M3 x 10 (or 12) for the nut joints.
 export const JOINTS = {
-  panel: { name: "Panel, tray or cap flange into a column nut", grip: 6.7, nut: true, length: 10,
+  panel: { name: "Panel, tray or cap flange into a column nut", grip: 6.7, nut: true, length: 10, countersunk: true, b: FASTENER.thread,
     layers: [["Panel", 4, FASTENER.d + 0.2], ["Gap", 0.2], ["Column wall", 2.5, FASTENER.d + 0.2]] },
   cap: { name: "Lid or floor into a cap", grip: 4, thread: 5, length: 8,
     layers: [["Lid or floor", 4, FASTENER.d + 0.2], ["Cap", 5, 2.9], ["Column, solid", 3]] },
+  // M4 joints, nut and pitch per ISO 4032 / ISO 261. Feet (FEET): up to 5 mm of rubber over the foot's
+  // steel disk, 9.5 mm floor to the cap's boss and a 0.8 mm washer, worst case, then the nut; the tip
+  // ends in the cap's open space. Fan: the countersunk head flush in the 2 mm lid, then the fan's
+  // 27 mm at its pads, then the nut; the tip hangs inside the rack. DIN 7991 M4 (seller's table):
+  // dk 8 mm into the lid's 8.1 mm countersink, 2.5 mm key, thread only b 14 mm, so the nut must sit
+  // within the last 14 mm.
+  feet: { name: "Rubber foot through the floor and cap", size: "M4", grip: 15.3, nut: true, nutHeight: 3.2, pitch: 0.7, length: 20 },
+  fan: { name: "Fan through the lid", size: "M4", grip: 29, nut: true, nutHeight: 3.2, pitch: 0.7, length: 35, countersunk: true, b: 14 },
 };
 
 // Does a screw of `length` hold in `joint`? A nut joint wants the whole nut plus one thread past it.
 // A tapped joint wants at least one diameter of thread and must not bottom out.
 export function screwFit(joint, length) {
-  const reach = length - joint.grip;
+  const reach = length - joint.grip, plain = length - (joint.b ?? length);
+  // A partly threaded screw: the nut cannot pull tight on the plain shank above the thread.
+  if (plain > joint.grip) return { ok: false, reach, note: `thread starts ${(plain - joint.grip).toFixed(1)} mm below the nut, it cannot tighten` };
   if (joint.nut) {
-    const need = FASTENER.nutHeight + FASTENER.pitch;
+    const nut = joint.nutHeight ?? FASTENER.nutHeight, need = nut + (joint.pitch ?? FASTENER.pitch);
     if (reach <= 0) return { ok: false, reach, note: `ends ${(-reach).toFixed(1)} mm short of the nut` };
-    if (reach < FASTENER.nutHeight) return { ok: false, reach, note: `grips ${reach.toFixed(1)} of ${FASTENER.nutHeight} mm of the nut` };
+    if (reach < nut) return { ok: false, reach, note: `grips ${reach.toFixed(1)} of ${nut} mm of the nut` };
     if (reach < need) return { ok: false, reach, note: `flush with the nut, no thread past it` };
-    return { ok: true, reach, note: `${(reach - FASTENER.nutHeight).toFixed(1)} mm past the nut` };
+    return { ok: true, reach, note: `${(reach - nut).toFixed(1)} mm past the nut` };
   }
   if (reach > joint.thread) return { ok: false, reach, note: `${(reach - joint.thread).toFixed(1)} mm too long, bottoms on the column` };
   if (reach < FASTENER.d) return { ok: false, reach, note: `only ${reach.toFixed(1)} mm of thread in plastic` };
@@ -353,10 +365,12 @@ export function screwFit(joint, length) {
 }
 
 // A section through one joint with the screw in it, to scale, head up: the parts it clamps as slabs,
-// the nut, and the screw with its hex key socket. Separate bodies, so each can be measured.
+// the nut, and the screw with its hex key socket. Separate bodies, so each can be measured. A
+// countersunk joint sinks the head flush into the top layer, so the length runs from the top face.
 export function fastenerPlan(jointId, length) {
   const joint = JOINTS[jointId];
   if (!joint) throw new Error(`Unknown joint ${jointId}.`);
+  if (joint.size) throw new Error(`The section draws M3 joints only, not ${joint.size}.`);
   if (!(length >= 2 && length <= 40)) throw new Error("Screw length must be 2 to 40 mm.");
   const f = FASTENER, slab = 16, primitives = [], operations = [];
   let z = 0;
@@ -366,6 +380,11 @@ export function fastenerPlan(jointId, length) {
     const id = name.toLowerCase().replace(/[^a-z]+/g, "-");
     // Half a slab: the cut face runs through the screw axis, so the screw and nut show inside.
     primitives.push({ id, kind: "box", parameters: { w: slab, d: slab / 2, h: thick }, position: [0, slab / 4, z] });
+    if (hole && joint.countersunk && z === -thick) {
+      const sink = SCREW_SINK.countersinkDiameter, depth = (sink - hole) / 2;
+      primitives.push({ id: `${id}-sink`, kind: "cone", parameters: { w: sink, d: sink, h: depth, top: hole / sink }, rotation: [180, 0, 0], position: [0, 0, 0] });
+      operations.push({ id: `cut-${id}-sink`, type: "combine", target: id, tool: `${id}-sink`, operation: "cut" });
+    }
     if (hole) {
       primitives.push({ id: `${id}-hole`, kind: "cylinder", parameters: { w: hole, d: hole, h: thick + 2 }, position: [0, 0, z - 1] });
       operations.push({ id: `cut-${id}-hole`, type: "combine", target: id, tool: `${id}-hole`, operation: "cut" });
@@ -378,9 +397,15 @@ export function fastenerPlan(jointId, length) {
     operations.push({ id: "cut-nut-thread", type: "combine", target: "nut", tool: "nut-thread", operation: "cut" });
   }
   const keyCorners = f.key * 2 / Math.sqrt(3);
-  primitives.push({ id: "screw", kind: "cylinder", parameters: { w: f.head, d: f.head, h: f.headHeight }, position: [0, 0, 0] });
+  if (joint.countersunk) {
+    const k = (f.csink - f.d) / 2;
+    primitives.push({ id: "screw", kind: "cone", parameters: { w: f.csink, d: f.csink, h: k, top: f.d / f.csink }, rotation: [180, 0, 0], position: [0, 0, 0] });
+    primitives.push({ id: "screw-socket", kind: "prism", parameters: { w: f.csinkKey * 2 / Math.sqrt(3), d: f.csinkKey, h: k + 1, sides: 6 }, position: [0, 0, -k + 0.3] });
+  } else {
+    primitives.push({ id: "screw", kind: "cylinder", parameters: { w: f.head, d: f.head, h: f.headHeight }, position: [0, 0, 0] });
+    primitives.push({ id: "screw-socket", kind: "prism", parameters: { w: keyCorners, d: f.key, h: f.headHeight / 2 + 1, sides: 6 }, position: [0, 0, f.headHeight / 2] });
+  }
   primitives.push({ id: "screw-shank", kind: "cylinder", parameters: { w: f.d, d: f.d, h: length + 0.01 }, position: [0, 0, -length] });
-  primitives.push({ id: "screw-socket", kind: "prism", parameters: { w: keyCorners, d: f.key, h: f.headHeight / 2 + 1, sides: 6 }, position: [0, 0, f.headHeight / 2] });
   operations.push({ id: "join-screw-shank", type: "combine", target: "screw", tool: "screw-shank", operation: "join" });
   operations.push({ id: "cut-screw-socket", type: "combine", target: "screw", tool: "screw-socket", operation: "cut" });
   return { name: `M3 × ${length} · ${joint.name}`.slice(0, 80), mode: "advanced", source: source("fastenerPlan"), primitives, operations };
@@ -416,8 +441,18 @@ function splitItem(item) {
   const [, name, spec = "", use = ""] = /^([^(,]+?)(?:\s*\(([^)]*)\))?(?:,\s*([\s\S]*))?$/.exec(item);
   return { name, spec, use };
 }
+// Rows of the same item (one screw for two uses) sit together; the first carries `buy`, the total
+// to order, and the others `buy: null`.
 export function hardwareRows(plan) {
-  return plan.hardware.map(entry => ({ id: entry.id, qty: entry.qty, ...splitItem(entry.item) }));
+  const rows = plan.hardware.map(entry => ({ id: entry.id, qty: entry.qty, ...splitItem(entry.item) }));
+  const key = row => `${row.name}|${row.spec ?? ""}`, groups = new Map();
+  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
+  return [...groups.values()].flatMap(group => group.map((row, i) => ({ ...row, buy: i ? null : group.reduce((sum, r) => sum + r.qty, 0) })));
+}
+
+// The shopping list as plain text to paste into an order or a note: one line per item to buy.
+export function shoppingText(plan) {
+  return hardwareRows(plan).filter(row => row.buy !== null).map(row => `${row.buy} × ${row.name}${row.spec ? ` (${row.spec})` : ""}`).join("\n");
 }
 
 // A native plan that imports the starter tray and adds corner stops. The front lip stays

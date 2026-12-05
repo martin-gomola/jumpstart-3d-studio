@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, shoppingText, partRows, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { toB64 } from "../../../src/meshimport.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -141,6 +141,13 @@ function CopyPartId({ row }) {
     .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
   return <button type="button" className="rack-part-id ai-with-pictogram" title="Copy part reference for AI" aria-label={`Copy reference to ${row.name} for AI`} onClick={copy}>
     <Labelled icon={copied ? "finish" : "copy"}>{copied ? "Copied" : <code>{row.ref}</code>}</Labelled></button>;
+}
+
+function CopyShopping({ plan }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(shoppingText(plan)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
+  return <button type="button" className="btn ai-with-pictogram" title="Copy the shopping list as text" onClick={copy}>
+    <Labelled icon={copied ? "finish" : "copy"}>{copied ? "Copied" : "Copy list"}</Labelled></button>;
 }
 
 // Closed, consistently wound and in one piece. Zero-area triangles are allowed: the stock
@@ -551,11 +558,12 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             </table>
           </section>}
           {!error && plan.hardware.length > 0 && <section className="drawer-section" aria-label="Shopping list">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="measure">Shopping list</Labelled></h3></div>
+            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="measure">Shopping list</Labelled></h3><CopyShopping plan={plan} /></div>
             <table className="rack-table rack-sheet">
-              <thead><tr><th scope="col">Qty</th><th scope="col">Item</th><th scope="col">Used for</th></tr></thead>
+              <thead><tr><th scope="col">Buy</th><th scope="col">Qty</th><th scope="col">Item</th><th scope="col">Used for</th></tr></thead>
               <tbody>{hardwareRows(plan).map(row => <tr key={row.id}>
-                <td className="rack-qty">{row.qty}</td>
+                <td className="rack-qty">{row.buy}</td>
+                <td className="rack-sheet-detail">{row.qty}</td>
                 <th scope="row"><span className="rack-sheet-name">{row.name}</span>{row.spec && <span className="rack-sheet-detail">{row.spec}</span>}</th>
                 <td className="rack-sheet-detail">{row.use}</td>
               </tr>)}</tbody>

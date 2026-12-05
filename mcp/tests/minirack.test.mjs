@@ -678,8 +678,8 @@ test("the chosen vent style reaches the 3D rack and every style stays inside the
   assert.equal(seen.size, Object.keys(VENT_STYLES).length);
 });
 
-test("screw lengths match the measured joints: M3 x 10 into the nuts, M3 x 8 into the caps", async () => {
-  const { JOINTS, screwFit, fastenerPlan, costRows } = await import("../shared/minirack.js");
+test("screw lengths match the measured joints: M3 x 10 into the nuts, M3 x 8 into the caps, M4 x 20 feet, M4 x 35 fan", async () => {
+  const { JOINTS, screwFit, fastenerPlan, costRows, FEET } = await import("../shared/minirack.js");
   const ok = (joint, length) => screwFit(JOINTS[joint], length).ok;
   assert.deepEqual([6, 8, 10, 12].map(length => ok("panel", length)), [false, false, true, true]);
   assert.match(screwFit(JOINTS.panel, 6).note, /short of the nut/);
@@ -690,7 +690,26 @@ test("screw lengths match the measured joints: M3 x 10 into the nuts, M3 x 8 int
   assert.match(plan.hardware.find(entry => entry.id === "screw-panel").item, /M3 × 10/);
   assert.equal(plan.hardware.find(entry => entry.id === "screw-cap").qty, 4);
   assert.match(plan.hardware.find(entry => entry.id === "screw-lid").item, /M3 × 8 countersunk/);
+  // M4: the feet need 20 (18 leaves the nut short of a thread past it), the fan 35.
+  assert.deepEqual([16, 18, 20].map(length => ok("feet", length)), [false, false, true]);
+  assert.equal(JOINTS.feet.length, FEET.screw);
+  assert.deepEqual([30, 35].map(length => ok("fan", length)), [false, true]);
+  assert.match(screwFit(JOINTS.fan, 35).note, /2\.8 mm past the nut/);
+  // DIN 7991 M4 threads only the last 14 mm: an M4 x 50 would leave the nut on the plain shank.
+  assert.match(screwFit(JOINTS.fan, 50).note, /cannot tighten/);
+  assert.match(planRack({ counts: { rpi4b: 4, lrs75: 1 }, fan: true }).hardware.find(entry => entry.id === "screw-fan").item, /M4 × 35/);
+  assert.throws(() => fastenerPlan("feet", 20), /M3 joints only/);
+  // One screw for two uses: the shopping list totals it on the first row and the copied text once.
+  const { hardwareRows, shoppingText } = await import("../shared/minirack.js");
+  const rows = hardwareRows(plan), m3 = rows.filter(row => /M3 × 10 countersunk/.test(row.name));
+  assert.deepEqual(m3.map(row => row.buy), [m3[0].qty + m3[1].qty, null]);
+  assert.equal(rows.indexOf(m3[1]), rows.indexOf(m3[0]) + 1);
+  assert.equal(shoppingText(plan).split("\n").filter(line => /M3 × 10 countersunk/.test(line)).length, 1);
+  assert.match(shoppingText(plan), new RegExp(`^${m3[0].buy} × M3 × 10 countersunk screw \\(ISO 10642`, "m"));
   const sample = fastenerPlan("panel", 10);
+  // M3 x 10 countersunk: head flush in the panel's sink, the tip 0.9 mm past the nut.
+  assert.ok(sample.primitives.some(p => p.id === "panel-sink") && sample.primitives.find(p => p.id === "screw").kind === "cone");
+  assert.match(screwFit(JOINTS.panel, 10).note, /0\.9 mm past the nut/);
   assert.ok(sample.primitives.some(p => p.id === "nut") && sample.primitives.some(p => p.id === "screw"));
   const cost = costRows(plan, 1234.4, { filament: "20", nut: "0.02", "screw-panel": "0.05" });
   assert.equal(cost.rows[0].qty, 1.234);
@@ -1429,7 +1448,7 @@ test("the parts and shopping lists split into table columns", async () => {
   assert.ok(!/print /.test(row("corner-column").detail) && /^lying/.test(row("corner-column").pose));
   assert.ok(parts.every(entry => entry.qty > 0 && entry.name));
   const hardware = hardwareRows(plan), item = id => hardware.find(entry => entry.id === id);
-  assert.deepEqual(item("screw-flange"), { id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991", use: "cap flanges into the columns, flush" });
+  assert.deepEqual(item("screw-flange"), { buy: null, id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991", use: "cap flanges into the columns, flush" });
   assert.equal(item("feet").use, "20 × 9 mm");
   assert.equal(hardware.length, plan.hardware.length);
   // The cost table splits the same way and puts the filament first.
