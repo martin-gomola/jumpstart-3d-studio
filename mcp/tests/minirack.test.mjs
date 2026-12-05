@@ -1566,7 +1566,8 @@ test("the tolerance plate brackets every fit still taken from a starting value, 
   assert.ok(within(TOLERANCE.holes, SCREW_CLEARANCE) && TOLERANCE.holes.includes(FEET.hole), "screw and foot holes");
   const plan = calibrationPlan({}, ["tolerance"]);
   const byId = id => plan.primitives.find(p => p.id === id);
-  // Every feature carries its size, engraved 0.4 mm into the top face beside it.
+  // Every feature carries its size, engraved 0.6 mm into the top face beside it (print-design, engraving).
+  assert.equal(TOLERANCE.label.depth, 0.6);
   const features = plan.primitives.filter(p => /^tolerance-(magnet|nut|hole)-\d+$/.test(p.id));
   assert.equal(features.length, TOLERANCE.magnets.length + TOLERANCE.nuts.length + TOLERANCE.holes.length);
   for (const f of features) {

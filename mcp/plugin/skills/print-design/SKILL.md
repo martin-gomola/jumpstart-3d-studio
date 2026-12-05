@@ -1,6 +1,6 @@
 ---
 name: print-design
-description: Design rules every FDM-printed part must follow before it is previewed, applied, exported or committed. Covers print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers against elephant's foot, overhangs, bridges, horizontal holes, wall and feature minimums, snap-beam roots and measured fits. Use whenever a printed part is created or changed, by hand in JumpStart or by code that generates one (a plan builder, template or generator), and when reviewing a part for printability. Use print-troubleshooter for defects on an existing print, and the slicer for supports, speeds and temperatures.
+description: Design rules every FDM-printed part must follow before it is previewed, applied, exported or committed. Covers print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers against elephant's foot, overhangs, bridges, a flat bed face, colour inlays, engraving, horizontal holes, wall and feature minimums, snap-beam roots and measured fits. Use whenever a printed part is created or changed, by hand in JumpStart or by code that generates one (a plan builder, template or generator), and when reviewing a part for printability. Use print-troubleshooter for defects on an existing print, and the slicer for supports, speeds and temperatures.
 ---
 
 # Print design
@@ -31,8 +31,27 @@ or a tested coupon overrides any number here; say which one you used.
 | Horizontal holes | Teardrop or diamond the top of holes that run parallel to the bed. |
 | Walls | At least 1.0 mm where the wall is supported along an edge, 2.0 mm for anything free-standing (fins, tabs, lips, cantilevers). Load-bearing walls 1.2 to 1.6 mm or more, sized in whole extrusion lines. |
 | Small features | Holes 2.0 mm or more. No sliver thinner than two lines between a hole and an edge. |
-| Fits | Use the clearance per side measured for that material (slide, seat or press), not a generic value. Without a measurement start at 0.2 mm per side and propose a coupon. |
+| Bed face | Keep the face on the bed flat. A groove, recess or engraving there starts as a bridge over air and prints rough or sags. Put the detail on the top face, or make it a colour inlay. |
+| Colour inlay | A second colour in the top or bed face is a flush inlay, whole layers deep (3 layers, 0.6 mm at 0.2 mm layers): a second body, cut from the part with the cut kept as a tool, named as the accent body. It may be several islands in one body. Lines at least 4 extrusion lines wide. Tell the user to assemble both bodies in the slicer and give the inlay the accent filament. |
+| Engraving | Engraved text or marks on a top face: at least 0.6 mm deep and 5 mm tall, or they fill in and read rough, worst in PETG. Suggest ironing for the top surfaces. |
+| Fits | Use the clearance per side measured for that material (slide, seat or press), not a generic value; see Measured fits. Without a measurement start at 0.2 mm per side and propose a coupon. |
 | Tall, narrow parts | Keep height over base under about 8:1 or add a brim, a wider foot or a lying pose. |
+
+## Measured fits
+
+Measured on a Bambu Lab X2D with a 0.4 mm nozzle. Per side unless a size is given.
+
+| Fit | PETG | PLA |
+| --- | --- | --- |
+| Slide (dovetail that moves) | 0.06 | 0.05 |
+| Seat (dovetail that stays put) | 0.05 | 0.05 |
+| Click lip in a notch | -0.05 (line to line fell out) | not measured |
+| Ø4 × 1.7 mm disc magnet pocket, vertical | 4.22 mm (4.2 tight, 4.3 falls out) | not measured |
+
+For any fit not listed, or a new material or printer, print a size ladder
+first: one flat plate with each fit in four or five sizes around the starting
+value, each size labelled beside it (the Microlab Tolerance plate is one).
+Replace the starting value with the size that fits and record it here.
 
 ## In code that generates parts
 

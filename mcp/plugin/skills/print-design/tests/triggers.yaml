@@ -3,6 +3,8 @@ positive:
   - "Add stops to the tray so the device cannot slide off."
   - "Write a plan generator for a snap-fit cover in minirack.js."
   - "Skontroluj, či sa tento diel dá dobre vytlačiť."
+  - "Add a second-colour logo inlay to the lid."
+  - "What pocket size should a 4 mm magnet get in PETG?"
 negative:
   - "My PETG prints are stringing, here is the 3MF."
   - "Open the export in Bambu Studio."

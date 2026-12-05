@@ -1564,7 +1564,9 @@ const THIRD_ROW = ["lid"];
 // column's; M3 screw holes (SCREW_CLEARANCE) and M4 foot holes (FEET.hole), through. At the right end the
 // cable notch, cut from the top edge as in the cable panel, with a grommet printed beside the plate.
 export const TOLERANCE = { get magnets() { return MAGNET_FITS; }, nuts: [5.5, 5.6, 5.7, 5.8, 5.9], holes: [3.2, 3.3, 3.4, 3.5, 4.3, 4.5],
-  pitch: 13, rows: [14, 1, -12], label: { size: 3.5, depth: 0.4, below: 6 }, size: [110, 41], top: 19 };
+  // print-design, engraving: 0.6 mm deep, but 3.5 mm tall, not 5: a four-character size at 5 mm would
+  // run into its neighbour at the 13 mm pitch. Ironing the top surface keeps them readable.
+  pitch: 13, rows: [14, 1, -12], label: { size: 3.5, depth: 0.6, below: 6 }, size: [110, 41], top: 19 };
 function tolerancePlan(x, y = 0) {
   const t = TOLERANCE, h = FRAME.panel, [W, D] = t.size, left = x - W / 2 + 7, col = i => left + i * t.pitch;
   const cx = x, cy = y + t.top - D / 2, primitives = [{ id: "tolerance-plate", name: "Tolerance plate", kind: "box", parameters: { w: W, d: D, h }, position: [cx + 0, cy, 0] }];
