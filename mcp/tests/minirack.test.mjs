@@ -829,7 +829,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     kernel.setAsset(plateIds[file], "step", new Uint8Array(part));
   }
   const plate = buildModelPlan({ ...doc, id: "plate", assets: plateAssets }, calibrationPlan(plateIds));
-  assert.equal(plate.document.bodies.length, 15); // fit gauge bar and key, column slice, three strips, lying slice, nut block, plate, floor and cap foot points, joint column end and cap corner, two magnet pieces
+  assert.equal(plate.document.bodies.length, 19); // fit gauge bar and key, grommet, notch slice, groove plate and trim, column slice, three strips, lying slice, nut block, plate, floor and cap foot points, joint column end and cap corner, two magnet pieces
   const boxes = [];
   for (const body of plate.document.bodies) {
     const [result] = kernel.buildBodies([{ id: `plate-${body.id}`, rev: `plate-${body.id}`, node: kernel.resolveNode(body.node, plate.document) }]);
@@ -1010,7 +1010,14 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   GRADIENT.sizes.slice(1).forEach((w, i) => assert.ok(meanY(w) > meanY(GRADIENT.sizes[i]), `${w} mm hexes sit above ${GRADIENT.sizes[i]} mm`));
   assert.ok(GRADIENT.pitch - GRADIENT.sizes.at(-1) >= 2, "the 2 mm web");
   const frameInner = SHELL.width / 2 - TRIM.inset - TRIM.width;
-  assert.ok(holes.every(h => Math.abs(h.x) + h.w / Math.sqrt(3) <= frameInner - GRADIENT.gap + 1e-9), "every hole inside the trim frame");
+  assert.ok(holes.every(h => Math.abs(h.x) + h.w / Math.sqrt(3) <= frameInner - TRIM.gap + 1e-9), "every hole inside the trim frame");
+  // Its style switches on its own, and any style stays inside the frame.
+  for (const style of ["camo", "honeycomb", "rosette"]) {
+    const switched = shellPlan(back, ids, { angle: 180, backVents: style }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id));
+    assert.ok(switched.length, style);
+    const frameHalfH = (back.units * 44.5 - 0.05) / 2 - TRIM.inset - TRIM.width;
+    assert.ok(switched.every(op => op.layout.points.every(([x, y]) => Math.abs(x) + op.width / Math.sqrt(3) <= frameInner - TRIM.gap + 1e-9 && Math.abs(y) + op.width / 2 <= frameHalfH - TRIM.gap + 1e-9)), `${style} inside the frame`);
+  }
   // The trim groove replaces the shadow grooves on the back wall and on the cable panel.
   assert.ok(backPlan.operations.some(op => op.id === "cut-trim-groove"));
   assert.ok(!backPlan.primitives.some(p => p.id === "groove"));
@@ -1408,12 +1415,13 @@ test("the back trim and the cable grommet print flat in the accent colour and fi
   // underside rises at 45 degrees (print-design, overhangs).
   assert.equal(GROMMET.fit, printFit("seat"));
   assert.equal(GROMMET.web, lines(4));
-  const grommet = grommetPlan(), lip = grommet.sketches.find(sk => sk.id === "grommet-lip-profile").profile.points;
-  const [, base, tip] = lip;
-  assert.ok(Math.abs((tip[1] - base[1]) - (tip[0] - base[0])) < 1e-9, "45 degree lip underside");
-  assert.ok(Math.abs(base[1] - (GROMMET.face + 4 + 0.1)) < 1e-9, "the lip clears the plate's back face");
-  const web = grommet.sketches.find(sk => sk.id === "grommet-web-profile").profile.points;
-  assert.ok(Math.abs(Math.max(...web.map(p => p[0])) - (CABLE.width / 2 - GROMMET.fit)) < 1e-9, "web at the seat fit in the notch");
+  const grommet = grommetPlan(), lip = grommet.primitives.find(p => p.id === "grommet-lip");
+  // A roof on its side: its faces rise lipSpan/2 over lip, steeper than 45 degrees from the bed.
+  assert.ok(GROMMET.lipSpan / 2 >= GROMMET.lip, "lip underside within 45 degrees of vertical");
+  assert.ok(Math.abs(lip.position[2] - GROMMET.lipSpan / 2 - (GROMMET.face + 4 + 0.1)) < 1e-9, "the lip clears the plate's back face");
+  const keep = grommet.primitives.find(p => p.id === "grommet-keep");
+  assert.ok(Math.abs(keep.parameters.w * Math.sqrt(3) / 2 - (CABLE.width - 2 * GROMMET.fit)) < 1e-9, "web at the seat fit in the notch");
+  assert.equal(grommet.sketches.length, 1);
   // Both build as one piece in the kernel.
   const dir = await mkdtemp(join(tmpdir(), "jumpstart-trim-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1434,5 +1442,27 @@ test("the back trim and the cable grommet print flat in the accent colour and fi
     const [result] = kernel.buildBodies([{ id: body.id, rev: body.id, node: kernel.resolveNode(body.node, compiled.document) }]);
     assert.equal(result.ok, true, result.error);
     assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, part.name);
+    if (part !== grommet) continue;
+    // Across the upright sides, at the web's height: the two webs alone, each lining the notch at the
+    // seat fit. Across the bottom of the U: the web and the flange's V, so the hex is corner down.
+    const v = result.mesh.vertices, m = body.m, world = [];
+    for (let i = 0; i < v.length; i += 3) for (let k = 0; k < 3; k++) world.push(m[k] * v[i] + m[4 + k] * v[i + 1] + m[8 + k] * v[i + 2] + m[12 + k]);
+    const mesh = { vertices: world, triangles: Array.from(result.mesh.triangles) }, edge = CABLE.width / 2 - GROMMET.fit;
+    const webs = sampleSolidIntervals(mesh, { axis: "x", point: [0, -3, 3] }).intervals;
+    assert.equal(webs.length, 2, JSON.stringify(webs));
+    for (const [a, b] of webs) assert.ok(Math.abs(Math.max(Math.abs(a), Math.abs(b)) - edge) < 0.01 && Math.abs(b - a - GROMMET.web) < 0.01, JSON.stringify(webs));
+    const [[low]] = [sampleSolidIntervals(mesh, { axis: "y", point: [0, 0, 0.6] }).intervals];
+    assert.ok(Math.abs(low[0] + (CABLE.width + 2 * GROMMET.flange) / Math.sqrt(3)) < 0.01, `flange reaches the V's corner: ${low}`);
   }
+});
+
+test("every test print fits one plate, the grommet and trim fit included", () => {
+  return import("../shared/minirack.js").then(({ CALIBRATION, calibrationPlan }) => {
+    const ids = new Proxy({}, { get: () => "1".repeat(64) });
+    const all = calibrationPlan(ids, Object.keys(CALIBRATION));
+    assert.ok(all.sketches.length <= 12, `${all.sketches.length} sketches`);
+    // The grommet and trim fit needs no STEP.
+    const accent = calibrationPlan({}, ["accent"]);
+    assert.deepEqual(["grommet", "accent-slice", "accent-plate", "accent-trim"].map(id => [...accent.primitives, ...accent.features].some(p => p.id === id)), [true, true, true, true]);
+  });
 });

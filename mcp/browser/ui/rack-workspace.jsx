@@ -163,6 +163,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   const [columns, setColumns] = useState("auto");
   const [shell, setShell] = useState("mono");
   const [vents, setVents] = useState(VENT.style);
+  const [backVents, setBackVents] = useState("gradient");
   const [cables, setCables] = useState(1);
   const [clearance, setClearance] = useState("0.6");
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -257,7 +258,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents });
+      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents, backVents });
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -323,7 +324,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents });
+      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents, backVents });
       const dummies = assembly.primitives.filter(p => p.id.startsWith("device-")).length;
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
@@ -465,11 +466,19 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             </div>
             <p className="ai-template-note">Only the front stays stock panels: trays open to it, so it gets re-cut whenever you add or move a device. Nothing mounts to the other three walls, so they go one piece, and the back keeps just the passthrough panel under the supply.</p>
             <p className="ai-template-note">A side shell prints flat, skin side down, so the bed face is the one you see. It needs {SHELL.width} × {shellFootprint({ units: plan.height }).toFixed(0)} mm of bed for these {plan.height}U columns, checked against Printer &amp; settings.</p>
-            <div className="ai-template-shapes" role="group" aria-label="Vent pattern">
+            <p className="ai-template-note" id="rack-vents-label">Side walls</p>
+            <div className="ai-template-shapes" role="group" aria-labelledby="rack-vents-label">
               {Object.entries(VENT_STYLES).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(vents === value)} disabled={busy}
                 onClick={() => change(() => setVents(value))}><span>{label}</span></button>)}
             </div>
-            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets every half U, so the same print hangs on magnets or on the four corner screws. The back wall over the cable panel always gets the thermal gradient, framed by an accent trim.</p>}
+            {plan.shells.some(run => run.ports) && <>
+              <p className="ai-template-note" id="rack-back-vents-label">Back wall over the cable panel, inside its accent trim</p>
+              <div className="ai-template-shapes" role="group" aria-labelledby="rack-back-vents-label">
+                {Object.entries(VENT_STYLES).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(backVents === value)} disabled={busy}
+                  onClick={() => change(() => setBackVents(value))}><span>{label}</span></button>)}
+              </div>
+            </>}
+            {shell === "mono" && <p className="ai-template-note">Shells and columns also carry pockets for Ø{MAGNET.d} × {MAGNET.t} mm magnets every half U, so the same print hangs on magnets or on the four corner screws.</p>}
           </section>
           {!error && plan.warnings.length > 0 && <section className="drawer-section" aria-label="Power and wiring">
             <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="plug">Power &amp; wiring</Labelled></h3></div>
@@ -485,7 +494,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
             <ul className="rack-parts" aria-label="Generated parts to preview">
               {[...plan.trays.map(tray => ({ id: tray.id, ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "starter tray with device stops, print floor down", blocked: !clearanceValid, open: () => previewTray(tray.id) })),
                 ...plan.covers.map(cover => ({ id: cover.id, ref: cover.id, name: cover.name, qty: cover.qty, note: "closes the face window over the device, clips in from the front, back face down", blocked: !clearanceValid, open: () => previewCover(cover) })),
-                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, vents grow toward the top, groove for the accent trim, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
+                ...plan.shells.map(run => ({ id: run.id, ref: run.id, name: run.name, qty: 1, note: run.ports ? "one piece, vents inside a groove for the accent trim, outer face down" : "one piece, outer face down", open: () => previewShell(run) })),
                 ...(plan.passthrough ? [{ id: plan.passthrough.id, ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "same plate as the shells, outer face down", open: () => previewShell(plan.passthrough, true) }] : []),
                 ...plan.corners.map(part => ({ id: part.id, ref: part.id, name: part.name, qty: part.qty, note: part.note, open: () => previewCorner(part) }))]
                 .map(row => <li key={row.ref} className="rack-part" data-selected={String(preview?.id === row.id)}>
