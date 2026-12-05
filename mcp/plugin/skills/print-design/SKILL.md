@@ -1,0 +1,55 @@
+---
+name: print-design
+description: Design rules every FDM-printed part must follow before it is previewed, applied, exported or committed. Covers print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers against elephant's foot, overhangs, bridges, horizontal holes, wall and feature minimums, snap-beam roots and measured fits. Use whenever a printed part is created or changed, by hand in JumpStart or by code that generates one (a plan builder, template or generator), and when reviewing a part for printability. Use print-troubleshooter for defects on an existing print, and the slicer for supports, speeds and temperatures.
+---
+
+# Print design
+
+Apply these rules while designing, not as a check afterwards. They are for the
+default profile in the 3d-model skill's [print setup](../3d-model/references/print-and-hardware.md)
+(Bambu Lab X2D, 0.4 mm nozzle, PLA or PETG). A user's measurement, a datasheet
+or a tested coupon overrides any number here; say which one you used.
+
+## Before the first feature: pose and load
+
+1. Choose the print pose first: which face lies on the bed, and where Z runs.
+2. Name each load: what pulls, bends, presses or flexes the part, and where.
+3. Layers split under tension across them. Lay a beam, hook, clip or tab so
+   its bending runs along the layers, not across them. If the pose cannot do
+   that, make the root thicker and say it is the weak spot.
+
+## Rules
+
+| Where | Rule |
+| --- | --- |
+| Wall roots | Every wall, rib, stop, boss, tab or post that stands on a plate gets a root fillet of at least 0.4 mm, preferably 1 mm or more, or a 45° gusset of the same size, on every side that takes load. A square root breaks off at the first layer joint. When a mating part leaves only a clearance gap beside the wall, size the gusset to fit inside that gap rather than leaving the root square. |
+| Inside corners | Round loaded inside corners and bends (a bracket's root, a hook's bend) at least 0.4 mm. |
+| Slot ends and snap beams | A slot that frees a flexing beam ends round, radius at least 0.4 mm (a full round of half the slot width is simplest). A beam's root is at least 2.0 mm, tapering toward the tip; see the 3d-model skill's snap-fit reference. |
+| Bed edges | A face that mates with another part and touches the bed gets a 45° chamfer of 0.4 to 0.6 mm on that bottom edge against elephant's foot. Never a fillet there: it starts as an overhang. |
+| Overhangs | Keep unsupported downward faces within 45° from vertical. Chamfer downward edges instead of relying on supports. |
+| Bridges | Keep bridges short (about 10 mm or less), flat, and anchored on both ends. A web hanging on a few lines breaks; fill it or give it a sacrificial layer. |
+| Horizontal holes | Teardrop or diamond the top of holes that run parallel to the bed. |
+| Walls | At least 1.0 mm where the wall is supported along an edge, 2.0 mm for anything free-standing (fins, tabs, lips, cantilevers). Load-bearing walls 1.2 to 1.6 mm or more, sized in whole extrusion lines. |
+| Small features | Holes 2.0 mm or more. No sliver thinner than two lines between a hole and an edge. |
+| Fits | Use the clearance per side measured for that material (slide, seat or press), not a generic value. Without a measurement start at 0.2 mm per side and propose a coupon. |
+| Tall, narrow parts | Keep height over base under about 8:1 or add a brim, a wider foot or a lying pose. |
+
+## In code that generates parts
+
+A generator (a plan builder, template or parameter model) must follow the
+same rules for every part it emits:
+
+- Keep each rule's size as a named constant beside the geometry it shapes,
+  with a comment naming the rule, so a later change cannot drop it silently.
+- Add one test per rule the part depends on: the gusset or chamfer exists,
+  its size, and the side it sits on.
+- When a rule cannot be met (no room, a mating part forbids it), write why in
+  a comment and in the report. Do not drop it quietly.
+
+## Before you call the part done
+
+- Section each wall root, slot end and bed edge, and confirm the fillet,
+  gusset or chamfer in the measured geometry, not only in the plan.
+- Run a printability check in the print pose: overhang area and `minWall`.
+- In the report, list the pose, the rules applied, any waived rule with its
+  reason, and what to look at in the slicer preview.

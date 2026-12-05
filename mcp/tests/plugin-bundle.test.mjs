@@ -30,7 +30,7 @@ test('portable bundle is complete and stable, and excludes evaluation fixtures',
   assert.equal(config.mcpServers.jumpstart.command, 'node');
   assert.equal(config.mcpServers.jumpstart.args[0], 'server/stdio-proxy.mjs');
   assert.ok((await readFile(join(first.pluginRoot, 'skills/3d-model/SKILL.md'), 'utf8')).includes('name: 3d-model'));
-  for (const name of ['edit-3d-model', 'step-parts', 'woodwork-joints-3d', 'bambu-handoff', 'print-troubleshooter']) assert.ok((await readFile(join(first.pluginRoot, `skills/${name}/SKILL.md`), 'utf8')).includes(`name: ${name}`));
+  for (const name of ['edit-3d-model', 'step-parts', 'woodwork-joints-3d', 'bambu-handoff', 'print-troubleshooter', 'print-design']) assert.ok((await readFile(join(first.pluginRoot, `skills/${name}/SKILL.md`), 'utf8')).includes(`name: ${name}`));
   assert.ok(first.files.includes('skills/edit-3d-model/references/edit-existing-parts.md'));
   assert.ok(first.files.includes('skills/3d-model/references/inspection-and-recovery.md'));
   assert.ok(first.files.includes('skills/3d-model/references/fit-and-print-checks.md'));
@@ -91,7 +91,7 @@ test('reinstalling an existing cached plugin entry skips migration without calli
       return {
         name: 'jumpstart',
         enabled: true,
-        transport: { type: 'stdio', command: '/bin/node', args: ['server/stdio-proxy.mjs'], cwd: '/Users/me/.codex/plugins/cache/jumpstart-3d/jumpstart-3d/0.1.3/.' },
+        transport: { type: 'stdio', command: '/bin/node', args: ['server/stdio-proxy.mjs'], cwd: '/Users/me/.codex/plugins/cache/jumpstart-3d/jumpstart-3d/0.1.3/.' }, // pii:allow placeholder fixture
       };
     }
     if (args[1] === 'marketplace' && args[2] === 'list') return { marketplaces: [{ name: 'jumpstart-3d', root: marketplaceRoot }] };

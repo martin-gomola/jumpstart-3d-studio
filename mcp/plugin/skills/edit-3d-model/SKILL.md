@@ -36,6 +36,10 @@ part exists. Read only the references needed for the edit:
 
 ## Preview the smallest suitable change
 
+A change to a printed part keeps it within the companion `print-design` skill:
+a moved or added wall keeps its root fillet or gusset, and a mating bottom edge
+keeps its chamfer.
+
 - **Regenerate existing parameters.** Prefer changing the independent inputs
   of the same saved model. Use `jumpstart_preview_parameters` for a template
   model or `jumpstart_preview_native_parameters` for native document parameters.

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Print Design"
+  short_description: "Design printed parts that print strong: roots, bed edges, overhangs, fits"
+  default_prompt: "Use $print-design to check this part's pose, wall roots, bed edges and fits before printing."
+policy:
+  allow_implicit_invocation: true

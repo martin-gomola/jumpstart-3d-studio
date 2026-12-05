@@ -42,7 +42,7 @@ For a check-only request, use the inspection or fit reference below.
 | Acceptance checks, revisions, failures or final export | [Inspection and recovery](references/inspection-and-recovery.md) |
 | Estimating visible geometry from a photo with a ruler or grid | [Photo measurements](references/photo-measurements.md) |
 | LEGO-compatible parts, a named LEGO element, part-number lookup or LEGO System dimensions | [LEGO parts and dimensions](references/lego-parts.md) |
-| Rigid glue-free wood joints or splits past the bed; a purchased part to model around; opening an export in Bambu Studio | Companion skills `woodwork-joints-3d`; `step-parts`; `bambu-handoff` |
+| Any printed part, always; rigid glue-free wood joints or splits past the bed; a purchased part to model around; opening an export in Bambu Studio | Companion skills `print-design`; `woodwork-joints-3d`; `step-parts`; `bambu-handoff` |
 
 ## Inspect
 
@@ -74,7 +74,7 @@ For a check-only request, use the inspection or fit reference below.
 1. Choose the smallest editable native plan that meets the checklist. Keep
    separate printable parts separate. Native parameters and MCP template
    parameters are separate systems. Use the matching workflow reference. The `plan`
-   schema description gives build order and body ids; hole `through` defaults to true.
+   schema description gives build order and body ids; hole `through` defaults to true. Design every printed part to the companion `print-design` skill, loaded first.
 2. Pass the current revision as `expectedRevision` to previews (not to `jumpstart_apply_model`). Preview without
    changing the saved document. Use a new-document preview only when a fresh
    document or replacement is requested or authorized.

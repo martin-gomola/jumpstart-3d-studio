@@ -1,0 +1,12 @@
+positive:
+  - "Model a wall bracket with two screw holes to print in PLA."
+  - "Add stops to the tray so the device cannot slide off."
+  - "Write a plan generator for a snap-fit cover in minirack.js."
+  - "Skontroluj, či sa tento diel dá dobre vytlačiť."
+negative:
+  - "My PETG prints are stringing, here is the 3MF."
+  - "Open the export in Bambu Studio."
+  - "Measure the distance between these two holes."
+ambiguous:
+  - prompt: "Make the clip stronger."
+    expected: Check the clip's print pose and root first; thicken or fillet the root before adding material elsewhere.

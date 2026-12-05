@@ -145,12 +145,12 @@ rules:
     skillFile: references/print-and-hardware.md
     sources: [bambu-x2d-specs, bambu-a1-p2s-specs, print-area-presets]
     locator: "Build volume tables and the editor's 2 mm edge reserve"
-  - instruction: "at least 2.0 mm for free-standing fins, tabs, cantilevers and lips."
-    skillFile: references/print-and-hardware.md
+  - instruction: "2.0 mm for anything free-standing (fins, tabs, lips, cantilevers)."
+    skillFile: ../print-design/SKILL.md
     sources: [user-print-rules]
     locator: "Supported 1.0 mm and unsupported 2.0 mm wall minimums"
-  - instruction: "with a radius of at least 0.4 mm and preferably 1 mm or more."
-    skillFile: references/print-and-hardware.md
+  - instruction: "gets a root fillet of at least 0.4 mm, preferably 1 mm or more"
+    skillFile: ../print-design/SKILL.md
     sources: [user-print-rules]
     locator: "Fillets on loaded corners and transitions"
   - instruction: "at 0.2 mm clearance per side (0.4 mm diametral)."

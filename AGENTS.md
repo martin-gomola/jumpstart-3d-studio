@@ -40,6 +40,15 @@ update policy.
   hand.
 - Keep product documentation focused on standalone installation and operation.
 
+## Printed parts
+
+Every part this repository generates for printing (the plan builders in
+`mcp/shared/`, templates, calibration pieces) follows the
+`mcp/plugin/skills/print-design` skill. Read it before adding or changing such a
+part: choose the print pose, give every standing wall a root fillet or gusset,
+chamfer mating bottom edges, and add a test for each rule the part relies on.
+A rule left out needs a comment saying why.
+
 ## Verification
 
 Build with `npm run build`. Run `npm test` when a change affects code contracts,

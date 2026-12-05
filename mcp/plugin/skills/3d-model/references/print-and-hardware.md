@@ -38,7 +38,7 @@ guarantee an exact number of passes. Preserve the chosen functional dimensions a
 verify sliced paths rather than forcing every dimension to a nozzle multiple.
 
 - Use `printability` limits of `minWall` 1.0 mm and `overhangAngle` 45°, and
-  apply the design rules below. When the user prints supports from the
+  apply the `print-design` rules. When the user prints supports from the
   auxiliary nozzle, report overhangs without reshaping the part to remove them.
 - Model parts in different materials as separate bodies so each can take its
   own filament in the slicer.
@@ -58,28 +58,9 @@ To open the export in Bambu Studio or Bambu Connect, use the companion
 
 ## Design rules for the default profile
 
-Apply these while building, not only when checking. A user's measurement,
-datasheet or tested coupon overrides them.
-
-- Closed solids only: no zero-thickness walls, open faces or loose surfaces.
-  Every body's `meshValidation` must be valid before apply.
-- Walls: at least 1.0 mm where material supports the wall along an edge, and at
-  least 2.0 mm for free-standing fins, tabs, cantilevers and lips. One
-  `minWall` covers a body, so attach 1.0 mm and measure the unsupported
-  features with sections, or report them as not checked.
-- Load-bearing walls: 1.2–1.6 mm or more, about three or four perimeters at the
-  0.4 mm nozzle. Gain strength from walls rather than denser infill, and name
-  the wall count to set in the slicer.
-- Fillets: round loaded inside corners and transitions, such as a bracket's
-  root or a hook's bend, with a radius of at least 0.4 mm and preferably 1 mm
-  or more. On bed-facing bottom edges use a 45° chamfer instead; a fillet there
-  begins as an overhang.
-- Overhangs: keep unsupported faces within 45° from vertical; chamfer or
-  teardrop downward edges and horizontal holes instead of relying on supports.
-- Fits: give printed sockets, slots and pockets for a purchased part a starting
-  clearance of 0.2 mm per side; see
-  [Fit and print checks](fit-and-print-checks.md). The hardware table below has
-  its own values.
+The rules for walls, wall roots, bed edges, overhangs, bridges, holes and fits
+are in the companion `print-design` skill. Apply them while building, not only
+when checking.
 
 ## Other processes and printers
 

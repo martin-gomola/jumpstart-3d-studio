@@ -527,12 +527,21 @@
 .rack-table thead th, .rack-table tfoot :is(th, td) { font-weight: 600; }
 .rack-table td:last-child, .rack-table thead th:last-child { text-align: end; }
 .rack-price { width: 6em; }
+/* Parts and shopping lists: quantity, a name with its detail under it, and a muted last column. */
+.rack-sheet :is(th, td) { vertical-align: top; padding-block: var(--ai-status-spaceSm); }
+.rack-sheet td:last-child, .rack-sheet thead th:last-child { text-align: start; }
+.rack-sheet thead th:first-child { text-align: end; padding-inline-end: var(--ai-status-spaceMd); }
+.rack-sheet thead th { color: var(--ink-2); font-size: var(--ai-status-typeAnnotation); }
+.rack-sheet .rack-qty { width: 1%; white-space: nowrap; text-align: end; font-variant-numeric: tabular-nums; font-weight: 600; padding-inline-end: var(--ai-status-spaceMd); }
+.rack-sheet-name { display: block; font-weight: 500; }
+.rack-sheet-name a { color: var(--accent); }
+.rack-sheet-detail { display: block; color: var(--ink-2); font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); }
+.rack-sheet td.rack-sheet-detail { display: table-cell; width: 38%; }
+.rack-cost td:last-child, .rack-cost thead th:last-child, .rack-cost tfoot td { text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rack-cost td:nth-child(3), .rack-cost thead th:nth-child(3) { text-align: end; }
+.rack-sheet tbody tr:nth-child(even) { background: var(--accent-soft, rgba(0,0,0,.02)); }
 .rack-tests { list-style: none; padding-inline-start: 0; }
 .rack-tests label { display: flex; gap: 8px; align-items: baseline; }
-.rack-fit { min-width: 2.2em; border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer; font: inherit; color: var(--bad, #b42318); }
-.rack-fit[data-ok="true"] { color: var(--good, #067647); }
-.rack-fit[data-pick="true"] { border-color: currentColor; }
-.rack-fit[aria-pressed="true"] { background: var(--accent-soft, rgba(30,80,200,.12)); }
 .rack-list { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: calc(var(--ai-status-gap) / 2); font-size: var(--ai-status-font); }
 .rack-list a { color: var(--accent); }
 .rack-parts { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ai-status-spaceSm); }
