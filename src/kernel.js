@@ -4581,6 +4581,27 @@ function repairFaceMeshes(shape, m, tol, ang) {
   } finally { faces.forEach((f) => f.delete()); }
 }
 
+function packMeshFaces(mesh) {
+  const vertices = new Float32Array(mesh.vertices);
+  const triangles = new Uint32Array(mesh.triangles);
+  const samePoint = (a, b) => vertices[a * 3] === vertices[b * 3]
+    && vertices[a * 3 + 1] === vertices[b * 3 + 1] && vertices[a * 3 + 2] === vertices[b * 3 + 2];
+  let end = 0;
+  const faceGroups = mesh.faceGroups.map(({ start, count }) => {
+    const from = end;
+    for (let i = start; i < start + count; i += 3) {
+      const a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+      // OCCT can repeat a vertex at a collapsed corner of a trimmed surface.
+      if (samePoint(a, b) || samePoint(b, c) || samePoint(c, a)) continue;
+      triangles[end++] = a;
+      triangles[end++] = b;
+      triangles[end++] = c;
+    }
+    return [from, end - from];
+  });
+  return { vertices, triangles: triangles.subarray(0, end), faceGroups, normals: new Float32Array(mesh.normals) };
+}
+
 export function meshShape(shape, quality = 1) {
   const TT = [Date.now()], tick = () => TT.push(Date.now());
   const bb = bboxOf(shape);
@@ -4715,10 +4736,7 @@ export function meshShape(shape, quality = 1) {
   tick();
   if (typeof process !== "undefined" && process.env && process.env.MESH_T) console.log("meshShape ms:", TT.slice(1).map((t, i) => t - TT[i]).join(" "));
   return {
-    vertices: new Float32Array(m.vertices),
-    normals: new Float32Array(m.normals),
-    triangles: new Uint32Array(m.triangles),
-    faceGroups: m.faceGroups.map((g) => [g.start, g.count]),
+    ...packMeshFaces(m),
     faceInfo,
     lines: new Float32Array(e.lines),
     edgeGroups: groups,
@@ -4767,10 +4785,7 @@ export function meshForExport(shape, level = "fine") {
   const m = shape.mesh({ tolerance: tol, angularTolerance: ang });
   try { repairFaceMeshes(shape, m, tol, ang); } catch (err) {}
   return {
-    vertices: new Float32Array(m.vertices),
-    normals: new Float32Array(m.normals),
-    triangles: new Uint32Array(m.triangles),
-    faceGroups: m.faceGroups.map((g) => [g.start, g.count]),
+    ...packMeshFaces(m),
     tol, ang,
   };
 }
