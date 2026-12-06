@@ -30,7 +30,7 @@ For a check-only request, use the inspection or fit reference below.
 | Frames, trays, brackets, hooks, cups, parameter models | [Household parts](references/household-parts.md) |
 | Rebuilding an STL housing, softer corners, honeycomb or other wall perforations | [Perforated housings](references/perforated-housings.md) |
 | Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md); [Geared machines](references/geared-machines.md) |
-| Phone holders, cradles and cases, board mounts, imported assemblies | [Mounts and assemblies](references/mounts-and-assemblies.md) |
+| Phone holders, board mounts, assemblies, linked instances, hinges and revolute joints | [Mounts and assemblies](references/mounts-and-assemblies.md) |
 | A dimensioned drawing to model from, or a drawing (SVG, PDF) of the model | [Dimensioned drawings](references/dimensioned-drawings.md) |
 | STL/3MF/STEP imports as model or reference geometry | [Imported parts](references/imported-parts.md) |
 | A shaped insert or sleeve fitted into an existing imported holder | [Fitted adapters](references/fitted-adapters.md) |

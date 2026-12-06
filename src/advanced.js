@@ -453,7 +453,7 @@ export function initAdvanced(app) {
     try {
       // like Fusion: a sketch that a new feature uses is tucked away once the feature is made
       // (it stays in the Browser; the eye shows it again)
-      store.update((doc) => {
+      const updated = store.update((doc) => {
         const before = usedSketches(doc);
         const nodes0 = new Map((doc.bodies || []).map((b) => [b.id, JSON.stringify(b.node)]));
         def.apply(doc);
@@ -462,6 +462,7 @@ export function initAdvanced(app) {
         const now = usedSketches(changed);
         for (const id of usedSketches(doc)) if (!before.has(id) || now.has(id)) { const sk = (doc.sketches || []).find((x) => x.id === id); if (sk) sk.hidden = true; }
       }, label);
+      if (!updated) return;
     } catch (err) { app.toast(err.message, "err"); return; }
     closeCmd(true);
   }
@@ -8156,6 +8157,7 @@ export function initAdvanced(app) {
 
   // ------------------------------------------------------------------ edit / delete features
   function editBody(b) {
+    if (b.node.t === "instance") { app.select([b.node.definitionBodyId]); return; }
     if (b.locked) { app.toast("This body is locked. Unlock it to edit (Ctrl+L)."); return; }
     if (b.node.t === "prim" && b.node.kind === "text") textCmd(b.id);
     else if (b.node.t === "prim") primCmd(b.node.kind, b.id);
@@ -8751,10 +8753,12 @@ export function initAdvanced(app) {
       node.addEventListener("drop", (e) => { e.preventDefault(); node.classList.remove("drop"); if (dragIds) moveToFolder(dragIds, fid); dragIds = null; });
     };
     const bodyRow = (b, sub) => {
+      const definitionId = b.node.t === "instance" ? b.node.definitionBodyId : null;
       const eye = el("button", { class: "eye", title: b.hidden ? "Show" : "Hide", "aria-label": b.hidden ? "Show " + b.name : "Hide " + b.name, html: b.hidden ? ICON.eyeOff : ICON.eye, onclick: (e) => { e.stopPropagation(); store.update((d) => { findBody(d, b.id).hidden = !b.hidden; }, b.hidden ? "Show body" : "Hide body"); } });
       const n = el("div", { class: "node" + (app.sel.includes(b.id) ? " sel" : ""), title: b.name }, eye,
         el("span", { class: "swatch", style: { background: b.hole ? "repeating-linear-gradient(135deg,#c2c9d1 0 2px,#fff 2px 4px)" : b.color } }),
-        el("span", { class: "nm" }, b.name + (b.hole ? " (hole)" : "")),
+        el("span", { class: "nm" }, b.name + (definitionId ? " (linked)" : b.hole ? " (hole)" : "")),
+        definitionId ? el("button", { class: "eye", title: "Select definition", "aria-label": "Select definition for " + b.name, html: ICON.body, onclick: (e) => { e.stopPropagation(); app.select([definitionId]); } }) : null,
         scene.errors.has(b.id) ? el("span", { class: "err-dot", title: scene.errors.get(b.id) }) : null,
         el("button", { class: "eye lockbtn" + (b.locked ? " on" : ""), title: b.locked ? "Unlock" : "Lock", "aria-label": (b.locked ? "Unlock " : "Lock ") + b.name, "aria-pressed": !!b.locked, html: ICON[b.locked ? "lock" : "unlock"], onclick: (e) => { e.stopPropagation(); toggleLock([b.id]); } }));
       n.onclick = (e) => { if (app.command && app.command.pickBody) { app.command.pickBody(b.id); return; } selSketch = null; const add = e.shiftKey || e.ctrlKey || e.metaKey; app.select(add ? (app.sel.includes(b.id) ? app.sel.filter((x) => x !== b.id) : [...app.sel, b.id]) : [b.id]); };

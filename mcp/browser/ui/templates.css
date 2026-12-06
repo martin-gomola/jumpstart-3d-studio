@@ -572,25 +572,31 @@
 .rack-device-group { display: grid; gap: var(--ai-status-spaceXs); }
 .rack-group-label { margin: 0; font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); font-weight: 500; color: var(--ink-2); }
 .rack-palette { display: grid; gap: var(--ai-status-spaceSm); }
-/* Two classes beat the panel's `button` rule, so a device reads as a row, not a centred tile. */
-.rack-palette .rack-card {
-  display: grid; grid-template-columns: var(--ai-status-toolSize70) minmax(0,1fr) auto; align-items: center;
-  gap: var(--ai-status-spaceXs) var(--ai-status-spaceSm); padding: var(--ai-status-spaceSm) var(--ai-status-spaceMd);
-  border-radius: var(--ai-status-controlRadius); text-align: start; cursor: grab;
+.rack-palette-card {
+  position: relative; border: var(--ai-status-panelBorder) solid var(--line);
+  border-radius: var(--ai-status-controlRadius); background: var(--panel);
 }
-.rack-palette .rack-card:hover:not(:disabled) { box-shadow: 0 var(--ai-status-toolSize2) var(--ai-status-spaceXs) var(--shadow); }
-.rack-card[draggable="true"]:active { cursor: grabbing; }
-.rack-palette .rack-card:disabled { cursor: not-allowed; opacity: var(--ai-status-disabledOpacity); }
-.rack-card-shape { grid-row: 1 / 3; inline-size: 100%; block-size: auto; }
+.rack-palette-card .rack-palette-add {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+  inline-size: calc(100% - var(--ai-status-controlHeight));
+  gap: var(--ai-status-spaceSm); padding: var(--ai-status-spaceXs) var(--ai-status-spaceMd);
+  border: 0; border-radius: var(--ai-status-controlRadius); text-align: start;
+  color: var(--ink-2); font-size: var(--ai-status-typeAnnotation); font-variant-numeric: tabular-nums;
+}
+.rack-palette-card .rack-palette-add:only-child {
+  inline-size: 100%; padding-inline-end: calc(var(--ai-status-spaceMd) + var(--ai-status-controlHeight));
+}
+.rack-palette-add .rack-card-name { color: var(--ink); overflow-wrap: anywhere; }
+.rack-palette-add[draggable="true"] { cursor: grab; }
+.rack-palette-add[draggable="true"]:active { cursor: grabbing; }
+.rack-palette-card .rack-device-details > summary {
+  position: absolute; inset-block-start: 0; inset-inline-end: 0; justify-content: center;
+  inline-size: var(--ai-status-controlHeight); border: 0; padding: 0; border-radius: 50%;
+}
+.rack-palette-card .rack-device-details[open] > p {
+  margin: 0; padding: 0 var(--ai-status-spaceMd) var(--ai-status-spaceSm);
+}
 .rack-card-name { font-size: var(--ai-status-typeInteraction); line-height: var(--ai-status-lineTight); font-weight: 500; }
-.rack-card .ai-template-note { grid-column: 2; font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); color: var(--ink-2); }
-.rack-card-slot { fill: var(--panel); stroke: var(--line); stroke-dasharray: 4 4; }
-.rack-card-body { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
-.rack-card-count {
-  grid-column: 3; grid-row: 1 / 3; min-inline-size: var(--ai-status-target); padding: var(--ai-status-spaceXs) var(--ai-status-spaceSm);
-  border-radius: var(--ai-status-controlRadius); background: var(--accent-soft); color: var(--accent);
-  font-size: var(--ai-status-typeAnnotation); line-height: var(--ai-status-lineTight); font-weight: 500; font-variant-numeric: tabular-nums; text-align: center;
-}
 .rack-workspace .drawer-readout { display: grid; gap: var(--ai-status-spaceSm); }
 .rack-workspace .printer-readout {
   display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: var(--ai-status-spaceSm) var(--ai-status-spaceMd);

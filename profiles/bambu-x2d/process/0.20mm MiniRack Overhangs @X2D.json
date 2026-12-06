@@ -1,0 +1,12 @@
+{
+  "name": "0.20mm MiniRack Overhangs @X2D",
+  "from": "User",
+  "version": "2.9.0.89",
+  "inherits": "0.20mm Standard @BBL X2D",
+  "print_settings_id": "0.20mm MiniRack Overhangs @X2D",
+  "enable_overhang_speed": ["1", "1", "1", "1", "0", "0"],
+  "overhang_2_4_speed": ["30", "30", "30", "30", "30", "30"],
+  "overhang_3_4_speed": ["18", "18", "18", "18", "18", "18"],
+  "overhang_4_4_speed": ["10", "10", "10", "10", "10", "10"],
+  "overhang_totally_speed": ["10", "10", "10", "10", "10", "10"]
+}

@@ -44,6 +44,8 @@ function planVocabulary(model) {
 }
 
 const DEFERRED_OPERATIONS = {
+  addJoint: "Native revolute joint on existing bodies in a separate plan with expectedRevision.",
+  addInstance: "Place a linked instance of a single solid.",
   gridfinity: "Editable Gridfinity insert, bin or matching baseplate on the 42 mm grid.",
   pocket: "Measured vertical pocket cut into an unchanged Gridfinity insert.",
   drawerLayout: "Measured drawer filled with cell-aligned Gridfinity bins and optional baseplate tiles.",

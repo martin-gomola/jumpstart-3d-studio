@@ -9,6 +9,7 @@ import {
   X2D_DEFAULT_FILAMENT,
   X2D_PRINTER,
   X2D_PROCESS,
+  X2D_MINIRACK_PROCESS,
   X2D_PROFILE_KEY,
 } from "../../src/bambu-project.js";
 
@@ -23,6 +24,11 @@ test("X2D profile packs contain distinct single-filament 0.4 mm presets for the 
   assert.throws(() => read(profile, profile), /profile pack/);
   assert.throws(() => read({ ...profile, extruder_nozzle_diameter: ["0.4", "0.6"] }), /profile pack/);
   assert.throws(() => read({ ...profile, print_settings_id: "Draft" }), /profile pack/);
+  const managed = { ...profile, print_settings_id: X2D_MINIRACK_PROCESS,
+    filament_settings_id: ["X2D PETG"], nozzle_temperature: ["250"], overhang_3_4_speed: ["18"] };
+  assert.deepEqual(read(managed), [managed]);
+  assert.deepEqual(read({ ...managed, print_settings_id: "JumpStart X2D MiniRack - Previsy" })[0].nozzle_temperature, ["250"]);
+  assert.throws(() => read(profile, managed), /profile pack/);
 });
 
 test("X2D export centers and grounds the whole layout and rejects oversized models", () => {

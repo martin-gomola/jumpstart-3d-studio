@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
-import { createArShares } from '../server/ar-shares.mjs';
+import { AR_TTL_MINUTES, PUBLIC_AR_TTL_MINUTES, createArShares } from '../server/ar-shares.mjs';
+
+test('AR shares use a 24-hour retention period', () => {
+  assert.equal(AR_TTL_MINUTES, 24 * 60);
+  assert.equal(PUBLIC_AR_TTL_MINUTES, 24 * 60);
+});
 
 test('AR shares protect uploads, serve only opaque temporary assets, and expire', async () => {
   let now = 0;
@@ -27,14 +32,14 @@ test('AR shares protect uploads, serve only opaque temporary assets, and expire'
     assert.equal((await fetch(`${origin}/ar/${id}`, { method: 'POST' })).status, 405);
     for (let i = 0; i < 7; i++) assert.equal((await post(bytes)).status, 201);
     assert.equal((await post(bytes)).status, 429);
-    now = 30 * 60 * 1000;
+    now = 24 * 60 * 60 * 1000;
     assert.equal((await fetch(origin + '/ar/' + id)).status, 404);
     assert.equal((await post(bytes)).status, 201);
   } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 
 test('public AR retention removes the model even when no request advances the clock', async () => {
-  const handle = createArShares({ now: () => 0, ttlMinutes: 10, ttlMs: 200 });
+  const handle = createArShares({ now: () => 0, ttlMinutes: 24 * 60, ttlMs: 200 });
   const server = createServer((req, res) => void handle(req, res, req.url, true));
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -47,7 +52,7 @@ test('public AR retention removes the model even when no request advances the cl
     assert.equal(Date.parse(expiresAt), 200);
     const page = await fetch(origin + '/ar/' + id);
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /Link expires 10 minutes/);
+    assert.match(await page.text(), /Link expires 24 hours/);
     await wait(240);
     // The injected clock remains at zero, so lazy pruning cannot cause the 404.
     assert.equal((await fetch(origin + '/ar/' + id + '/model.usdz')).status, 404);

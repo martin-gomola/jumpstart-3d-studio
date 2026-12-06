@@ -81,7 +81,7 @@ function Handoff({ prepare, filename, close, x2d }) {
     <header><h2 id="slicer-handoff-title">{x2d ? "Export X2D project" : "Open in Bambu Studio"}</h2></header>
     <div className="mbody">
       {x2d && <>
-        <p>Bambu Lab X2D 0.4 mm · 0.20 mm Standard</p>
+        <p>Bambu Lab X2D 0.4 mm · {profile?.print_settings_id ?? "0.20 mm Standard"}</p>
         <label>{profiles.length ? "Replace X2D profile pack" : "Load X2D profile pack"} <input type="file" accept=".json,application/json" disabled={busy} onChange={loadProfiles} /></label>
         {profile && <p>Build plate: {profile.curr_bed_type}</p>}
         {profile && <fieldset disabled={busy}>

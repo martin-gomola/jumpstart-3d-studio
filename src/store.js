@@ -2,6 +2,7 @@
 import { clone, uid } from "./util.js";
 import { resolveSketch, findRegions, resolveRegionRef, regionContains, polyArea } from "./regions.js";
 import { textShapes, textBounds } from "./textgeo.js";
+import { componentLinkError, isComponentDefinition } from "./components.js";
 
 // text entities resolved to a spec the kernel and the outline code understand
 export function sketchTexts(sk) {
@@ -49,7 +50,7 @@ export const store = {
   // any edit goes on the whole design: leave the rolled-back view first
   endRoll() { if (this.rollTo == null) return false; this.rollTo = null; this.rolled = null; return true; },
   on(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-  emit(kind) { for (const f of listeners) f(kind); },
+  emit(kind, message) { for (const f of listeners) f(kind, message); },
   load(doc) {
     this.doc = migrate(doc);
     this.preview = null;
@@ -64,6 +65,8 @@ export const store = {
     const next = clone(this.doc);
     const r = fn(next);
     if (r === false) return;
+    const error = componentLinkError(next, this.doc);
+    if (error) { this.emit("component-error", error); return; }
     this.undoStack.push({ doc: this.doc, label });
     if (this.undoStack.length > 120) this.undoStack.shift();
     this.redoStack = [];
@@ -86,6 +89,8 @@ export const store = {
     if (!this.preview) return;
     const p = this.preview;
     this.preview = null;
+    const error = componentLinkError(p, this.doc);
+    if (error) { this.emit("component-error", error); return; }
     this.undoStack.push({ doc: this.doc, label });
     this.redoStack = [];
     this.doc = p;
@@ -317,6 +322,11 @@ export function mergeRegions(regions) {
   return [...regions.filter((r) => r.text || !r.outer), ...out.map(({ outer, holes }) => ({ outer, holes }))];
 }
 export function resolveNode(node, doc) {
+  if (node.t === "instance") {
+    const definition = findBody(doc, node.definitionBodyId);
+    if (!isComponentDefinition(definition)) throw new Error("Missing component definition body");
+    return resolveNode(definition.node, doc);
+  }
   const n = { ...node };
   if (node.t === "pipe") {
     // a sketch path, or body edges picked as fixed world-space segments
@@ -418,6 +428,7 @@ export function primName(kind) { return PRIM_NAMES[kind] || kind; }
 
 export function bodyTypeName(node) {
   if (!node) return "Body";
+  if (node.t === "instance") return "Linked instance";
   const base = node.t === "prim" ? primName(node.kind)
     : node.t === "group" ? "Combined"
       : ({ mesh: "Imported mesh", step: "Imported STEP", extrude: "Extrusion", revolve: "Revolution", loft: "Loft", sweep: "Sweep", pipe: "Pipe", coil: "Coil", mirror: "Mirror" })[node.t] || "Body";
@@ -434,7 +445,7 @@ export function timeline(doc) {
     const n = b.node;
     const kind = n.t === "prim" || n.t === "mesh" || n.t === "step" ? "prim" : n.t === "group" ? "combine" : n.t;
     const label = n.t === "mesh" ? (b.sculpt ? "Sculpt" : "Imported mesh") : n.t === "step" ? "Imported STEP" : n.t === "prim" ? primName(n.kind) : n.t === "group" ? (n.op === "intersect" ? "Intersect" : "Combine") : n.t === "extrude" ? "Extrude" : n.t === "sweep" ? "Sweep" : n.t === "pipe" ? "Pipe" : n.t === "coil" ? "Coil" : n.t === "loft" ? "Loft" : n.t === "mirror" ? "Mirror" : "Revolve";
-    items.push({ seq: b.seq, kind, label, body: b.id });
+    items.push({ seq: b.seq, kind, label: n.t === "instance" ? "Linked instance" : label, body: b.id });
     for (const m of n.mods || []) {
       const lab = { halfspace: "Split body", sketchsplit: "Split body", splitface: "Split face", fillet: "Fillet", chamfer: "Chamfer", hole: "Hole", shell: "Shell", offset: "Offset face", fillopenings: "Fill openings", thread: "Thread", scale: "Scale", emboss: m.mode === "deboss" ? "Deboss text" : "Emboss text", facepat: "Pattern on face", bool: ({ sweep: "Sweep ", revolve: "Revolve ", pipe: "Pipe ", coil: "Coil ", loft: "Loft ", mirror: "Mirror " }[m.tool && m.tool.t] || "Extrude ") + (m.op === "cut" ? "cut" : m.op === "intersect" ? "intersect" : "join") }[m.t]; // jumpstart-3d: fill openings
       if (m.src === "combine") { items.push({ seq: m.seq || b.seq, kind: "combine", label: "Combine" + (m.op === "cut" ? " (cut)" : m.op === "intersect" ? " (intersect)" : ""), body: b.id, mod: m.id }); continue; }

@@ -1,5 +1,8 @@
 export const X2D_PRINTER = "Bambu Lab X2D 0.4 nozzle";
 export const X2D_PROCESS = "0.20mm Standard @BBL X2D";
+export const X2D_MINIRACK_PROCESS = "0.20mm MiniRack Overhangs @X2D";
+const MINIRACK_PROCESSES = [X2D_MINIRACK_PROCESS, "0.20mm MiniRack Overhangs @BBL X2D",
+  "MiniRack – previsy", "JumpStart X2D MiniRack - Previsy"];
 export const X2D_DEFAULT_FILAMENT = "Bambu PETG Basic @BBL X2D 0.4 nozzle";
 export const X2D_PROFILE_KEY = "jumpstart.bambu-x2d.profiles";
 const X2D_FILAMENT_SUFFIX = " @BBL X2D 0.4 nozzle";
@@ -22,7 +25,7 @@ export function selectX2DProfile(profiles, filament) {
     throw new Error("No X2D profile pack is loaded in the editor. Load one in Open/Export -> Export X2D project first.");
   }
   if (!filament || filament === true) {
-    return profiles.find(p => p.filament_settings_id[0] === X2D_DEFAULT_FILAMENT) ?? profiles[0];
+    return profiles.find(p => [X2D_DEFAULT_FILAMENT, "X2D PETG", "JumpStart X2D PETG"].includes(p.filament_settings_id[0])) ?? profiles[0];
   }
   const wanted = String(filament).trim().toLowerCase();
   const match = profiles.find(p => {
@@ -42,7 +45,8 @@ export function readX2DProfiles(text) {
   try { decoded = JSON.parse(text); } catch { throw new Error("Choose a valid JumpStart profile pack (.json)."); }
   const { format, profiles } = decoded ?? {};
   if (format !== "jumpstart-bambu-x2d-v1" || !Array.isArray(profiles) || !profiles.length || profiles.length > 24 ||
-      profiles.some(p => p?.printer_settings_id !== X2D_PRINTER || p.print_settings_id !== X2D_PROCESS ||
+      profiles.some(p => p?.printer_settings_id !== X2D_PRINTER || ![X2D_PROCESS, ...MINIRACK_PROCESSES].includes(p.print_settings_id) ||
+        p.print_settings_id !== profiles[0].print_settings_id ||
         p.printer_variant !== "0.4" || Number(p.layer_height) !== 0.2 ||
         typeof p.version !== "string" || !/^\d+\.\d+\.\d+\.\d+$/.test(p.version) ||
         !Array.isArray(p.filament_settings_id) || p.filament_settings_id.length !== 1 ||
@@ -51,7 +55,7 @@ export function readX2DProfiles(text) {
         !Array.isArray(p.extruder_nozzle_diameter) || p.extruder_nozzle_diameter.length !== 2 ||
         p.extruder_nozzle_diameter.some(diameter => Number(diameter) !== 0.4)) ||
       new Set(profiles.map(p => p.filament_settings_id[0])).size !== profiles.length) {
-    throw new Error("Choose a JumpStart profile pack for X2D 0.4 and 0.20 mm Standard.");
+    throw new Error("Choose a JumpStart X2D 0.4 profile pack for the 0.20 mm Standard or MiniRack process.");
   }
   return profiles.map(tuneX2DProfile);
 }
@@ -60,6 +64,8 @@ export function readX2DProfiles(text) {
 // the outer wall speed for PETG. Applied on read, so a stored pack picks it up without regenerating.
 export const PETG_TUNING = { temperatureDrop: 5, outerWallSpeed: 120 };
 function tuneX2DProfile(profile) {
+  // The repo-managed pack already matches the Studio presets.
+  if (MINIRACK_PROCESSES.includes(profile.print_settings_id)) return profile;
   if (!/petg/i.test(String(profile.filament_type ?? profile.filament_settings_id[0]))) return profile;
   const cool = t => t - PETG_TUNING.temperatureDrop, slow = v => Math.min(v, PETG_TUNING.outerWallSpeed);
   const tuned = { ...profile };

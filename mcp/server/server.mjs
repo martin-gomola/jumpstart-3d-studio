@@ -118,6 +118,22 @@ const modifierSchema = { oneOf: [
 const fastenerSize = { type: "string", enum: ["M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "#6-32", "#8-32", "#10-24", "#10-32", "1/4-20", "1/4-28", "5/16-18", "5/16-24", "3/8-16", "3/8-24", "1/2-13", "1/2-20"] };
 const planOperationSchema = { oneOf: [
   gridfinityOperationSchema, pocketOperationSchema, drawerLayoutOperationSchema,
+  { type: "object", additionalProperties: false, required: ["id", "type", "definitionBodyId", "name", "position"], properties: {
+    id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "addInstance" },
+    definitionBodyId: { type: "string", minLength: 1, maxLength: 80, description: "Native or STEP solid body ID, or an earlier reference that resolves to one such body." },
+    name: { type: "string", minLength: 1, maxLength: 80 },
+    position: { ...point3, description: "Absolute world position of the definition's local origin, in mm." },
+    rotation: { ...point3, description: "Euler X, Y, Z angles in degrees, using the same convention as transform. Defaults to zero." },
+  } },
+  { type: "object", additionalProperties: false, required: ["id", "type", "bodyId", "origin", "axis"], properties: {
+    id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "addJoint" },
+    name: { type: "string", minLength: 1, maxLength: 80 },
+    bodyId: { type: "string", minLength: 1, maxLength: 80, description: "Existing moving body ID." },
+    parentBodyId: { type: "string", minLength: 1, maxLength: 80, description: "Existing parent body ID. Omit for ground." },
+    origin: { ...point3, description: "Pivot in world millimetres at the design pose." },
+    axis: { ...point3, description: "Nonzero direction in world coordinates. Normalized by the editor." },
+    limits: { type: "array", minItems: 2, maxItems: 2, items: { type: "number", minimum: -360, maximum: 360 }, description: "Optional [minimum, maximum] in degrees, in increasing order." },
+  } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "role"], properties: { id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "setRole" }, target: { type: "string", minLength: 1, maxLength: 80 }, role: { type: "string", enum: ["design", "reference", "hardware"], description: "Manufacturing intent, independent of visibility. Missing roles default to design. Reference bodies are excluded from exports; hardware requires assembly scope." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "assetId"], properties: { id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "import" }, assetId: { type: "string", pattern: "^[a-f0-9]{64}$", description: "SHA-256 asset id returned by jumpstart_list_imports. It references a file in the operator-managed imports directory; no path or file bytes are accepted." }, units: { type: "string", enum: ["mm", "cm", "in"], description: "Required for STL files. 3MF and STEP retain units encoded in their files." }, position: point3, rotation: point3 } },
   { type: "object", additionalProperties: false, required: ["id", "type", "members"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "group" }, name: { type: "string", maxLength: 80 }, members: { type: "array", minItems: 1, maxItems: 128, items: { type: "string", maxLength: 80 }, description: "A pattern reference may expand to multiple body instances before grouping." }, operation: { type: "string", enum: ["union", "cut", "intersect"] } } },
@@ -286,13 +302,13 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_get_document",
     title: "Read the active CAD document",
-    description: "Read document identity, revision, units, sketches, body features, world bounds, local dimensions, volume, triangle counts, and geometry errors. For \"this part/edge/face\", use viewportSelection when present: the user's attached geometry, returned even without includeGeometry. kind body is a whole part: target its bodyId, no viewportSelectionId. Edge and face carry the exact body-local signature in mm. For a single targeted modifier pass its id as viewportSelectionId to jumpstart_preview_model and copy the signature unchanged. selectedBodyIds is the editor's body selection and includes bodies selected by Apply. With includeGeometry true, also return capped edge and face selectors. The returned units field is the UI display preference.",
+    description: "Read the revision, body geometry summaries, linked definition IDs and joints. For attached geometry use viewportSelection: a body attachment needs only bodyId. For an edge or face modifier pass viewportSelectionId and copy the body-local signature unchanged. includeGeometry adds capped selectors and feature data.",
     inputSchema: { type: "object", additionalProperties: false, properties: { ...commonEditor, includeGeometry: { type: "boolean", description: "Include sketch coordinates and feature nodes so an agent can revise the editable CAD model. Large sketches are capped." } } },
   },
   {
     name: "jumpstart_preview_model",
     title: "Preview a parametric model plan",
-    description: "Preview a typed CAD plan without changing the document: primitives, sketch profiles, extrude/revolve/loft/sweep/pipe/coil features, and operations (combine, patterns, mirrors, splits, fasteners, gears, knurled knobs, phone cradles, Gridfinity, operator-managed imports by id from jumpstart_list_imports, and fillet/chamfer/hole/shell/thread/emboss modifiers). Millimetres throughout; numeric fields accept {$expr} with named parameters. Returns valid, errors, per-body dimensions, volume and geometry selectors, requirement results, changes, and top, side, isometric and section images with a world-axis triad (default section: X through the middle). Next: check the result, measure with jumpstart_inspect_geometry if needed, then call jumpstart_apply_model with the previewId.",
+    description: "Preview a typed CAD plan. Use jumpstart_get_capabilities for plan vocabulary and focused schemas. Units are mm; supported numeric fields accept {$expr}. Returns validity, geometry, requirement results, changes, and views. Joint-only plans report jointChanges. Inspect the preview, then apply its previewId.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["plan"],
       properties: {
@@ -592,7 +608,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.23" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.29" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -831,6 +847,8 @@ async function executeTool(name, args) {
       schemaVersion: 1, units: "mm", telemetry:agentTrace.status(), toolSchemas: tools,
       limits: { toolInputBytes: 262144, trianglesInspected: 200000, estimatedTriangleVisits: 8000000, meshWeldToleranceMm: 0.0001, namedParameters: 64, parameterModels: 16, images: 4, requirementBodies: 16, requirementChecks: 64, geometryPairs: 8, pairOperandFaces: 2000, pairQueryTimeoutMs: 20000, importFileBytes: 24 * 1024 * 1024, importPlanBytes: 24 * 1024 * 1024, importsPerPlan: MAX_IMPORTS_PER_PLAN, importCatalogFiles: MAX_IMPORT_CATALOG_FILES },
       bodyRoles: { default: "design", values: ["design", "reference", "hardware"], assignment: "setRole native plan operation", exports: { printable: ["design"], assembly: ["design", "hardware"] } },
+      joints: { create: "addJoint on prepositioned bodies in a joint-only plan with expectedRevision", types: ["revolute"], readback: "jumpstart_get_document.joints", originUnits: "world mm", angleUnits: "degrees", motion: "Drive joints in the editor" },
+      components: { create: "addInstance from one native or STEP solid with expectedRevision", readback: "bodies[].definitionBodyId", jointEndpoints: "placed body IDs" },
       operations: ["native Gridfinity bins, inserts and baseplates with optional aligned magnet pockets", "drawerLayout measured drawer planning with native bins and tiled baseplates", "setRole body metadata", "operator-managed STL/3MF/STEP/STP imports by digest id", "rectangular frame preset", "native bound rectangle/extrusion", "native parameters", "native Lathe profile/hollow/scale", "primitives", "circle/polygon/rounded-rectangle/line-arc-spline contour profiles", "line/arc path sketches", "extrude", "revolve", "loft", "sweep", "pipe", "coil", "linear/circular/path body patterns", "linear/circular patterns of editable hole, emboss, and sketch-backed boolean features", "transforms", "linked or joined body mirrors", "plane-based splitBody operation (two editable outputs)", "booleans", "native ISO/UNC fasteners", "native parametric spur, straight bevel, and rack gears (module, tooth count, pressure angle, face width, bevel cone angle, optional bore, and rack baseDepth)", "native axial knurled knobs (V-groove sketch, editable extrusion, optional round/hex/D bore)", "native phone cradle (thin angled plate, two ribs, and lower stop)", "fitted planar grid/staggered/circular round and shaped hole patterns", "fillet", "chamfer", "signed planar/cylindrical/spherical face offset", "shell", "hole", "thread", "planar emboss", "scale"],
       inspection: ["top/side/isometric/section images with labeled world axes", "tessellated plane sections", "line/solid intervals", "dimensions", "axis-aligned parallel flat-bottom channels", "printability heuristics: downward overhang area and inward-normal thin-wall probes for a +Z build", "read-only print orientation ranking over axis and largest-flat-face poses", "mesh edge incidence and phone-cradle support connectivity", "semantic native signature queries", "targeted native feature edits", "native protected-region and outside-change-region material differences", "paired before/after detail images", "native/STEP single-solid pair distance, witness points and intersection volume"],
       exports: ["stl", "step", "3mf"],
@@ -861,6 +879,8 @@ async function executeTool(name, args) {
     case "jumpstart_preview_new_document": return await run("preview_new_document", { ...args, editorId: host(args) });
     case "jumpstart_preview_model": {
       if (args.viewportSelectionId && !args.expectedRevision) throw new Error("expectedRevision is required for an attached viewport selection");
+      if (!args.expectedRevision && args.plan.operations?.some(operation => operation.type === "addJoint")) throw new Error("expectedRevision is required to add joints");
+      if (!args.expectedRevision && args.plan.operations?.some(operation => operation.type === "addInstance")) throw new Error("expectedRevision is required to place instances");
       const imports = [...new Set((args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId))];
       if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} distinct assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
@@ -997,7 +1017,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.23" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.29" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1007,7 +1027,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.23" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.29" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

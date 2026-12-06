@@ -12,6 +12,56 @@ function ids() {
   return (prefix) => `${prefix}-${++n}`;
 }
 
+test("linked instances store a definition reference and protect the definition", () => {
+  const uid = ids();
+  const original = buildModelPlan(doc(), {
+    primitives: [{ id: "arm", kind: "box", parameters: { w: 12, d: 4, h: 2 }, position: [10, 0, 0] }],
+  }, uid).document;
+  const [definition] = original.bodies;
+  const place = { type: "addInstance", id: "second", definitionBodyId: definition.id, name: "Second arm", position: [30, 0, 0] };
+  const assembly = buildModelPlan(original, { operations: [place] }, uid).document;
+  const [source, instance] = assembly.bodies;
+  assert.notEqual(instance.id, source.id);
+  assert.deepEqual(instance.m.slice(12, 15), [30, 0, 0]);
+  assert.deepEqual(instance.node, { t: "instance", definitionBodyId: source.id, mods: [] });
+  assert.throws(() => buildModelPlan(assembly, { operations: [{ ...place, definitionBodyId: instance.id }] }, uid), /exactly one native or STEP solid/);
+  assert.throws(() => buildModelPlan(assembly, { primitives: [{ id: "spare", kind: "box" }] }, uid, [source.id]), /definition.*must remain/);
+  assert.throws(() => buildModelPlan(assembly, { operations: [{ id: "group", type: "group", members: [source.id, instance.id] }] }, uid), /cannot be nested/);
+});
+
+test("adds native revolute joints to a hinged assembly and guards their endpoints", () => {
+  const nextId = ids();
+  const base = buildModelPlan(doc(), {
+    name: "Hinged assembly",
+    primitives: ["base", "arm", "tip"].map((id, i) => ({
+      id, kind: "box", parameters: { w: 12, d: 4, h: 2 }, position: [12 * i, 0, 0],
+    })),
+  }, nextId).document;
+  const [fixed, arm, tip] = base.bodies.map(body => body.id);
+  const hinge = { type: "addJoint", id: "arm-hinge", bodyId: arm, parentBodyId: fixed, origin: [6, 0, 0], axis: [0, 0, 2], limits: [-45, 80] };
+  const tipHinge = { ...hinge, id: "tip-hinge", bodyId: tip, parentBodyId: arm, origin: [18, 0, 0] };
+  const add = (...operations) => buildModelPlan(base, { name: "Add hinges", operations }, nextId).document;
+  const result = add(hinge, tipHinge);
+
+  assert.deepEqual(base.joints, []);
+  assert.deepEqual(result.bodies, base.bodies);
+  assert.equal(result.name, base.name);
+  assert.equal(result.mode, "advanced");
+  assert.deepEqual(result.joints.map(({ body, parent, o, d, type, min, max }) => ({ body, parent, o, d, type, min, max })), [
+    { type: "revolute", body: arm, parent: fixed, o: [6, 0, 0], d: [0, 0, 1], min: -45, max: 80 },
+    { type: "revolute", body: tip, parent: arm, o: [18, 0, 0], d: [0, 0, 1], min: -45, max: 80 },
+  ]);
+  assert.throws(() => add(hinge, tipHinge, { ...hinge, id: "base-hinge", bodyId: fixed, parentBodyId: tip }), /cycle/);
+  assert.throws(() => add(hinge, { ...tipHinge, bodyId: arm }), /already has a driving joint/);
+  assert.throws(() => add({ ...hinge, parentBodyId: "missing" }), /existing solid body/);
+  assert.throws(() => add({ ...hinge, axis: [0, 0, 0] }), /nonzero/);
+  assert.throws(() => add({ ...hinge, limits: [90, 0] }), /increasing order/);
+  const move = { type: "transform", id: "move", target: fixed, position: [20, 0, 0] };
+  assert.throws(() => add(hinge, move), /separate plan/);
+  assert.throws(() => buildModelPlan(result, { operations: [move] }, nextId), /endpoint of joint/);
+  assert.throws(() => buildModelPlan(result, { primitives: [{ id: "spare", kind: "box" }] }, nextId, [arm]), /endpoint of joint/);
+});
+
 test("compiles a dimensioned revolve into the native sketch and feature model", () => {
   const result = buildModelPlan(doc(), {
     name: "Lid ring",

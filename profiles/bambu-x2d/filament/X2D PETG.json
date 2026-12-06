@@ -1,0 +1,8 @@
+{
+  "name": "X2D PETG",
+  "from": "User",
+  "version": "2.9.0.89",
+  "inherits": "Bambu PETG Basic @BBL X2D 0.4 nozzle",
+  "filament_settings_id": ["X2D PETG"],
+  "override_process_overhang_speed": ["0"]
+}

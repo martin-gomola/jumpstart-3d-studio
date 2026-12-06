@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 const LIMIT = 24 * 1024 * 1024;
-export const AR_TTL_MINUTES = 30;
-export const PUBLIC_AR_TTL_MINUTES = 10;
+export const AR_TTL_MINUTES = 24 * 60;
+export const PUBLIC_AR_TTL_MINUTES = 24 * 60;
 export function createArShares({ now = Date.now, ttlMinutes = AR_TTL_MINUTES, ttlMs = ttlMinutes * 60 * 1000 } = {}) {
   const shares = new Map();
   let uploads = 0;
@@ -44,7 +44,7 @@ export function createArShares({ now = Date.now, ttlMinutes = AR_TTL_MINUTES, tt
         const html = await readFile(new URL(`../../build/site/${expired ? 'ar-expired' : 'ar-share'}.html`, import.meta.url), 'utf8');
         return send(expired ? 404 : 200, 'text/html; charset=utf-8', html
           .replaceAll('__AR_BASE__', `/ar/${match?.[1] || ''}`)
-          .replaceAll('__AR_TTL_MINUTES__', String(ttlMinutes)));
+          .replaceAll('__AR_TTL_LABEL__', ttlMinutes % 60 === 0 ? `${ttlMinutes / 60} hours` : `${ttlMinutes} minutes`));
       } catch { return send(503, 'text/plain', 'The sharing page is unavailable. Rebuild JumpStart and try again.'); }
     }
     if (!share) return page(true);

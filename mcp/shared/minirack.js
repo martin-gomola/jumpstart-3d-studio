@@ -714,7 +714,9 @@ export const FACE = { thickness: 2, frame: 4 };
 // on ONE face. Mounted as exported that recess lands on the show side. Turning the panel half a
 // turn about Z puts it inside instead: the hole grid is symmetric about both axes, so it still
 // lines up, and the outer wall stays a smooth face that prints straight onto the bed.
-export const PANEL = { hole: 3.2, recess: { diameter: 7.2, depth: 2 }, pitchZ: 22.25, spanX: 178.6, flip: 180 };
+// The printed tolerance coupon confirmed that the M3 screw passes through Ø3.2 mm.
+export const SCREW_CLEARANCE = 3.2;
+export const PANEL = { hole: SCREW_CLEARANCE, recess: { diameter: 7.2, depth: 2 }, pitchZ: 22.25, spanX: 178.6, flip: 180 };
 const isSolidPanel = file => /^Panel-[\d.]+U-Solid$/.test(file);
 
 // Hex vents, not round ones. Honest reason: this wall prints flat, so the holes run up the Z axis
@@ -1272,13 +1274,13 @@ function bossFlares(id, target, start, dir, grid) {
 }
 // The lid's four corner screws are countersunk like the walls (SCREW_SINK), not left in the stock
 // counterbores: a bridged web hangs on a few lines and broke off in print. A 6.4 mm plug fills each
-// 6 mm counterbore from inside the web to 0.1 mm under the top face, then a 3.4 mm hole (ISO 273
-// medium, clear of the stock 3.2 so no wall lies on another) and a 45 degree cone are cut through it.
+// 6 mm counterbore from inside the web to 0.1 mm under the top face, then the coupon-verified
+// 3.2 mm bore and a 45 degree cone are cut through it.
 // Top face down, the cone narrows upward at 45 degrees and the boss under it is solid.
 // The stock holes over each column corner (3.2 mm in the lid, 2.9 mm in the cap's floor) stay open:
 // once the groove took the column's solid corner no screw goes there, but without a strip they lead
 // a light wire or LED strip down the groove.
-export const LID_SINK = { plug: 6.4, from: 0.5, to: FRAME.panel - 0.1, hole: 3.4 };
+export const LID_SINK = { plug: 6.4, from: 0.5, to: FRAME.panel - 0.1, hole: SCREW_CLEARANCE };
 // The cap's flange screws go through its 4 mm outer wall into the column nuts: two 3.2 mm holes per
 // side at ±89.3, `z` up from the cap's open face as modelled (measured in Structure-Cap-v2.step). The
 // wall is as thick as a panel, so each gets the walls' 90 degree countersink and its head sits flush.
@@ -1581,7 +1583,7 @@ export const CALIBRATION = {
   fit: { name: "Dovetail fit gauge", note: "an 8 mm bar with 7 dovetail grooves, 0.05 to 0.20 mm per side in 0.025 steps, tightest at the notched end, and one 12 mm key printed like the strip: the tightest groove the key slides through is STRIP.clearance. About 3 g" },
   corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = the material's fit less 0.05, 30 mm = the fit, 35 mm = the fit plus 0.05 mm per side" },
   joint: { name: "Column joint", note: "the printed column's bottom 50 mm, the cap's corner around its socket and a 30 mm corner strip (the Corner strip fit's middle strip when both print): the column end seats firmly in the cap (seat fit), the strip slides down its groove (slide fit), and an M3 nut dropped down the cap's shaft takes the M3 × 10 flange screw. About 25 g" },
-  lying: { name: "Column lying, roof up", note: "30 mm column slice printed on its leg ends with level feet: does the groove print clean?" },
+  lying: { name: "Column lying, roof up", note: "30 mm of the 4U column in its print pose. Check the strip groove and fit an M3 nut in both pockets." },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes: fit the foot, M4 × 20, washer and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
   lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay (ring and scales) in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
@@ -1687,7 +1689,7 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
   if (!asset && ids.some(id => !["fit", "lid", "tolerance", "connector"].includes(id))) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
   const centre = -FRAME.columnCentre, plan = { name: "Microlab test prints", mode: "advanced", sketches: [], features: [], primitives: [], operations: [] };
-  const move = (target, position, rotation = [0, 0, 0]) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative: true });
+  const move = (target, position, rotation = [0, 0, 0], relative = true) => plan.operations.push({ id: `place-${target}-${plan.operations.length}`, type: "transform", target, position, rotation, relative });
   let x = 0;
   if (ids.includes("fit")) {
     const gauge = fitGaugePlan(x);
@@ -1750,6 +1752,17 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
   if (ids.includes("lying")) {
     const length = COUPON.length, slice = columnSlice("lying-", asset, LYING.bottom, length);
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...slice[key]);
+    if (file === "Structure-Col-4U") {
+      const z = HOLE_ROW + 2 * PANEL.pitchZ, target = "lying-column";
+      const first = trapCut("lying-nut", target, { normal: "-y", z, roof: true });
+      const second = trapCut("lying-nut", target, { normal: "-x", z, roof: true });
+      plan.primitives.push(...first.primitives);
+      plan.operations.push(...first.operations.map(op => ({ ...op, keepTool: true })));
+      for (const { id, position, rotation } of second.primitives) {
+        move(id, position, rotation, false);
+        plan.operations.push({ id: `cut-second-${id}`, type: "combine", target, tool: id, operation: "cut" });
+      }
+    }
     // Roof up: a quarter turn about Z points the corner along -Y, a quarter turn back about X points it up
     // and lays the column's length along Y. Then the foot plane drops to the bed and is cut level.
     move("lying-column", [0, 0, 0], [0, 0, 45]);
@@ -1767,7 +1780,7 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
       { id: "nut-column", type: "import", assetId: asset, position: [centre, centre, FRAME.columnBase] },
       { id: "keep-nut-window", type: "combine", target: "nut-column", tool: "nut-window", operation: "intersect" });
     const trap = trapCut("nut-trap", "nut-column", { normal: "-y", z: HOLE_ROW });
-    plan.primitives.push(trap.primitive);
+    plan.primitives.push(...trap.primitives);
     plan.operations.splice(plan.operations.length - 1, 0, ...trap.operations);
     move("nut-column", [-hole + x, -COLUMN_FACE, -(HOLE_ROW - h / 2)]);
     plan.primitives.push(
@@ -1807,7 +1820,8 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
     // The real joints at a fraction of the parts: the printed column (sleeve, groove, traps) kept from its
     // foot up `JOINT.length` mm, upright; the cap kept around that corner's socket, as it prints; and a
     // short corner strip, bevel face down.
-    const prefix = "joint-", column = columnPlan(file, assetIds, { prefix }), corner = -FRAME.columnCentre, w = 32;
+    // This upright coupon measures the seat. The lying coupon checks the relief in the print pose.
+    const prefix = "joint-", column = columnPlan(file, assetIds, { prefix, capTrapEnds: ["bottom"], roof: false }), corner = -FRAME.columnCentre, w = 32;
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...column[key]);
     plan.primitives.push({ id: "joint-column-window", kind: "box", parameters: { w, d: w, h: JOINT.length }, position: [corner, corner, FRAME.columnBase] },
       { id: "joint-cap-window", kind: "box", parameters: { w, d: w, h: FRAME.capHeight + 2 }, position: [corner, corner, -1] });
@@ -1860,8 +1874,8 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
 }
 // The column's M3 nut traps are 5.5 mm across flats, the nut's own size, so a printed trap comes out
 // too tight to take it. Each is recut 0.2 mm per side wider, the 3d-model starting clearance for a
-// bought part, corner up as in the stock part, so its ceiling stays two 60 degree flanks when the
-// column prints upright. Measured in Structure-Col-4U.step: wall 2.5 mm from the outer face, then the
+// bought part. The 4U lies on its leg ends; its roof relief crosses the flat that faces up in that pose.
+// Measured in Structure-Col-4U.step: wall 2.5 mm from the outer face, then the
 // trap 2.5 mm deep into the hollow, on the screw lines, one every half U from 11.125 mm above the slot base.
 export const NUT_TRAP = { flats: FASTENER.nutFlats + 2 * 0.2, wall: 2.5, depth: 2.5 };
 // The rotations that point a prism's extrusion along a world direction with a corner straight up
@@ -1869,14 +1883,30 @@ export const NUT_TRAP = { flats: FASTENER.nutFlats + 2 * 0.2, wall: 2.5, depth: 
 const CORNER_UP = { "-y": [90, 0, 0], "+y": [-90, 0, 0], "-x": [0, -90, 90], "+x": [0, 90, 90] };
 const directionName = ([x, y]) => x > 0.5 ? "+x" : x < -0.5 ? "-x" : y > 0.5 ? "+y" : "-y";
 // A trap cutter for the (-X, -Y) column's wall facing `normal`, turned to `angle`, `rows` high from z.
-function trapCut(id, target, { angle = 0, normal, z, rows = 1 }) {
+function trapCut(id, target, { angle = 0, normal, z, rows = 1, roof = false }) {
   const corner = NUT_TRAP.flats * 2 / Math.sqrt(3), start = COLUMN_FACE + NUT_TRAP.wall + NUT_TRAP.depth + 1, line = -PANEL.spanX / 2;
   const [x, y] = turn(normal === "-y" ? [line, start] : [start, line], angle);
-  const primitive = { id, kind: "prism", parameters: { w: corner, d: corner, h: NUT_TRAP.depth + 1, sides: 6 }, position: [x, y, z], rotation: CORNER_UP[directionName(turn(normal === "-y" ? [0, -1] : [-1, 0], angle))] };
-  const operations = rows > 1 ? [{ id: `${id}-row`, type: "pattern", source: id, mode: "linear", axis: "Z", count: rows, spacing: PANEL.pitchZ },
-    { id: `${id}-set`, type: "group", members: [`${id}-row`], operation: "union" }] : [];
-  operations.push({ id: `cut-${id}`, type: "combine", target, tool: rows > 1 ? `${id}-set` : id, operation: "cut" });
-  return { primitive, operations };
+  const axis = turn(normal === "-y" ? [0, -1] : [-1, 0], angle);
+  const rotation = CORNER_UP[directionName(axis)];
+  const primitives = [{ id, kind: "prism", parameters: { w: corner, d: corner, h: NUT_TRAP.depth + 1, sides: 6 }, position: [x, y, z], rotation }];
+  if (roof) {
+    // Both nut axes sit at 45° to the bed. The relief gives the flat roof two 45° flanks in
+    // the nut plane (30° from vertical on the bed), leaving the lower seating flats intact.
+    const up = turn(normal === "-y" ? [-1, 0] : [0, -1], angle);
+    const half = corner / 4 + 0.2, offset = NUT_TRAP.flats / 2 - 0.1 + half / 3;
+    const yaw = up[0] + up[1] < 0 ? 90 : -90;
+    primitives.push({ id: `${id}-roof`, kind: "prism", parameters: { w: 4 * half / Math.sqrt(3), d: 4 * half / 3, h: NUT_TRAP.depth + 1, sides: 3 },
+      position: [x + up[0] * offset, y + up[1] * offset, z], rotation: [rotation[0], rotation[1], rotation[2] + yaw] });
+  }
+  const operations = primitives.flatMap(({ id: cutter }) => {
+    const row = `${cutter}-row`;
+    return rows === 1 ? [{ id: `cut-${cutter}`, type: "combine", target, tool: cutter, operation: "cut" }] : [
+      { id: row, type: "pattern", source: cutter, mode: "linear", axis: "Z", count: rows, spacing: PANEL.pitchZ },
+      { id: `${cutter}-set`, type: "group", members: [row], operation: "union" },
+      { id: `cut-${cutter}`, type: "combine", target, tool: `${cutter}-set`, operation: "cut" },
+    ];
+  });
+  return { primitives, operations };
 }
 // Where a column stands in a cap. Measured in Structure-Cap-v2.step against both columns: the socket is
 // the column's outline grown `gap` mm on every side, which let the column rock. Each column carries a
@@ -1930,7 +1960,7 @@ function stripGroove(id, column, angle = 0) {
 }
 // `corner`: "groove" cuts the strip groove, "fill" fills the corner solid (the column as it stood before
 // the strip), "none" leaves the stock corner for a plan that cuts the groove itself.
-export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true, corner = "groove" } = {}) {
+export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = true, traps = true, sleeve = true, corner = "groove", capTrapEnds = ["bottom", "top"], roof = true } = {}) {
   const column = MICROLAB.columns.find(entry => `${entry.file}.step` === file || entry.file === file);
   if (!column) throw new Error(`Unknown column ${file}.`);
   const id = assetIds[`${column.file}.step`];
@@ -1971,13 +2001,14 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
   // The 4U's cap flange screw traps, 15 mm into each cap (CAP_SINK.z), get the same recut, so the
   // nut dropped down the cap's shaft (CAP_NUT) is drawn in by its screw.
   if (traps) for (const normal of ["-y", "-x"]) {
-    const cut = trapCut(`${prefix}nut-trap-${normal}`, target, { angle, normal, z: HOLE_ROW, rows: column.units * 2 });
-    primitives.push(cut.primitive); operations.push(...cut.operations);
+    const cut = trapCut(`${prefix}nut-trap-${normal}`, target, { angle, normal, z: HOLE_ROW, rows: column.units * 2, roof: roof && column.sleeve === "l" });
+    primitives.push(...cut.primitives); operations.push(...cut.operations);
     // The 6U's cap screw holes sit elsewhere (MICROLAB.columns `hole`): its stock traps stay. Hidden
     // in the caps like the sleeve, so a plan without the sleeve (the rack assembly) skips them too.
-    if (sleeve && column.hole === -PANEL.spanX / 2) for (const [end, z] of [["bottom", CAP_SINK.z], ["top", top + FRAME.capHeight - CAP_SINK.z]]) {
-      const capCut = trapCut(`${prefix}cap-trap-${end}${normal}`, target, { angle, normal, z });
-      primitives.push(capCut.primitive); operations.push(...capCut.operations);
+    if (sleeve && column.hole === -PANEL.spanX / 2) for (const end of capTrapEnds) {
+      const z = end === "bottom" ? CAP_SINK.z : top + FRAME.capHeight - CAP_SINK.z;
+      const capCut = trapCut(`${prefix}cap-trap-${end}${normal}`, target, { angle, normal, z, roof });
+      primitives.push(...capCut.primitives); operations.push(...capCut.operations);
     }
   }
   return { name: `Microlab corner column · ${column.units}U${corner === "groove" ? ", strip groove" : ""}`, mode: "advanced", source: source("columnPlan"), sketches, features, primitives, operations };
@@ -2036,8 +2067,6 @@ function piBlank(id, offset = [0, 0, 0]) {
 //    Its side M3 holes (L = 5) are not drawn: nothing in the rack screws into a side.
 //  - Noctua NF-A12x25 public STEP: 4 x 4.3 mm through on 105 x 105 mm.
 // The Flex Mini, Mac Mini M4 and ZBOX nano have no screw holes in their drawings.
-// M3 clearance per the 3d-model print rules: printed holes close up, so 3.4 rather than 3.2.
-export const SCREW_CLEARANCE = 3.4;
 export const DEVICE_HOLES = {
   rpi4b: { diameter: 2.7, across: 49, rows: [85 / 2 - 3.5, 85 / 2 - 3.5 - 58] },
   lrs75: { diameter: 3, depth: 3, rows: [{ x: -99 / 2 + 20.5, y: -97 / 2 + 45.5, spacing: 55 }], flange: { diameter: 3.5, x: -99 / 2 + 4.5, y: -97 / 2 + 91.5 } },
@@ -2105,11 +2134,13 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   if (plan.errors.length || !plan.column) throw new Error(plan.errors[0] || "Choose columns first.");
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
   const operations = [], primitives = [], sketches = [], features = [];
+  const instances = [];
   let n = 0;
   const put = (file, position, rotation = [0, 0, 0]) => operations.push({ id: `part-${++n}`, type: "import", assetId: asset(file), position, rotation });
   // Stock panels and trays on each wall share one corner chamfer; shells carry their own.
   const walls = {}, wall = (entry, target) => { const w = walls[entry.side] ||= { targets: [], bounds: [] };
-    w.targets.push(target); w.bounds.push(slot(entry.z), slot(entry.z + entry.units)); };
+    if (target) w.targets.push(target);
+    w.bounds.push(slot(entry.z), slot(entry.z + entry.units)); };
   const take = built => { primitives.push(...built.primitives); operations.push(...built.operations); sketches.push(...built.sketches ?? []); features.push(...built.features ?? []); };
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const half = MICROLAB.footprint / 2, top = slot(plan.height) + FRAME.capGap;
@@ -2122,24 +2153,23 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     if (part.feet) footed.push(`edge-${n}-part`);
   }
 
-  const columnTargets = [];
-  for (const angle of [0, 90, 180, -90]) {
-    // The assembly carries everything the printed parts do (magnet pockets, reveals, recesses), so
-    // what the rack shows is what gets printed and the filament estimate holds. Not the cap sleeves
-    // and recut cap traps (nor the caps' nut shafts): hidden in the caps, and the heaviest rack would pass its 128 primitives.
-    const built = columnPlan(plan.column, assetIds, { prefix: `column-${++n}-`, angle, sleeve: false, corner: "none" });
-    primitives.push(...built.primitives); operations.push(...built.operations);
-    columnTargets.push(`column-${n}-column`);
+  // Every corner has the same pockets, traps and strip groove in its own local frame.
+  const prefix = `column-${++n}-`, definitionBodyId = `${prefix}column`;
+  const columnPlanBody = columnPlan(plan.column, assetIds, { prefix, sleeve: false, corner: "none" });
+  take(columnPlanBody);
+  const [columnX, columnY, columnZ] = columnPlanBody.operations[0].position;
+  const columnName = plan.column.replace(/\.step$/i, "");
+  const groove = stripGroove("strip-groove", MICROLAB.columns.find(column => column.file === columnName));
+  sketches.push(groove.sketch); features.push(groove.feature);
+  operations.push({ id: "cut-strip-groove", type: "combine", target: definitionBodyId, tool: groove.feature.id, operation: "cut" });
+  for (const angle of [90, 180, -90]) {
+    instances.push({ id: `column-${++n}-column`, type: "addInstance", definitionBodyId, name: columnName,
+      position: [...turn([columnX, columnY], angle), columnZ], rotation: [0, 0, angle] });
   }
-  // The strip groove and the corner strip are built once at the (-X, -Y) corner and turned to all four
-  // by a circular pattern, so the corners cost 3 of the plan's 12 sketches.
-  const column = MICROLAB.columns.find(entry => entry.file === plan.column || `${entry.file}.step` === plan.column);
-  const groove = stripGroove("strip-groove", column), strip = cornerStripPlan({ prefix: "corner-", length: top - FRAME.capHeight });
-  sketches.push(groove.sketch, ...strip.sketches); features.push(groove.feature, ...strip.features);
-  const turned = source => ({ id: `${source}s`, type: "pattern", source, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [0, 0, 0] });
-  operations.push(turned("strip-groove"), { id: "strip-groove-set", type: "group", members: ["strip-grooves"], operation: "union" },
-    ...columnTargets.map((target, i) => ({ id: `cut-${target}-groove`, type: "combine", target, tool: "strip-groove-set", operation: "cut", keepTool: i < columnTargets.length - 1 })),
-    turned("corner-strip"));
+  const strip = cornerStripPlan({ prefix: "corner-", length: top - FRAME.capHeight });
+  sketches.push(...strip.sketches); features.push(...strip.features);
+  operations.push({ id: "corner-strips", type: "pattern", source: "corner-strip", mode: "circular", axis: "Z", count: 4, angle: 360, origin: [0, 0, 0] });
+  let piTray;
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {
@@ -2159,10 +2189,19 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
       continue;
     }
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
-    put(entry.file, [...turn([0, -half + depth / 2], angle), slot(entry.z)], [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)]);
+    const position = [...turn([0, -half + depth / 2], angle), slot(entry.z)];
+    const rotation = [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)];
+    if (entry.file === PI_TRAY_FILE && piTray) {
+      // Include this shelf's seam in the shared wall cutter for its neighbours.
+      wall(entry);
+      instances.push({ id: `part-${++n}`, type: "addInstance", definitionBodyId: piTray, name: PI_TRAY_FILE, position, rotation });
+      continue;
+    }
+    put(entry.file, position, rotation);
     wall(entry, `part-${n}`);
     // Pi trays only ever sit on the front, unturned.
     if (entry.file === PI_TRAY_FILE) {
+      piTray = `part-${n}`;
       const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)]);
       primitives.push(blank.primitive);
       operations.push(...blank.operations, { id: `join-part-${n}-usb-blank`, type: "combine", target: `part-${n}`, tool: blank.tool, operation: "join" });
@@ -2225,6 +2264,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
     const dummies = deviceDummies(plan, clearance, MCP_PRIMITIVES - shared.primitives.length);
     shared.primitives.push(...dummies.primitives); shared.operations.push(...dummies.operations);
   }
+  shared.operations.push(...instances);
   return { name: `Microlab rack · ${plan.used}U of ${plan.height}U`, mode: "advanced", source: source("rackAssemblyPlan"), sketches, features, ...shared };
 }
 

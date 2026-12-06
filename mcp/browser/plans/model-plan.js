@@ -2,6 +2,8 @@ import { clone } from "../../../src/util.js";
 import { MCP_PLAN_LIMITS, AXES, fail, object, strictObject, text, number, pair, triple, newId } from "./plan-input.js";
 import { IDENTITY, cross2, arcCenter, planeFor, rotationMatrix, matrixMultiply, matrixForTransform, matrixInverse } from "./plan-geometry.js";
 import { OPERATION_TYPES } from "./operations/index.js";
+import { assertJointEndpointsPreserved } from "./operations/add-joint.js";
+import { componentLinkError } from "../../../src/components.js";
 
 export { MCP_PLAN_LIMITS } from "./plan-input.js";
 export { matrixForTransform } from "./plan-geometry.js";
@@ -381,12 +383,13 @@ export function normalizeModelPlan(value, existingBodyIds = [], defaultMode) {
     const type = text(operation.type, `operations[${i}].type`);
     const id = text(operation.id, `operations[${i}].id`);
     if (featureIds.has(id) || primitiveIds.has(id)) fail(`Duplicate model id: ${id}`);
-    if (!Object.hasOwn(OPERATION_TYPES, type)) fail(`operations[${i}].type must be import, group, mirror, pattern, pathPattern, featurePattern, transform, combine, modifier, fastener, gear, knurl, holePattern, phoneCradle, splitBody, setRole, gridfinity, pocket, or drawerLayout`);
+    if (!Object.hasOwn(OPERATION_TYPES, type)) fail(`operations[${i}].type must be one of: ${Object.keys(OPERATION_TYPES).join(", ")}`);
     return OPERATION_TYPES[type].normalize(operation, `operations[${i}]`, { type, id, sketches });
   });
   const allIds = new Set([...existingBodyIds, ...primitiveIds, ...featureIds]);
   for (const operation of operations) {
     if (allIds.has(operation.id)) fail(`Duplicate model id: ${operation.id}`);
+    if (operation.type === "addInstance" && !allIds.has(operation.definitionBodyId)) fail("Place instances from an existing body ID or an earlier plan reference");
     if (operation.type === "group") {
       for (const member of operation.members) if (!allIds.has(member)) fail(`Group ${operation.id} references unknown or later body ${member}`);
     } else if (operation.type === "mirror" || operation.type === "pattern" || operation.type === "pathPattern") {
@@ -401,6 +404,7 @@ export function normalizeModelPlan(value, existingBodyIds = [], defaultMode) {
   const inferredMode = features.length || sketches.length || operations.some((operation) => OPERATION_TYPES[operation.type].advanced) ? "advanced" : defaultMode || "beginner";
   const mode = text(input.mode, "plan.mode", inferredMode).toLowerCase();
   if (!["beginner", "advanced"].includes(mode)) fail("plan.mode must be beginner or advanced");
+  if (mode !== "advanced" && operations.some(operation => ["addJoint", "addInstance"].includes(operation.type))) fail("Joint and instance plans require advanced mode");
   if (input.source !== undefined && (typeof input.source !== "string" || !input.source.trim() || input.source.length > 200)) fail("plan.source must be a non-empty string of at most 200 characters");
   const source = input.source?.trim();
   return { name: text(input.name, "plan.name", "AI model"), ...(source ? { source } : {}), mode, sketches, features, primitives, operations, planes };
@@ -543,6 +547,11 @@ function patternedNode(node, pattern) {
 export function buildModelPlan(document, input, idFactory = newId, replaceBodyIds = [], inputIsNormalized = false) {
   const doc = clone(document);
   const plan = inputIsNormalized ? input : normalizeModelPlan(input, doc.bodies.map((body) => body.id), doc.mode);
+  const jointOnly = plan.operations.some(operation => operation.type === "addJoint");
+  if (jointOnly && (plan.operations.some(operation => operation.type !== "addJoint") ||
+    plan.primitives.length || plan.sketches.length || plan.features.length || plan.planes.length || replaceBodyIds?.length)) {
+    fail("Add joints in a separate plan after the bodies have been applied and positioned");
+  }
   for (const operation of plan.operations) OPERATION_TYPES[operation.type].check?.(operation, doc);
   if (!Array.isArray(replaceBodyIds) || replaceBodyIds.length > MCP_PLAN_LIMITS.features || replaceBodyIds.some((bodyId) => typeof bodyId !== "string")) {
     fail("replaceBodyIds must be an array of existing body ids");
@@ -655,7 +664,11 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
     if (!doc.bodies.some((body) => body.id === pattern.bodyId)) fail(`Hole pattern ${pattern.id} targets a body that was consumed by a later operation`);
   }
 
-  doc.name = plan.name;
+  assertJointEndpointsPreserved(document, doc);
+  const linkError = componentLinkError(doc, document);
+  if (linkError) fail(linkError);
+  if (jointOnly || plan.operations.some(operation => operation.type === "addInstance")) doc.mode = "advanced";
+  if (!jointOnly) doc.name = plan.name;
   const featureBodyIds = Object.fromEntries([...bodies].map(([id, list]) => [id, list.length === 1 ? list[0].id : list.map((body) => body.id)]));
   const liveCreatedIds = [...new Set(createdBodyIds)].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId));
   return { document: doc, plan, createdBodyIds: liveCreatedIds, featureBodyIds, affectedBodyIds: [...affectedBodyIds].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId)), pendingHolePatterns, pendingFeaturePatterns };

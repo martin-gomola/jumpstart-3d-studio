@@ -6,6 +6,11 @@ function availableFields(mod) {
   return names.filter(name=>!(mod.t === "hole" && (name === "depth" && mod.through !== false || name === "position" && !(mod.at?.length===1 || !mod.at && mod.p))));
 }
 export function featureEditContext(document, body) {
+  if (body.node?.t === "instance") {
+    return { representation: "linked_instance", definitionBodyId: body.node.definitionBodyId,
+      preferredTool: "jumpstart_preview_feature_edit", editable: false, features: [], dependentBodyIds: [],
+      limits: "Edit the definition body to change linked geometry." };
+  }
   const model = document.mcpModels?.find(m => m.bodyIds?.includes(body.id));
   let special = body.mcpGridfinity || body.mcpDrawerLayout || body.mcpLathe || body.mcpPhoneCradle;
   let mesh = false, expressions = false;
@@ -25,6 +30,7 @@ export function compileFeatureEdit(document, edit) {
   validateToolInput(edit, featureEditSchema);
   const input = document.bodies.find(b => b.id === edit.bodyId);
   if (!input) throw new Error("Feature edit body does not exist");
+  if (input.node?.t === "instance") throw new Error(`Edit definition body ${input.node.definitionBodyId} to change linked geometry`);
   const context = featureEditContext(document, input);
   if (!context.editable) throw new Error(`Use ${context.preferredTool} for this ${context.representation} body; native edit would bypass its ownership or bindings`);
   const doc = structuredClone(document), body = doc.bodies.find(b => b.id === edit.bodyId);

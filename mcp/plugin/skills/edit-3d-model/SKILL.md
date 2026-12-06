@@ -47,7 +47,8 @@ keeps its chamfer.
   document and recheck affected openings and mating surfaces.
 - **Change an existing feature.** Use `jumpstart_preview_feature_edit` for a
   supported edit. Give it the observed feature id, current revision and
-  fingerprint, and explicit single-body intent.
+  fingerprint, and explicit intent. For a shared definition, include its linked
+  occurrences in `requirements.intent.targetBodyIds` and inspect their geometry.
 - **Add a localized feature.** Use `jumpstart_preview_model` with the existing
   body id as the target. For a viewport attachment, pass
   `viewportSelection.id` as `viewportSelectionId` and its revision as

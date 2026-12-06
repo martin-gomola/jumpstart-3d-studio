@@ -39,6 +39,12 @@ function stampSource(compiled, plan) {
 
 export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options = {}) {
   const { modelId: requestedId, ...template } = rawPlan;
+  if (template.parameters && template.operations?.some(operation => operation.type === "addJoint")) {
+    throw new Error("Add joints separately from named parameter plans");
+  }
+  if (template.parameters && template.operations?.some(operation => operation.type === "addInstance")) {
+    throw new Error("Place instances separately from named parameter plans");
+  }
   const resolved = resolveParametricPlan(template, options.values || {});
   const previous = options.previous;
   if (previous) {

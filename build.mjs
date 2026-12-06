@@ -1,5 +1,6 @@
 // Build the browser app consumed by the local MCP server.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { renderToolCss } from "./mcp/tokens/render-tool-css.mjs";
@@ -40,11 +41,15 @@ await build({ ...common, entryPoints: [join(src, "app.js")], format: "esm", outf
     builder.onLoad({ filter: /.*/, namespace: "cam-worker" }, () => ({ contents: camWorker.outputFiles[0].text, loader: "text" }));
   } }],
   loader: { ".html": "text" }, define: { ...common.define, __WASM_PARTS__: JSON.stringify([{ url: "occt-gz.wasm", gz: true, size: wasmSize }]) } });
+const appBytes = readFileSync(join(site, "app.js"));
+const appBundle = `app.${createHash("sha256").update(appBytes).digest("hex").slice(0, 12)}.js`;
+writeFileSync(join(site, appBundle), appBytes);
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "esm", outfile: join(site, "worker.js"), external: ["node:*"] });
 
 const shell = `<html lang="en">\n${readFileSync(join(src, "index.html"), "utf8").replaceAll("__JUMPSTART_PRODUCT_NAME__", PRODUCT_NAME).replaceAll("__JUMPSTART_VERSION_LABEL__", versionLabel).replace("<style>", () => `<style>\n${AI_STATUS_CSS}\n${readFileSync(join(root, "mcp/browser/ui/templates.css"), "utf8")}`).replace("</style>", () => `\n${renderToolCss(readFileSync(join(src, "tool-ui.css"), "utf8"))}\n</style>`)}\n</html>`;
-if (!shell.includes('<script type="module" src="app.js"></script>\n')) throw new Error("src/index.html is missing the app.js script tag");
-writeFileSync(join(site, "index.html"), shell);
+const appScript = '<script type="module" src="__JUMPSTART_APP_BUNDLE__"></script>\n';
+if (!shell.includes(appScript)) throw new Error("src/index.html is missing the app bundle placeholder");
+writeFileSync(join(site, "index.html"), shell.replace(appScript, `<script type="module" src="${appBundle}"></script>\n`));
 writeFileSync(join(site, "version.json"), JSON.stringify(productInfo, null, 2) + "\n");
 cpSync(wasm, join(site, "occt-gz.wasm"));
 cpSync(join(src, "favicon.svg"), join(site, "favicon.svg"));

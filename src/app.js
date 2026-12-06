@@ -190,7 +190,8 @@ app.voxel = initVoxel(app);
   app.arch = initArch(app);
   app.cam = initCam(app);
 
-  store.on((kind) => {
+  store.on((kind, message) => {
+    if (kind === "component-error") app.toast(message, "err");
     const doc = store.view;
     // keep the selection valid
     app.sel = app.sel.filter((id) => findBody(doc, id));

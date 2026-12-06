@@ -3,6 +3,8 @@
 ## Contents
 
 - Assemble and mount imported parts
+- Place linked instances
+- Add a revolute joint
 - Classify assembly context
 - Vehicle phone holders and the `phoneCradle` recipe
 - Phone cases
@@ -41,6 +43,47 @@
    until their intent is clear.
 7. After apply, reread the document and inspect the final assembly. Save only
    when requested or already part of the agreed task.
+
+## Place linked instances
+
+1. Choose a single native or STEP solid as the definition. Its body ID is the
+   definition ID and it remains the first occurrence. Read the current revision.
+   A plan can also use an earlier reference that resolves to one finished solid
+   in that same plan. Finish cuts and joins on the definition before placing copies.
+2. Read `plan.operations.addInstance` with `jumpstart_get_capabilities`. Preview
+   one operation per extra occurrence with `definitionBodyId`, `name`, and
+   absolute `position` in world mm. The position locates the source's local
+   origin. Optional `rotation` uses the transform operation's Euler degrees.
+   Pass `expectedRevision`, inspect each occurrence and apply.
+3. Reread the placed body IDs and their `definitionBodyId`. For a base with
+   three identical arms, use the three arm body IDs as the moving endpoints
+   of three revolute joints in a separate joint plan. Locate each world pivot
+   and axis at that occurrence's design pose.
+4. Edit shared geometry on the definition. For `jumpstart_preview_feature_edit`,
+   list the definition and every linked body in `requirements.intent.targetBodyIds`.
+   Inspect the changed geometry on all occurrences and confirm their design
+   placements, mating pivots and joint IDs after apply. Saved joint frames
+   use world coordinates and do not follow a relocated pin or bore.
+5. In **Simulate → Drive**, drive one occurrence at a time to look for unintended
+   motion. Verify the links and joints after save/reopen when requested.
+
+## Add a revolute joint
+
+1. Build, inspect, and apply the separate solids in their intended design pose.
+   Read the current revision and body IDs with `jumpstart_get_document`.
+2. Locate the pivot and axis from the actual pin or bore, or use supplied
+   coordinates. Express the pivot in world mm and the axis in world coordinates
+   at the design pose. Use the specified limits in degrees, or omit them.
+3. Read the focused schema with `schemaPaths: ["plan.operations.addJoint"]`.
+   In a separate plan with only `addJoint` operations, give each moving
+   `bodyId`, its `parentBodyId` (omit for ground), `origin` and `axis`. Pass
+   `expectedRevision`. Check `jointChanges.added` for the endpoints, normalized
+   axis, pivot, and limits. Body geometry stays unchanged in this preview.
+4. Apply the valid preview and reread `joints`. Confirm the saved definition
+   using its native ID. In the Advanced editor, **Simulate → Drive** previews motion.
+   Report motion and clearance as unverified unless independently checked.
+   Use the editor to remove an existing driving joint before replacing it or
+   moving one of its endpoints through MCP.
 
 ## Classify assembly context
 

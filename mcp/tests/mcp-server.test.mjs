@@ -89,7 +89,11 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const contour = profileVariants.find((profile) => profile.properties.type.const === "contour");
     assert.ok(contour);
     assert.deepEqual(contour.properties.segments.items.oneOf.map((segment) => segment.properties.type.const), ["line", "arc", "spline"]);
-    assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.length, 19);
+    const operationVariants = listing.result.tools.find(tool => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf;
+    assert.equal(operationVariants.length, 21);
+    assert.ok(operationVariants.some(operation => operation.properties.type.const === "addInstance"));
+    const revolute = operationVariants.find(operation => operation.properties.type.const === "addJoint");
+    assert.deepEqual(revolute.required, ["id", "type", "bodyId", "origin", "axis"]);
     const roleSchema = listing.result.tools.find(tool => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.find(operation => operation.properties.type.const === "setRole");
     assert.deepEqual(roleSchema.properties.role.enum, ["design", "reference", "hardware"]);
     const exportSchema = listing.result.tools.find(tool => tool.name === "jumpstart_export_model").inputSchema;
@@ -191,7 +195,10 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const shellEtag = staticPage.headers.get("etag");
     assert.ok(shellEtag && shellEtag.startsWith("W/"), `shell should expose a weak ETag, got ${shellEtag}`);
     assert.equal(staticPage.headers.get("vary"), "Accept-Encoding");
-    assert.match(await staticPage.text(), /<meta name="jumpstart-mcp-bridge" content="1">/);
+    const shell = await staticPage.text();
+    assert.match(shell, /<meta name="jumpstart-mcp-bridge" content="1">/);
+    const appBundle = shell.match(/<script type="module" src="(app\.[a-f0-9]{12}\.js)"><\/script>/)?.[1];
+    assert.ok(appBundle, "shell should reference a content-addressed app bundle");
     const staticRevalidate = await fetch(`http://127.0.0.1:${port}/?mcp=1`, {
       headers: { "If-None-Match": shellEtag, "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document" },
     });
@@ -201,6 +208,8 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       headers: { "Accept-Encoding": "gzip", "Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "script" },
     });
     assert.equal(appJs.status, 200);
+    const versionedApp = await fetch(`http://127.0.0.1:${port}/${appBundle}`);
+    assert.equal(versionedApp.status, 200);
     assert.equal(appJs.headers.get("content-encoding"), "gzip");
     const appEtag = appJs.headers.get("etag");
     assert.ok(appEtag && appEtag.startsWith("W/"));

@@ -8,6 +8,8 @@ import { validateRequirements, evaluateRequirements, comparePreviewBodies } from
 import { compileFramePlan } from "./plans/frame-plan.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { applyFeaturePatterns, resizeBodyDocument } from "./plans/model-plan.js";
+import { assertJointEndpointsPreserved, jointSummary } from "./plans/operations/add-joint.js";
+import { componentLinkError } from "../../src/components.js";
 import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
@@ -31,7 +33,7 @@ import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
-import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER, X2D_PROCESS } from "../../src/bambu-project.js";
+import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
 
 const BRIDGE = "/__mcp";
 const HEARTBEAT_MS = 5_000;
@@ -90,6 +92,7 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
     ...(body.mcpPockets ? { pockets: clone(body.mcpPockets) } : {}),
     ...(body.mcpSource ? { source: clone(body.mcpSource) } : {}),
     feature: body.node?.t ?? "unknown",
+    ...(body.node?.t === "instance" ? { definitionBodyId: body.node.definitionBodyId } : {}),
     ...(includeGeometry ? {placementMatrix:body.m.slice(),geometryFingerprint:geometryFingerprint(body,store.view),geometryState:view?.pending?"building":app.scene.errors.has(body.id)?"failed":view?.data?"ready":"missing"} : {}),
     ...(includeGeometry ? { editing: featureEditContext(store.view,body) } : {}),
     ...(body.turned ? { turned: clone(body.turned) } : {}),
@@ -140,7 +143,7 @@ function referencedSketchIds(body, document, visited = new Set(), ids = new Set(
   visited.add(body.id);
   JSON.stringify(body.node, (key, value) => {
     if (key === "sketch" && typeof value === "string") ids.add(value);
-    if (key === "srcBody" && typeof value === "string") referencedSketchIds(document.bodies.find((entry) => entry.id === value), document, visited, ids);
+    if ((key === "srcBody" || key === "definitionBodyId") && typeof value === "string") referencedSketchIds(document.bodies.find((entry) => entry.id === value), document, visited, ids);
     return value;
   });
   return ids;
@@ -178,10 +181,11 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
     })),
     planes: (doc.planes || []).map((plane) => ({ id: plane.id, name: plane.name, kind: plane.kind, plane: clone(plane.plane), hidden: !!plane.hidden })),
     bodies: bodies.map((body) => bodyInfo(body, app, includeGeometry, options)),
+    joints: (doc.joints || []).filter(joint => !wanted || wanted.has(joint.body) || wanted.has(joint.parent)).map(jointSummary),
     drawerLayouts: summarizeDrawerLayouts(doc).filter(layout => !wanted || layout.bodyIds.some(id => wanted.has(id))),
     ...(wanted ? { selection: { bodyIds: [...wanted], totalBodies: doc.bodies.filter((body) => !body.cutPreview).length, returnedBodies: bodies.length } } : {}),
     parametricModels: (doc.mcpModels || []).filter((model) => !wanted || model.bodyIds.some((id) => wanted.has(id))).map(({ bodyState, sketchState, planeState, ...model }) => ({ ...clone(model), editedOutside: mcpModelEdited(doc, { bodyState, sketchState, planeState, ...model }), sourceState: "saved parameter template; native edits are checked before regeneration" })),
-    ...(x2d.length ? { x2dProfiles: { printer: X2D_PRINTER, process: X2D_PROCESS, filaments: x2d.map((profile) => ({ id: profile.filament_settings_id[0], label: x2dFilamentLabel(profile), bedType: profile.curr_bed_type })) } } : {}),
+    ...(x2d.length ? { x2dProfiles: { printer: X2D_PRINTER, process: x2d[0].print_settings_id, filaments: x2d.map((profile) => ({ id: profile.filament_settings_id[0], label: x2dFilamentLabel(profile), bedType: profile.curr_bed_type })) } } : {}),
   };
 }
 
@@ -457,6 +461,11 @@ export function initMcp(app) {
 
   async function previewCompiled(compiled, plan, includeImage, section, extra = {}) {
     const baseSnapshot = currentRevision();
+    if (compiled.document.id === store.doc.id) assertJointEndpointsPreserved(store.doc, compiled.document);
+    const linkError = componentLinkError(compiled.document, compiled.document.id === store.doc.id ? store.doc : undefined);
+    if (linkError) throw new Error(linkError);
+    const savedJointIds = new Set((store.doc.joints || []).map(joint => joint.id));
+    const addedJoints = (compiled.document.joints || []).filter(joint => !savedJointIds.has(joint.id)).map(jointSummary);
     const { requirements, detail: requestedDetail, ...metadata } = extra;
     const detail = requestedDetail || (!section ? requirements?.intent?.changeRegion : undefined);
     if (detail) validateRegionBox(detail);
@@ -473,6 +482,15 @@ export function initMcp(app) {
     };
     const beforeNative = new Map(store.doc.bodies.map(body=>[body.id,{node:resolveNode(body.node,store.doc),m:body.m.slice()}]));
     const beforeSignatures = signatures(store.doc);
+    const affected = new Set(compiled.affectedBodyIds);
+    if (compiled.document.bodies.some(body => body.node?.t === "instance")) {
+      const afterSignatures = signatures(compiled.document);
+      for (const body of compiled.document.bodies) {
+        if (body.node?.t === "instance" && (affected.has(body.node.definitionBodyId) ||
+          beforeSignatures.get(body.id) !== afterSignatures.get(body.id))) affected.add(body.id);
+      }
+      compiled.affectedBodyIds = [...affected];
+    }
     const beforeBodies = new Map(store.doc.bodies.map((body) => [body.id, bodyInfo(body, app)]));
     let beforeImages;
     if (includeImage && detail) {
@@ -531,6 +549,8 @@ export function initMcp(app) {
       }
       const featurePatterns = applyFeaturePatterns(compiled.document, compiled.pendingFeaturePatterns || []);
       if (holePatterns.length || featurePatterns.length) {
+        const error = componentLinkError(compiled.document, store.doc);
+        if (error) throw new Error(error);
         refreshMcpModelBodyState(compiled.document, compiled.modelId);
         setCompiledPreview();
         results = await waitForBuild();
@@ -539,7 +559,8 @@ export function initMcp(app) {
       const result = {
         previewId: id(), valid: !errors.length, errors, revision: currentRevision(),
         validation: { schema: "passed", cadConstruction: errors.length ? "failed" : "passed", geometricRequirements: "not_requested", physicalFit: "unverified", manufacturingPerformance: "unverified" },
-        document: { id: store.doc.id, name: plan.name },
+        document: { id: store.doc.id, name: compiled.document.name },
+        ...(addedJoints.length ? { jointChanges: { added: addedJoints } } : {}),
         modelId: compiled.modelId, parameters: compiled.parameters, diff: compiled.diff, designContext: compiled.designContext,
         ...(holePatterns.length ? { holePatterns } : {}),
         ...(featurePatterns.length ? { featurePatterns } : {}),
@@ -599,7 +620,7 @@ export function initMcp(app) {
             result.valid = acceptance.passed;
             if (!acceptance.passed) result.errors.push({ error: "Preview requirements did not pass", category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
           }
-          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId });
+          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints });
         }
         const cacheBytes = () => [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
         while (previews.size > 20 || cacheBytes() > 64 * 1024 * 1024) previews.delete(previews.keys().next().value);
@@ -664,6 +685,7 @@ export function initMcp(app) {
       validateViewportModifier(rawPlan, requireViewportSelection(viewportSelectionId, expectedRevision), replaceBodyIds);
     }
     const sourceDocument = await prepareImportDocument(rawPlan, importAssets);
+    checkRevision(expectedRevision);
     if (viewportSelectionId) requireViewportSelection(viewportSelectionId, expectedRevision);
     const compiled = compileMcpModel(sourceDocument, rawPlan, replaceBodyIds);
     return previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
@@ -732,6 +754,7 @@ export function initMcp(app) {
     app.setMode(preview.plan.mode || "advanced");
     app.select(preview.compiled.createdBodyIds.length ? preview.compiled.createdBodyIds : preview.compiled.affectedBodyIds);
     const result = { applied: true, previewId, revision: currentRevision(), bodyIds: preview.compiled.createdBodyIds, featureBodyIds: preview.compiled.featureBodyIds, modelId: preview.compiled.modelId, parameters: preview.compiled.parameters, meshValidation };
+    if (preview.addedJoints.length) result.jointChanges = { added: preview.addedJoints };
     previews.delete(previewId);
     applied.set(previewId, result);
     if (applied.size > 100) applied.delete(applied.keys().next().value);
@@ -843,7 +866,11 @@ export function initMcp(app) {
         const body=store.doc.bodies.find(b=>b.id===p.edit.bodyId);
         if (body && (!app.scene.views.get(body.id)?.data || app.scene.views.get(body.id)?.pending || app.scene.errors.has(body.id))) throw new Error("Wait for valid current geometry before a feature edit");
         if (!body || bodyInfo(body,app,true,{includeSelectors:false,includeFeatureTree:false}).geometryFingerprint !== p.expectedFingerprint) throw new Error("Feature geometry fingerprint changed; reread the body before editing");
-        if (!p.requirements?.intent || p.requirements.intent.targetBodyIds.length !== 1 || p.requirements.intent.targetBodyIds[0] !== p.edit.bodyId) throw new Error("Feature edit requires an explicit intent for its single target body");
+        const targets = [p.edit.bodyId, ...store.doc.bodies.filter(b => b.node?.t === "instance" && b.node.definitionBodyId === p.edit.bodyId).map(b => b.id)];
+        const declared = p.requirements?.intent?.targetBodyIds;
+        if (declared?.length !== targets.length || targets.some(id => !declared.includes(id))) {
+          throw new Error("Feature edit intent must include the target body and all its linked instances");
+        }
         const compiled=compileFeatureEdit(store.doc,p.edit);
         return previewCompiled(compiled,{name:`Edit ${body.name}`.slice(0,80),mode:store.doc.mode},p.includeImage!==false,p.section,{requirements:p.requirements,featureEdit:compiled.edit,detail:p.detail});
       }

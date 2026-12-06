@@ -12,6 +12,18 @@ baseline:
     - "A rebuilt hook matched its middle width but lost transverse tip rounding and failed a real board fit; thinning around the old perforation pattern then exposed knife edges."
     - "A sliding lid used bumps on a vertical stop as catches and recessed the rail roots while trying to reduce the size of their returns."
 cases:
+  - id: linked-hinged-arms
+    prompt: "Build three identical hinged arms on a base, then thicken all three together."
+    expect:
+      - "Builds one editable arm and places two linked instances by definition body ID."
+      - "Creates a separate joint for each actual arm ID and checks each world pivot."
+      - "Edits the definition once and inspects all three results, placements, and joint records."
+  - id: hinged-assembly
+    prompt: "Build a base and two hinged arms in JumpStart and add revolute joints."
+    expect:
+      - "Applies the placed bodies, then uses their actual IDs and current revision in a separate joint-only plan."
+      - "Checks jointChanges.added and saved joints for endpoints, world pivot, axis and specified limits."
+      - "Leaves motion and clearance unverified unless independently checked."
   - id: magnetic-drawer-height
     prompt: "Add 6 by 2 mm magnets to my baseplates and bins, keeping this drawer's height."
     expect:

@@ -3,7 +3,7 @@ JUMPSTART_BUILD_REVISION := $(shell git rev-parse --short=8 HEAD 2>/dev/null)$(i
 endif
 export JUMPSTART_BUILD_REVISION
 
-.PHONY: up down restart logs mcp-config codex-install claude-install cursor-install plugin benchmark
+.PHONY: up down restart logs mcp-config codex-install claude-install cursor-install plugin benchmark bambu-profiles bambu-sync
 
 NODE_CHECK = @command -v node >/dev/null 2>&1 || { echo 'Host Node.js 22 or newer is required for MCP. The app can still run with Docker only.' >&2; exit 1; }
 
@@ -46,6 +46,12 @@ plugin:
 
 benchmark:
 	npm run benchmark:tutorials
+
+bambu-profiles:
+	python3 scripts/make-x2d-profile-pack.py exports/bambu/x2d-profile-pack.json $(if $(MODEL),--model "$(MODEL)")
+
+bambu-sync:
+	python3 scripts/sync-bambu-presets.py $(if $(BAMBU_USER_DIR),--target "$(BAMBU_USER_DIR)") $(if $(filter 1,$(APPLY)),--apply)
 
 # Publish the editor on the configured LAN IP while keeping MCP on localhost.
 .PHONY: deploy

@@ -33,10 +33,12 @@ path instead.
    - For Bambu Studio, call `jumpstart_export_model` with `format: "3mf"`,
      `scope: "printable"`, and `slicerHandoff: true`.
    - **Optional X2D project profile:** if the user wants an X2D project with
-     Bambu Lab X2D 0.4 mm / 0.20 mm Standard settings embedded, check
+     Bambu Lab X2D 0.4 mm settings embedded, check
      `jumpstart_get_document` for `x2dProfiles`. When a profile pack is loaded
      in the editor, pass `x2dProfile: true` (default filament) or a loaded
      filament label/id alongside `format: "3mf"` and `slicerHandoff: true`.
+     Read the active process from `x2dProfiles.process`; a repo-generated
+     MiniRack pack already includes the speeds for overhangs.
      X2D project export centers and grounds the layout on the 256 x 256 mm
      plate and rejects layouts that exceed the plate. If no profile pack is
      loaded, export a plain 3MF or ask the user to load their pack in the

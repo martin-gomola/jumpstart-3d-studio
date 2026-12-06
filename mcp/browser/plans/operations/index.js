@@ -17,6 +17,8 @@ import * as setRole from "./set-role.js";
 import * as gridfinity from "./gridfinity.js";
 import * as pocket from "./pocket.js";
 import * as drawerLayout from "./drawer-layout.js";
+import * as addJoint from "./add-joint.js";
+import * as addInstance from "./add-instance.js";
 
 // Each operation type owns its input normalization and its native feature builder.
 export const OPERATION_TYPES = {
@@ -39,4 +41,6 @@ export const OPERATION_TYPES = {
   gridfinity: gridfinity,
   pocket: pocket,
   drawerLayout: drawerLayout,
+  addJoint,
+  addInstance,
 };

@@ -495,6 +495,39 @@ assignment to the group does not overwrite these stored child roles. Inspect and
 explicitly reclassify a result if its manufacturing intent has changed. Roles do
 not establish that an assembly is fused, printable, or physically fits.
 
+## Bambu Studio profiles for X2D
+
+The [X2D presets](../profiles/bambu-x2d/) contain PLA and PETG profiles
+that inherit Bambu Basic for X2D 0.4 mm, plus **0.20mm MiniRack Overhangs @X2D**.
+The process inherits 0.20 mm Standard and sets overhang speeds for
+25%, 50%, 75% and 100% to 30, 18, 10 and 10 mm/s. The 10% setting inherits
+the default. The filament presets leave the process in charge of overhang speeds.
+
+On macOS, with Bambu Studio and those built-in X2D presets installed:
+
+```sh
+make bambu-profiles
+make bambu-profiles MODEL=/path/to/sample.stl
+make bambu-sync
+make bambu-sync APPLY=1
+```
+
+`bambu-profiles` writes two check projects and `x2d-profile-pack.json` to
+`exports/bambu/`. When `MODEL` is omitted, the check projects contain a cube.
+Open a generated 3MF in Bambu Studio to inspect the process before printing.
+
+`bambu-sync` previews changes by default. Close Bambu Studio before applying.
+Set `BAMBU_USER_DIR` to the exact user preset folder if several accounts are
+present or if you want to use another local folder. Sync writes only the
+repo's named presets and refuses to replace a preset changed outside it.
+Resolve such edits in the repo or move the conflicting file aside before
+syncing again. The command operates on local files.
+
+To use the same presets for MCP exports, load `x2d-profile-pack.json` once
+per update in **Open/Export → Export X2D project**, then pass
+`x2dProfile: "X2D PETG"` or `"X2D PLA"` with
+`format: "3mf"` and `slicerHandoff: true`.
+
 ## Agent workflow
 
 The top-bar AI indicator uses a visible state label such as `AI ready` or

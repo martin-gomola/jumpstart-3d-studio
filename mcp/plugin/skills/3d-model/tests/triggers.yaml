@@ -1,6 +1,12 @@
 version: 12
 status: not-run
 cases:
+  - prompt: "Build three identical hinged arms on a base using linked instances in JumpStart."
+    expected: invoke
+    mode: implicit
+  - prompt: "Build a base and two hinged arms in JumpStart and add revolute joints."
+    expected: invoke
+    mode: implicit
   - prompt: "Keep the exact hooks from this original STL and thin the surrounding holder walls in JumpStart."
     expected: invoke
     mode: implicit
