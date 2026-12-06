@@ -1,6 +1,6 @@
 ---
 name: print-design
-description: Design rules every FDM-printed part must follow before it is previewed, applied, exported or committed. Covers print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers against elephant's foot, overhangs, bridges, a flat bed face, colour inlays, engraving, horizontal holes, wall and feature minimums, snap-beam roots and measured fits. Use whenever a printed part is created or changed, by hand in JumpStart or by code that generates one (a plan builder, template or generator), and when reviewing a part for printability. Use print-troubleshooter for defects on an existing print, and the slicer for supports, speeds and temperatures.
+description: Design rules for FDM parts and compact test coupons before preview, apply, export or commit. Covers coupon size and plate layout, print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers, overhangs, bridges, a flat bed face, colour inlays, engraving, horizontal holes, feature minimums, snap-beam roots and measured fits. Use when creating, changing or reviewing a printed part in JumpStart or its generators. Use print-troubleshooter for defects on an existing print and the slicer for supports, speeds and temperatures.
 ---
 
 # Print design
@@ -48,10 +48,25 @@ Measured on a Bambu Lab X2D with a 0.4 mm nozzle. Per side unless a size is give
 | Click lip in a notch | -0.05 (line to line fell out) | not measured |
 | Ø4 × 1.7 mm disc magnet pocket, vertical | 4.22 mm (4.2 tight, 4.3 falls out) | not measured |
 
-For any fit not listed, or a new material or printer, print a size ladder
-first: one flat plate with each fit in four or five sizes around the starting
-value, each size labelled beside it (the Microlab Tolerance plate is one).
-Replace the starting value with the size that fits and record it here.
+For an unknown fit, material or printer, use a measured starting value when
+available. Print one confirmation sample if that will settle the fit. Use a
+labelled size ladder around the starting value when a single sample cannot
+resolve the uncertainty. Record the size that fits.
+
+## Keep test coupons small
+
+1. Define what this print must prove. Crop the model to the shortest section
+   that keeps the features under test, their mating geometry, and enough
+   material for representative stiffness, insertion depth and bed contact.
+   Keep the intended material, print pose and settings.
+2. Reuse an existing printed mating part or a verified coupon where possible.
+   Use one socket for interchangeable inserts. Omit unused holes, superseded
+   pockets and duplicate features unless the test explicitly compares them.
+3. Lay out only the needed pieces on one plate when their settings are
+   compatible. Keep their print poses and leave room for brims and toolhead
+   clearance. Use the slicer's time and filament estimates when comparing
+   layouts. Prefer the smaller footprint and lower print cost when both
+   layouts answer the same question.
 
 ## In code that generates parts
 

@@ -5,6 +5,7 @@ positive:
   - "Skontroluj, či sa tento diel dá dobre vytlačiť."
   - "Add a second-colour logo inlay to the lid."
   - "What pocket size should a 4 mm magnet get in PETG?"
+  - "Make a small PLA test coupon for the M3 and M4 snap-in inserts."
 negative:
   - "My PETG prints are stringing, here is the 3MF."
   - "Open the export in Bambu Studio."
@@ -12,3 +13,9 @@ negative:
 ambiguous:
   - prompt: "Make the clip stronger."
     expected: Check the clip's print pose and root first; thicken or fillet the root before adding material elsewhere.
+  - prompt: "I already printed the rack foot. I only need to test whether both inserts click into the same seat."
+    expected: Use one short section with the shared socket and the two inserts. Omit the foot, its seat and the old nut pockets.
+  - prompt: "Shorten the sample as much as possible, but it still has to test how deeply the column seats in the foot."
+    expected: Keep the full mating depth and lead-in while trimming unrelated length. Reuse the printed foot.
+  - prompt: "Can we fit these snap samples on one plate and use less filament?"
+    expected: Keep required test variants and print poses. Pack compatible parts with room for brims and toolhead clearance, and compare slicer estimates if needed.

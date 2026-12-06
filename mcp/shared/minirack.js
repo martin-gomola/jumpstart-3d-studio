@@ -1872,12 +1872,12 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
   if (ids.includes("connector") && plan.primitives.length > MCP_PRIMITIVES) throw new Error(`${CALIBRATION.connector.name}: print them with fewer other tests, ${plan.primitives.length} shapes is over the ${MCP_PRIMITIVES} one plate takes.`);
   return plan;
 }
-// The column's M3 nut traps are 5.5 mm across flats, the nut's own size, so a printed trap comes out
-// too tight to take it. Each is recut 0.2 mm per side wider, the 3d-model starting clearance for a
-// bought part. The 4U lies on its leg ends; its roof relief crosses the flat that faces up in that pose.
+// The column's M3 nut traps are 5.5 mm across flats. Keep 0.2 mm total clearance (0.1 per side); the
+// former 0.4 mm total starting clearance proved too loose in the printed fit check. The 4U lies on its
+// leg ends; its roof relief crosses the flat that faces up in that pose.
 // Measured in Structure-Col-4U.step: wall 2.5 mm from the outer face, then the
 // trap 2.5 mm deep into the hollow, on the screw lines, one every half U from 11.125 mm above the slot base.
-export const NUT_TRAP = { flats: FASTENER.nutFlats + 2 * 0.2, wall: 2.5, depth: 2.5 };
+export const NUT_TRAP = { flats: FASTENER.nutFlats + 0.2, wall: 2.5, depth: 2.5 };
 // The rotations that point a prism's extrusion along a world direction with a corner straight up
 // (the kernel turns about Z, then Y, then X).
 const CORNER_UP = { "-y": [90, 0, 0], "+y": [-90, 0, 0], "-x": [0, -90, 90], "+x": [0, 90, 90] };

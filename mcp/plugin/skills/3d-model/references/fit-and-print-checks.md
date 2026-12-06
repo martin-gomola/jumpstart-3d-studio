@@ -118,8 +118,9 @@ water, load and access requirements instead of certifying them from geometry.
 Do not use one clearance, wall thickness, hole compensation or overhang limit
 for every printer and material. Keep supplied values separate from calibration
 assumptions. When behavior is unknown, propose a small native fit coupon using
-the same mating profile, orientation and settings. Record the chosen tested
-variant before revising the complete part. Manufacturer-specific inserts need
+the same mating profile, orientation and settings. Size the coupon and arrange
+the plate using [Keep test coupons small](../../print-design/SKILL.md#keep-test-coupons-small).
+Record the chosen tested variant before revising the complete part. Manufacturer-specific inserts need
 manufacturer-specific dimensions; a nominal screw size is insufficient.
 
 For the default X2D 0.4 mm PLA profile with no supplied or tested value, start

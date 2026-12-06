@@ -784,7 +784,7 @@ test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan 
 });
 
 test("the corner fit test: strip slides in the column groove with clearance and prints bevel down without supports", { timeout: 120000 }, async t => {
-  const { cornerCouponPlan, STRIP, COUPON } = await import("../shared/minirack.js");
+  const { cornerCouponPlan, STRIP, COUPON, NUT_TRAP } = await import("../shared/minirack.js");
   // Dovetail sizes against the 3d-model print rules: neck at least 2 mm, 1 mm or more of column wall.
   const g = STRIP.clearance, k = Math.SQRT1_2;
   assert.ok(STRIP.neck >= 2);
@@ -901,7 +901,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
           return [left, right];
         };
         const [peak, seatingFlat] = section(0);
-        assert.ok(near(seatingFlat, trap + 5.9 / 2), `${axis} nut seating flat: ${seatingFlat}`);
+        assert.ok(near(seatingFlat, trap + NUT_TRAP.flats / 2), `${axis} nut seating flat: ${seatingFlat}`);
         assert.ok(peak < trap - 4.5, `${axis} roof relief: ${peak}`);
         for (const offset of [-1, 1]) assert.ok(near(section(offset)[0], peak + 1), `${axis} roof flank at ${offset}: ${section(offset)[0]}`);
         const seatPoint = axis === "X" ? [trap, wall, level + 2.2] : [wall, trap, level + 2.2];
@@ -1168,8 +1168,8 @@ test("the LRS-75 tray has clearance holes under the supply's bottom threads, and
 
 test("column nut traps keep M3 clearance on both walls and the 4U has roof reliefs", async () => {
   const { columnPlan, NUT_TRAP, FASTENER, calibrationPlan } = await import("../shared/minirack.js");
-  assert.equal(NUT_TRAP.flats, FASTENER.nutFlats + 0.4);
-  assert.equal(NUT_TRAP.flats, 5.9);
+  assert.equal(NUT_TRAP.flats, FASTENER.nutFlats + 0.2);
+  assert.equal(NUT_TRAP.flats, 5.7);
   const ids = new Proxy({}, { get: () => "1".repeat(64) });
   for (const [file, rows] of [["Structure-Col-4U.step", 8], ["Structure-Col-6U-dual-magnet.step", 12]]) for (const angle of [0, 90, 180, -90]) {
     const plan = columnPlan(file, ids, { angle });
@@ -1372,7 +1372,7 @@ test("a notch cover closes the face window over a short device and clips behind 
 });
 
 test("the cap keeps its corner holes open and puts nothing in the strip groove", async () => {
-  const { bevelledPlan } = await import("../shared/minirack.js");
+  const { bevelledPlan, NUT_TRAP } = await import("../shared/minirack.js");
   const ids = { "Structure-Cap-v2.step": "c".repeat(64) };
   const printed = bevelledPlan("Structure-Cap-v2", ids, { feet: true });
   assert.equal(printed.sketches, undefined);
@@ -1393,8 +1393,8 @@ test("the cap keeps its corner holes open and puts nothing in the strip groove",
   for (const [plan, z, shaftZ] of [[printed, 15, 15], [placed, top - 15, top - 30]]) {
     const hex = plan.primitives.find(p => p.id === "cap-nut-x-hex"), shaft = plan.primitives.find(p => p.id === "cap-nut-x-shaft");
     assert.deepEqual(hex.position, [-89.3, -93.9, z]);
-    assert.ok(Math.abs(hex.parameters.w - 5.9 * 2 / Math.sqrt(3)) < 1e-9 && hex.parameters.sides === 6);
-    assert.deepEqual([shaft.parameters.w, shaft.position[2]], [5.9, shaftZ]);
+    assert.ok(Math.abs(hex.parameters.w - NUT_TRAP.flats * 2 / Math.sqrt(3)) < 1e-9 && hex.parameters.sides === 6);
+    assert.deepEqual([shaft.parameters.w, shaft.position[2]], [NUT_TRAP.flats, shaftZ]);
     assert.ok(Math.abs(shaft.position[1] + shaft.parameters.d / 2 + 93.9) < 1e-9, "1 mm of wall stays toward the interior");
     assert.equal(plan.operations.find(op => op.id === "cap-nut-corner").members.length, 4);
     assert.ok(plan.operations.some(op => op.id === "cut-cap-nut-set" && op.operation === "cut"));
