@@ -24,15 +24,18 @@ Light and dark through `color-scheme` and `light-dark()`; nothing else switches.
 | Page | `#f5f5f7` | `#000` |
 | Card, surface | `#fff` | `#1c1c1e` |
 | Ink | `#1d1d1f` | `#f5f5f7` |
-| Secondary ink | `#6e6e73` | `#a1a1a6` |
+| Secondary ink | `#5e5e63` | `#a1a1a6` |
 | Tertiary ink (notes, counts) | `#86868b` | `#8d8d92` |
 | Hairline | `rgba(0,0,0,.08)` | `rgba(255,255,255,.1)` |
 | Fill (controls, fields) | `rgba(118,118,128,.12)` | `rgba(118,118,128,.24)` |
-| Blue (primary, selected, focus) | `#0071e3` | `#0a84ff` |
+| Blue (selected, focus, links) | `#0071e3` | `#0a84ff` |
+| Primary button / its hover | `#0071e3` / `#0062c4` | `#0071e3` / `#0062c4` |
 | Green (on, fits) | `#34c759` | `#30d158` |
 | Orange (power, warnings) | `#ff9f0a`, warning text `#c93400` | `#ff9f0a` |
 
-Blue is the one action colour. A state is never colour alone: selected things also carry
+Blue is the one action colour. Text on any control reaches 4.5:1 in both themes and in hover:
+that is why the secondary ink is darker than the mockup's `#6e6e73`, and why the primary button keeps
+`#0071e3` in dark mode (white on `#0a84ff` is 3.6:1). A state is never colour alone: selected things also carry
 `aria-pressed` styling, and counts carry text. Drawings use their own variables (`--print`,
 `--strip`, `--pattern`, `--cavity`, `--metal`, `--device`), set from the user's filament picks.
 
@@ -71,7 +74,8 @@ casts one. No borders on cards; a hairline separates rows inside a card.
 ## Controls
 
 - **Buttons**: pills, 30 px high, 0 14 px padding, 13 / 500, on the fill. The primary one is solid
-  blue with white text; one per area.
+  blue with white text; one per area. Hover deepens the fill (or darkens the blue) and never changes
+  the text colour.
 - **Segmented control**: a fill track, 2 px padding; the chosen segment is white (dark `#636366`)
   with a small shadow. Use it for 2 to 5 exclusive choices, never a native `<select>`.
 - **Option cards** (cable count, vent pattern): a hairline outline; chosen gets a 2 px blue inset

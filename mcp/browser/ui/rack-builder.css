@@ -5,7 +5,7 @@
   :root {
     color-scheme: light dark;
     --bg: light-dark(#f5f5f7, #000); --surface: light-dark(#fff, #1c1c1e); --ink: light-dark(#1d1d1f, #f5f5f7);
-    --ink-2: light-dark(#6e6e73, #a1a1a6); --ink-3: light-dark(#86868b, #8d8d92);
+    --ink-2: light-dark(#5e5e63, #a1a1a6); --ink-3: light-dark(#86868b, #8d8d92);
     --line: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.1)); --fill: light-dark(rgba(118,118,128,.12), rgba(118,118,128,.24));
     --blue: light-dark(#0071e3, #0a84ff); --green: light-dark(#34c759, #30d158); --orange: light-dark(#ff9f0a, #ff9f0a);
     --seg-on: light-dark(#fff, #636366); --bar-bg: light-dark(rgba(245,245,247,.8), rgba(22,22,23,.8));
@@ -207,3 +207,11 @@
   .chip.warn { background: rgba(255,159,10,.16); color: light-dark(#c93400, #ff9f0a); }
   .icon-btn:disabled, .btn.primary:disabled { opacity: .4; cursor: default; }
   .btn:focus-visible, .seg button:focus-visible, .opt:focus-visible, .colors button:focus-visible, .step button:focus-visible, .switch:focus-visible, .tool:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  /* Contrast (DESIGN.md): text on controls reaches 4.5:1. The mockup's #6e6e73 read 4.1 on the fill,
+     and white on the dark theme's #0a84ff 3.6, so the secondary ink is darker and the primary button
+     keeps #0071e3 in both themes, darker on hover. */
+  .btn.primary { background: #0071e3; }
+  @media (hover: hover) {
+    .btn:not(.primary):not(:disabled):hover, .step button:not(:disabled):hover, .seg button:not([aria-pressed="true"]):hover { background: var(--fill); color: var(--ink); }
+    .btn.primary:not(:disabled):hover { background: #0062c4; }
+  }
