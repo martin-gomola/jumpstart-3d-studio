@@ -67,18 +67,24 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     setSettings(next); setClearance(String(Math.round(next.clearance * 2 * 1000) / 1000)); setMaterial(next.material); setPreview(null);
     return true;
   };
+  // The panel follows the rack the document holds: when that recipe changes (another design, an
+  // update, an undo of one) the settings, the preview and the reset choices go back to it. A design
+  // without a rack starts from the default rack. Draft edits here (fit, a hand-off) stay until then.
+  const committedKey = d => { const rack = latestRecipe(d, "rack"); return `${d.id}|${rack ? JSON.stringify(rack.recipe) : ""}`; };
   const loadedFor = useRef(null);
   useEffect(() => {
-    if (loadedFor.current === doc.id) return;
-    loadedFor.current = doc.id;
-    load(latestRecipe(doc, "rack")?.recipe);
+    const key = committedKey(doc);
+    if (loadedFor.current === key) return;
+    loadedFor.current = key;
+    setReset([]);
+    if (!load(latestRecipe(doc, "rack")?.recipe)) load({ stack: DEFAULT_STACK });
   });
   useEffect(() => {
     const take = () => {
       const handoff = takeOffered("rack");
       if (!handoff) return;
       const current = getDocument(), has = latestRecipe(current, "rack");
-      loadedFor.current = current.id; // the hand-off wins over the document's own recipe
+      loadedFor.current = committedKey(current); // the hand-off wins over the document's own recipe, until that recipe changes
       const ok = load(handoff.recipe);
       void finishHandoff(handoff.id);
       if (!ok) { setStatus({ text: "The Rack builder sent settings this panel cannot read.", error: true }); return; }
@@ -242,7 +248,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       <div className="rm-actions">
         <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}>3D rack</button>
         {preview && <button type="button" className="rm-btn rm-primary" disabled={busy} onClick={addTray}>{addLabel}</button>}
-        <button type="button" className={preview ? "rm-btn" : "rm-btn rm-primary"} disabled={busy} onClick={openBuilder} title="Plan devices, walls and colours in the Rack builder">Edit in Rack builder</button>
+        <button type="button" className={preview ? "rm-btn" : "rm-btn rm-primary"} disabled={busy} onClick={openBuilder} title="Plan devices, walls and colours in the Rack builder">{saved ? "Edit in Rack builder" : "Plan a rack"}</button>
         <SidebarToggle open={sidebarOpen} controls="rack-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
@@ -252,7 +258,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         {preview ? <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} />
           : <div className="rm-empty">
             {overview && <div className="rm-overview" dangerouslySetInnerHTML={{ __html: overview }} />}
-            <p>Pick a part to see it on its own, or preview the whole rack in 3D.</p>
+            <p>{saved ? "Pick a part to see it on its own, or preview the whole rack in 3D." : "This design has no rack yet. Plan one in the Rack builder; the parts below are the example rack."}</p>
           </div>}
       </div>
       <aside id="rack-sidebar" className="drawer-sidebar rm-side" aria-label="Rack parts">
