@@ -41,26 +41,108 @@ export function shapeFingerprint(document, bodyId) {
   return JSON.stringify([body.node, sketches], (key, value) => (key === "_key" ? undefined : value));
 }
 
-// Stores the recipe and takes ownership of bodyIds. A recipe with the same id is replaced.
-export function attachRecipe(document, recipe, bodyIds) {
+// Which generated part a body is: its generated name and position, taken when it is made and kept in
+// the record, so renaming or moving it later changes nothing. Repeats get #2, #3 in plan order.
+// ponytail: keyed by position, so a shelf that moves gets a fresh part and an edited copy of the old
+// one is listed as no longer in the recipe; key on the recipe entry's id if that matters.
+export function partKeys(document, bodyIds) {
+  const seen = new Map();
+  return bodyIds.map((bodyId) => {
+    const body = document.bodies.find((entry) => entry.id === bodyId);
+    const base = `${body.name}@${[12, 13, 14].map((i) => +(body.m?.[i] ?? 0).toFixed(1)).join(",")}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n > 1 ? `${base}#${n}` : base;
+  });
+}
+
+// Stores the recipe and takes ownership of bodyIds. A recipe with the same id is replaced. kept are
+// parts carried over from a rebuild as they were (edited in CAD), with their old fingerprints.
+export function attachRecipe(document, recipe, bodyIds, kept = []) {
   const others = (document.builderRecipes || []).filter((entry) => entry.id !== recipe.id);
   if (others.length >= MAX_RECIPES) throw new Error(`At most ${MAX_RECIPES} builder recipes are kept in one document`);
-  const parts = bodyIds.map((bodyId) => {
-    const shape = shapeFingerprint(document, bodyId);
-    if (shape === null) throw new Error(`Body ${bodyId} is not in the document`);
-    return { bodyId, shape };
-  });
-  document.builderRecipes = [...others, { ...structuredClone(recipe), parts }];
+  const missing = bodyIds.find((bodyId) => !document.bodies.some((entry) => entry.id === bodyId));
+  if (missing) throw new Error(`Body ${missing} is not in the document`);
+  const keys = partKeys(document, bodyIds);
+  const parts = bodyIds.map((bodyId, i) => ({ bodyId, key: keys[i], shape: shapeFingerprint(document, bodyId) }));
+  document.builderRecipes = [...others, { ...structuredClone(recipe), parts: [...parts, ...structuredClone(kept)] }];
   return document;
 }
 
-// Every recipe with the state of each part: owned, detached (edited in CAD) or deleted.
+// Removes the sketches only the given bodies used.
+function dropSketchesOf(document, bodies) {
+  const used = new Set();
+  for (const body of document.bodies) sketchIds(body.node, used);
+  const gone = new Set();
+  for (const body of bodies) sketchIds(body.node, gone);
+  document.sketches = document.sketches.filter((sketch) => !gone.has(sketch.id) || used.has(sketch.id));
+}
+
+// Rebuilding a recipe, step 1 of 2: the document without the parts the builder still owns (and the
+// edited ones the user asked to reset), ready for the new plan to be compiled into it.
+export function prepareRebuild(document, recipeId, reset = []) {
+  const record = (document.builderRecipes || []).find((entry) => entry.id === recipeId);
+  if (!record) throw new Error("This document has no builder recipe with that id");
+  if (!Array.isArray(reset)) throw new Error("reset must list body ids");
+  const status = new Map(recipeStatus(document).find((entry) => entry.id === recipeId).parts.map((part) => [part.bodyId, part.status]));
+  if (reset.some((bodyId) => status.get(bodyId) !== "detached")) throw new Error("Only parts edited in CAD can be reset to generated");
+  const replace = record.parts.filter((part) => status.get(part.bodyId) === "owned" || reset.includes(part.bodyId));
+  const kept = record.parts.filter((part) => status.get(part.bodyId) === "detached" && !reset.includes(part.bodyId));
+  const gone = new Set(replace.map((part) => part.bodyId));
+  const next = structuredClone(document);
+  const removed = next.bodies.filter((body) => gone.has(body.id));
+  next.bodies = next.bodies.filter((body) => !gone.has(body.id));
+  dropSketchesOf(next, removed);
+  next.mcpModels = (next.mcpModels || []).filter((model) => !model.bodyIds.some((bodyId) => gone.has(bodyId)));
+  const replaced = new Map(replace.filter((part) => part.key).map((part) => [part.key, removed.find((body) => body.id === part.bodyId)]).filter(([, body]) => body));
+  return { document: next, replaced, kept };
+}
+
+// Step 2 of 2, on the compiled plan: a new part that matches a replaced one takes over its body id and
+// what the user set on it (name, colour, visibility, role, position); one that matches a kept, edited
+// part is dropped, and references to it point at the kept body. Returns the kept parts for the record,
+// each marked removed when the new plan no longer makes it.
+export function mergeRebuild(compiled, { replaced, kept }) {
+  const doc = compiled.document, keys = partKeys(doc, compiled.createdBodyIds);
+  const keptByKey = new Map(kept.filter((part) => part.key).map((part) => [part.key, part]));
+  const remap = new Map(), dropped = new Set();
+  compiled.createdBodyIds.forEach((bodyId, i) => {
+    const keep = keptByKey.get(keys[i]), old = replaced.get(keys[i]);
+    if (keep) { remap.set(bodyId, keep.bodyId); dropped.add(bodyId); return; }
+    if (!old) return;
+    const body = doc.bodies.find((entry) => entry.id === bodyId);
+    remap.set(bodyId, old.id);
+    body.id = old.id;
+    for (const field of ["name", "color", "hidden", "role", "m"]) if (old[field] !== undefined) body[field] = structuredClone(old[field]);
+  });
+  const droppedBodies = doc.bodies.filter((body) => dropped.has(body.id));
+  doc.bodies = doc.bodies.filter((body) => !dropped.has(body.id));
+  dropSketchesOf(doc, droppedBodies);
+  const rewrite = (value) => value === undefined ? value : JSON.parse(JSON.stringify(value, (key, entry) => (typeof entry === "string" && remap.has(entry) ? remap.get(entry) : entry)));
+  for (const body of doc.bodies) body.node = rewrite(body.node);
+  doc.joints = rewrite(doc.joints);
+  // Hole and feature patterns are added after the bodies build; they follow the new ids, and a
+  // dropped body's patterns go with it (the kept body already has its own).
+  for (const key of ["pendingHolePatterns", "pendingFeaturePatterns"]) if (compiled[key])
+    compiled[key] = rewrite(compiled[key].filter((pattern) => !dropped.has(pattern.bodyId)));
+  // The builder record owns these parts; a plan record for the same bodies would claim them twice.
+  doc.mcpModels = (doc.mcpModels || []).filter((model) => model.id !== compiled.modelId);
+  const live = (ids) => ids.map((bodyId) => remap.get(bodyId) ?? bodyId).filter((bodyId) => !kept.some((part) => part.bodyId === bodyId));
+  compiled.createdBodyIds = live(compiled.createdBodyIds);
+  compiled.affectedBodyIds = live(compiled.affectedBodyIds || []);
+  for (const [feature, ids] of Object.entries(compiled.featureBodyIds || {})) compiled.featureBodyIds[feature] = Array.isArray(ids) ? ids.map((id) => remap.get(id) ?? id) : remap.get(ids) ?? ids;
+  const made = new Set(keys);
+  return kept.map((part) => ({ ...part, removed: !made.has(part.key) }));
+}
+
+// Every recipe with the state of each part: owned, detached (edited in CAD) or deleted; removed marks
+// an edited part a rebuild kept although the recipe no longer makes it.
 export function recipeStatus(document) {
   return (document.builderRecipes || []).map(({ parts, ...recipe }) => ({
     ...structuredClone(recipe),
-    parts: parts.map(({ bodyId, shape }) => {
+    parts: parts.map(({ bodyId, shape, removed }) => {
       const now = shapeFingerprint(document, bodyId);
-      return { bodyId, status: now === null ? "deleted" : now === shape ? "owned" : "detached" };
+      return { bodyId, status: now === null ? "deleted" : now === shape ? "owned" : "detached", ...(removed ? { removed: true } : {}) };
     }),
   }));
 }

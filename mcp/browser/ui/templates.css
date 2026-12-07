@@ -611,3 +611,6 @@
 .rack-elevation .rack-level:hover .rack-remove, .rack-elevation .rack-level:focus-visible .rack-remove { opacity: 1; }
 .rack-elevation .rack-hint { fill: var(--ink-2); opacity: 0.7; }
 .rack-workspace .drawer-readout > :empty { display: none; }
+.rack-workspace .rack-edited { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ai-status-spaceSm); }
+.rack-workspace .rack-edited li { display: flex; align-items: center; justify-content: space-between; gap: var(--ai-status-spaceSm); font-size: var(--ai-status-typeAnnotation); }
+.rack-workspace .rack-edited small { display: block; color: var(--ink-2); }

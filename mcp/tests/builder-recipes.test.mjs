@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { attachRecipe, latestRecipe, MAX_RECIPES, normalizeRecipe, recipeStatus } from "../browser/plans/builder-recipes.js";
+import { attachRecipe, latestRecipe, MAX_RECIPES, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "../browser/plans/builder-recipes.js";
+import { compileMcpModel } from "../browser/plans/models.js";
+import { assemblyFiles, planRack, rackAssemblyPlan } from "../shared/minirack.js";
 
 const doc = () => ({
   id: "d1",
@@ -65,4 +67,75 @@ test("malformed recipes are refused", () => {
   assert.throws(() => normalizeRecipe({ builder: "rack", recipe: { note: "x".repeat(17000) } }, "1"), /16 KB/);
   assert.throws(() => normalizeRecipe({ builder: "rack", recipe: {}, id: "../etc" }, "1"), /Recipe ids/);
   assert.throws(() => attachRecipe(doc(), rack(), ["missing"]), /not in the document/);
+});
+
+// Rebuild, on a real rack assembly compiled the way the editor bridge compiles it.
+const rackDocument = (stack, base) => {
+  const plan = planRack({ stack, fan: true, shell: "mono", cables: 1 });
+  const files = assemblyFiles(plan), ids = Object.fromEntries(files.map((file, i) => [file, String(i).padStart(64, "a")]));
+  const assets = Object.fromEntries(Object.entries(ids).map(([file, id]) => [id, { kind: "step", name: file, data: "" }]));
+  return { plan: rackAssemblyPlan(plan, ids), document: base ?? { id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets } };
+};
+const STACK = [{ id: "lrs75", devices: 1 }, { id: "flexMini", devices: 1 }, { id: "rpi4b", devices: 2 }];
+const applyRack = (stack, base, recipeId, reset) => {
+  const { plan, document } = rackDocument(stack, base);
+  const recipe = normalizeRecipe({ builder: "rack", recipe: { stack }, ...(recipeId ? { id: recipeId } : {}) }, "0.1.38");
+  const prep = recipeId ? prepareRebuild(document, recipeId, reset) : null;
+  const compiled = compileMcpModel(prep ? prep.document : document, plan);
+  const kept = prep ? mergeRebuild(compiled, prep) : [];
+  // The bridge builds these patterns on bodies after preview: every target must be in the document.
+  for (const pattern of [...compiled.pendingHolePatterns, ...compiled.pendingFeaturePatterns])
+    assert.ok(compiled.document.bodies.some(body => body.id === pattern.bodyId), `pattern target ${pattern.bodyId} exists`);
+  return attachRecipe(compiled.document, recipe, compiled.createdBodyIds, kept);
+};
+const byName = (d, name) => d.bodies.filter(body => body.name === name);
+
+test("rebuilding an unchanged rack keeps every body id and what the user set on it", () => {
+  const first = applyRack(STACK);
+  const id = first.builderRecipes[0].id, lid = byName(first, "Top-Panel-Fan-120")[0];
+  Object.assign(lid, { name: "My lid", color: "#ff8800" });
+  const again = applyRack(STACK, first, id);
+  assert.deepEqual(again.bodies.map(body => body.id).sort(), first.bodies.map(body => body.id).sort());
+  assert.equal(again.bodies.find(body => body.id === lid.id).name, "My lid");
+  assert.equal(again.builderRecipes.length, 1);
+  assert.ok(recipeStatus(again)[0].parts.every(part => part.status === "owned"));
+  assert.equal(again.sketches.length, first.sketches.length, "no orphan sketches");
+});
+
+test("a part edited in CAD survives a rebuild; reset replaces it", () => {
+  const first = applyRack(STACK), id = first.builderRecipes[0].id;
+  const cap = byName(first, "Structure-Cap-v2")[0];
+  cap.node = { t: "fillet", r: 1, base: cap.node };
+  const edited = structuredClone(cap.node);
+  const kept = applyRack(STACK, first, id);
+  assert.deepEqual(kept.bodies.find(body => body.id === cap.id).node, edited);
+  assert.equal(byName(kept, "Structure-Cap-v2").length, 2, "no second copy of the kept cap");
+  assert.equal(recipeStatus(kept)[0].parts.find(part => part.bodyId === cap.id).status, "detached");
+  const reset = applyRack(STACK, kept, id, [cap.id]);
+  assert.equal(recipeStatus(reset)[0].parts.find(part => part.bodyId === cap.id).status, "owned");
+  assert.notDeepEqual(reset.bodies.find(body => body.id === cap.id).node, edited);
+  assert.throws(() => applyRack(STACK, reset, id, [cap.id]), /edited in CAD/);
+});
+
+test("a changed stack adds and removes owned parts and flags an edited part it no longer makes", () => {
+  const first = applyRack(STACK), id = first.builderRecipes[0].id;
+  const tray = byName(first, "Tray-0.5U-RPi4x2")[0];
+  tray.node = { t: "fillet", r: 1, base: tray.node };
+  const other = first.bodies.find(body => body.name === "Top-Panel-Slots");
+  const next = applyRack([{ id: "lrs75", devices: 1 }, { id: "flexMini", devices: 1 }], first, id);
+  assert.ok(next.bodies.some(body => body.id === tray.id), "the edited tray stays");
+  assert.ok(next.bodies.some(body => body.id === other.id), "an unchanged part keeps its id");
+  const part = recipeStatus(next)[0].parts.find(entry => entry.bodyId === tray.id);
+  assert.deepEqual([part.status, part.removed], ["detached", true]);
+});
+
+test("instances of an edited, kept definition point at the kept body", () => {
+  const first = applyRack(STACK), id = first.builderRecipes[0].id;
+  const column = first.bodies.find(body => body.name === "Structure-Col-4U" && body.node.t !== "instance");
+  column.node = { t: "fillet", r: 1, base: column.node };
+  const next = applyRack(STACK, first, id);
+  const instances = next.bodies.filter(body => body.node.t === "instance");
+  assert.ok(instances.length >= 3);
+  assert.ok(instances.every(body => next.bodies.some(entry => entry.id === body.node.definitionBodyId)));
+  assert.ok(instances.filter(body => body.name === "Structure-Col-4U").every(body => body.node.definitionBodyId === column.id));
 });

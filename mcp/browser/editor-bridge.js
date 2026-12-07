@@ -13,7 +13,7 @@ import { componentLinkError } from "../../src/components.js";
 import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
-import { attachRecipe, normalizeRecipe, recipeStatus } from "./plans/builder-recipes.js";
+import { attachRecipe, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
 import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
@@ -695,9 +695,16 @@ export function initMcp(app) {
     const sourceDocument = await prepareImportDocument(rawPlan, importAssets);
     checkRevision(expectedRevision);
     if (viewportSelectionId) requireViewportSelection(viewportSelectionId, expectedRevision);
-    const compiled = compileMcpModel(sourceDocument, rawPlan, replaceBodyIds);
+    // A recipe already in the document is rebuilt: owned parts are replaced in place, parts edited in
+    // CAD stay unless listed in reset.
+    const rebuild = recipe && (sourceDocument.builderRecipes || []).some((entry) => entry.id === recipe.id)
+      ? prepareRebuild(sourceDocument, recipe.id, rawRecipe.reset ?? []) : null;
+    if (rebuild && replaceBodyIds.length) throw new Error("A recipe rebuild chooses its own bodies; leave replaceBodyIds empty");
+    const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds);
+    const kept = rebuild ? mergeRebuild(compiled, rebuild) : [];
     const result = await previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
-    if (recipe && previews.has(result.previewId)) previews.get(result.previewId).recipe = recipe;
+    if (recipe && previews.has(result.previewId)) Object.assign(previews.get(result.previewId), { recipe, keptParts: kept });
+    if (rebuild) result.rebuild = { kept: kept.length, removed: kept.filter((part) => part.removed).length };
     return result;
   }
 
@@ -757,7 +764,7 @@ export function initMcp(app) {
     }
     const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
-    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds);
+    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts);
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);

@@ -186,6 +186,11 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     if (MATERIALS[settings.material]) setMaterial(settings.material);
   });
   const partCount = status => saved?.parts.filter(part => part.status === status).length ?? 0;
+  // Parts edited in CAD are kept on update unless the user resets them (design/BUILDERS.md).
+  const edited = saved?.parts.filter(part => part.status === "detached")
+    .map(part => ({ ...part, name: doc.bodies.find(body => body.id === part.bodyId)?.name ?? part.bodyId })) ?? [];
+  const [reset, setReset] = useState([]);
+  const toggleReset = bodyId => { setPreview(null); setReset(list => list.includes(bodyId) ? list.filter(id => id !== bodyId) : [...list, bodyId]); };
   const rackKey = JSON.stringify([stack, fan, plan.column, shell, vents, cables, Number(clearance), material]);
   const grams = clearanceValid && filament?.rackKey === rackKey ? filament.grams : 0;
   const densityMaterial = material === "petg" ? "PETG" : "PLA";
@@ -346,9 +351,10 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
       const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents });
-      const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets, recipe: { builder: "rack", recipe } });
+      const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets,
+        recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      setPreview({ id: "rack", previewId: result.previewId });
+      setPreview({ id: "rack", previewId: result.previewId, rebuild: result.rebuild });
       const printed = result.bodies.filter(body => body.volume != null && !/size dummy/.test(body.name));
       setFilament({ rackKey, grams: estimatePrint(printed, { material: densityMaterial }).grams });
       const shown = result.bodies.filter(body => /size dummy/.test(body.name)).length;
@@ -362,7 +368,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     try {
       await request("apply_model", { previewId: preview.previewId });
       setPreview(null);
-      setStatus({ text: preview.id === "rack" ? "Rack added to the document." : `${preview.name ?? `${DEVICES[preview.id].name} tray`} added.`, error: false });
+      if (preview.id === "rack") setReset([]);
+      setStatus({ text: preview.id === "rack" ? (preview.rebuild ? `Rack updated${preview.rebuild.kept ? `; ${preview.rebuild.kept} ${preview.rebuild.kept === 1 ? "part" : "parts"} edited in CAD kept` : ""}.` : "Rack added to the document.") : `${preview.name ?? `${DEVICES[preview.id].name} tray`} added.`, error: false });
     } catch (failure) { setPreview(null); setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
@@ -392,7 +399,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
           <button type="button" className="ai-with-pictogram" aria-pressed={String(!preview)} disabled={busy} onClick={() => change(() => {})}><Labelled icon="grid">Plan</Labelled></button>
           <button type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}><Labelled icon="box">3D rack</Labelled></button>
         </div>
-        {preview && <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy} onClick={addTray}><Labelled icon="add">{preview.id === "rack" ? "Add rack to document" : preview.name ? `Add ${preview.noun ?? "shell"} to document` : "Add tray to document"}</Labelled></button>}
+        {preview && <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy} onClick={addTray}><Labelled icon="add">{preview.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview.name ? `Add ${preview.noun ?? "shell"} to document` : "Add tray to document"}</Labelled></button>}
         <div className="bin-view-switch" role="group" aria-label="Stack history">
           <button type="button" className="ai-with-pictogram" title="Undo stack change (⌘Z)" disabled={busy || !history.past.length} onClick={undo}><Labelled icon="undo">Undo</Labelled></button>
           <button type="button" className="ai-with-pictogram" title="Redo (⌘⇧Z)" disabled={busy || !history.future.length} onClick={redo}><Labelled icon="redo">Redo</Labelled></button>
@@ -413,6 +420,11 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         <div className="drawer-readout">
           <p id="rack-status" className="ai-template-message" role="status" data-error={error || status.error ? "true" : undefined}>{error || status.text}</p>
           {saved && <p id="rack-recipe" className="ai-template-note">In this document: {partCount("owned")} rack parts from the planner{partCount("detached") ? `, ${partCount("detached")} edited in CAD and kept as they are` : ""}{partCount("deleted") ? `, ${partCount("deleted")} deleted` : ""}.</p>}
+          {edited.length > 0 && <ul id="rack-edited" className="rack-edited" aria-label="Parts edited in CAD">
+            {edited.map(part => <li key={part.bodyId}><span>{part.name}{part.removed ? <small> no longer in the recipe</small> : null}</span>
+              <button type="button" aria-pressed={String(reset.includes(part.bodyId))} disabled={busy} title="Replace it with the generated part on the next update; undo brings the edit back"
+                onClick={() => toggleReset(part.bodyId)}>{part.removed ? "Delete on update" : "Reset to generated"}</button></li>)}
+          </ul>}
           {!error && <dl className="printer-readout">
             <div><dt>Stack</dt><dd>{plan.used}U of {plan.height}U</dd></div>
             <div><dt>Rack (W × D × H)</dt><dd>{plan.size.width} × {plan.size.depth} × {plan.size.height} mm</dd></div>

@@ -1,6 +1,6 @@
 # Builders: design decisions
 
-Status: agreed direction, not built. Mockup: [minirack-mockup.html](minirack-mockup.html).
+Status: step one built; the rest is agreed direction. Mockup: [minirack-mockup.html](minirack-mockup.html).
 
 Builders are guided UIs (rack at `/rack`, Gridfinity bins at `/bins`) that create printable kits.
 They use the JumpStart engine for geometry and hand the result to the CAD editor (`/`) for
@@ -30,14 +30,19 @@ Built in `mcp/browser/plans/builder-recipes.js` (step one). A recipe record in
   uses. When it no longer matches, the part is detached. Because this is detected rather than
   hooked into one edit path, UI edits, MCP edits and every future path behave the same, and undoing
   an edit makes the part owned again. Renaming, moving, colouring or hiding changes no shape.
-- **partKey is stable (step two, with rebuild).** It will come from the recipe entry's own id (for
-  example the shelf entry), never from its position, so reordering shelves moves parts instead of
-  rebuilding all of them.
-- **Rebuild touches owned parts only.** Per partKey: unchanged is skipped, changed is replaced,
-  detached is left alone and listed as "Edited in CAD" with **Reset to generated** (replaces the
-  part; undoable) and **Keep**.
-- **Removed from the recipe.** An owned part is deleted. A detached part stays and is flagged
-  "No longer in the recipe"; the builder never deletes user work.
+- **partKey (built, step two).** Each part records the generated name and position of its body
+  when it is made (`partKeys` in `builder-recipes.js`), so renaming or moving it later changes
+  nothing. Known limit: the key follows position, so a shelf that moves gets a fresh part, and an
+  edited copy of the old one is listed as "No longer in the recipe". Keying on the recipe entry's
+  own id fixes that if it matters.
+- **Rebuild touches owned parts only (built).** Applying a recipe that is already in the document
+  rebuilds it: `prepareRebuild` takes the owned parts out, the plan compiles as usual, and
+  `mergeRebuild` gives each new part with a known key the old body id and what the user set on it
+  (name, colour, visibility, role, position). A detached part is kept and the new copy dropped;
+  instances and hole patterns follow the remapped ids. The rack panel lists detached parts with
+  **Reset to generated** (one apply, undoable); leaving it off keeps them.
+- **Removed from the recipe.** An owned part is deleted. A detached part stays, flagged "No longer
+  in the recipe", with **Delete on update**; the builder never deletes user work unasked.
 - **MCP.** Builder tools follow the same rule: they refuse to regenerate a detached part unless
   the call asks to reset it.
 
@@ -54,9 +59,70 @@ Built in `mcp/browser/plans/builder-recipes.js` (step one). A recipe record in
 7. Author STEP updates change measurements: `mcp/tests/minirack.test.mjs` pins them.
 8. Bare constants: name the 42 mm Gridfinity cell once in `mcp/shared` (five files use the literal).
 
+## Connecting the builder to the core
+
+What exists today: the rack panel is React inside the editor page. It calls `planRack(recipe)`
+from `mcp/shared/minirack.js` directly, and builds geometry through `request("preview_model")`,
+which is the editor bridge (`initMcp(app)` in `editor-bridge.js`) running the kernel worker of
+that same tab. The bridge needs the whole editor `app`, so geometry cannot be built without an
+editor page today.
+
+The builder therefore splits along that line:
+
+| Layer | Runs where | Needs the kernel |
+|---|---|---|
+| Domain core: `planRack`, stack edits, `placements`, `power`, `parts`, `hardware` | `/rack` page, editor, MCP server (one module) | no |
+| Builder UI: stack, options, 2D and 3D views, power, parts list | `/rack` page | no |
+| Geometry: plans to bodies, fits, export | the editor page (step 4: a worker the builder starts) | yes |
+
+Rules that follow:
+
+- **The builder draws from `planRack`, never from its own copy.** The mockup ported placement,
+  power and part counting by hand to stay offline; the React builder deletes those ports and reads
+  `plan.placements`, `plan.power`, `partRows(plan)` and `hardwareRows(plan)`. Anything the views
+  need that the plan lacks (face cut-outs, vent layout per wall) is added to `minirack.js` once,
+  so the editor, MCP and the builder see the same numbers (risk 4 and 5).
+- **Configuring never touches geometry.** Every click recomputes `planRack` in a few milliseconds.
+  The kernel is only involved when parts are built: Open in CAD, Export, Send to Bambu.
+- **The page.** `mcp/browser/ui/rack-builder-page.jsx`, built by `build.mjs` as its own entry the
+  way `ar-share-page.jsx` already is, served at `/rack` by `serveStatic`. It loads React and
+  `minirack.js` only, not the editor bundle, and works offline from the same origin.
+
+### Hand-off to the editor
+
+Same origin, so the two pages share browser storage; no new server endpoint is needed.
+
+1. **Open in CAD.** The builder writes `{ handoffId, builder, core, recipe, documentId? }` to an
+   IndexedDB store `jumpstart3d-builders` and navigates to `/?builder=rack&handoff=<id>`.
+2. The editor boots, reads and deletes the hand-off, and runs the path the rack panel runs today:
+   `rackAssemblyPlan`, `preview_model` with the recipe, `apply_model`. `attachRecipe` records the
+   parts. Export and Bambu stay where they are (`export_model`, `/slicer-handoff`).
+3. **Back to the builder.** A document with a rack recipe shows **Edit in Rack builder**, which
+   writes the recipe and the document id as a hand-off and opens `/rack?handoff=<id>`.
+4. **Return.** The builder sends the edited recipe back the same way with `documentId` and the
+   revision it started from. The editor rebuilds owned parts only (step two); detached parts are
+   listed, never replaced silently. If the document moved on in between, the rebuild still only
+   touches parts whose fingerprints are unchanged, so nothing edited in CAD is lost.
+
+An editor tab that is already open on that document is told over a `BroadcastChannel`
+(`jumpstart3d-builders`) instead of opening a second one; with no listener the builder navigates.
+
+### MCP
+
+MCP keeps calling `planRack` on the server for planning and the editor bridge for geometry. A
+builder recipe tool (`preview_rack` with the recipe) is added only with step two, so an agent and
+the builder produce the same document record.
+
+### What is deferred, and when it is needed
+
+- A headless kernel in the builder (step 4): only when Export must work without opening the
+  editor. It needs the bridge split from `app`, the largest change here.
+- Server-side documents: not needed while documents live in the browser.
+
 ## Order
 
-1. Recipe node in the document, owner tags on generated bodies, detach in the apply path.
-2. React builder shell at `/rack` drawing from `minirack.js`; hand off through the document.
-3. Move the Gridfinity UI onto the same shell at `/bins`.
-4. Headless engine in a worker the builder starts, so it runs without an editor tab.
+1. Recipe node in the document, owner tags on generated bodies, detach in the apply path. Done.
+2. Stable partKey and rebuild of owned parts in the editor, with Reset to generated. Done.
+3. React builder page at `/rack` drawing from `planRack`; IndexedDB hand-off both ways.
+4. Move the Gridfinity UI onto the same shell at `/bins`.
+5. Headless engine in a worker the builder starts, so it runs without an editor tab.
