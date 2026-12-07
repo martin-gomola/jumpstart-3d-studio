@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { MATERIALS, PRINT, readRackRecipe, DEFAULT_STACK, TRAY_FIT, rackPrintName, notchCoverPlan, DEVICES, STARTER_TRAY, grommetPlan, INLAY_NAME, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { MATERIALS, PRINT, readRackRecipe, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
-import { columnFiles, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
-import { CAP_FILE, M4_SNAP_FRAME, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
+import { rackPartFiles, rackPartGroups, rackPartPlan } from "../plans/rack-parts.js";
 import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 import { STUDIO_VERSION } from "../../../src/product-info.js";
 
@@ -119,75 +118,26 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const densityMaterial = material === "petg" ? "PETG" : "PLA";
   const error = plan.errors[0] || "";
   const change = fn => { fn(); setPreview(null); setStatus({ text: "", error: false }); };
-  async function previewTray(id) {
-    if (busy || !clearanceValid) return;
+  // One part alone, built the way MCP builds it for an agent (rack-parts.js), checked to be one piece.
+  async function previewPart(row) {
+    if (busy || (row.fits && !clearanceValid)) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const files = [STARTER_TRAY.file, ...trayFacePanels(id).map(panel => `${panel.file}.step`)];
-      const importAssets = await Promise.all(files.map(partAsset));
-      const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const plan = trayPlan(id, ids, perSide);
-      const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(`tray-${id}`) }, expectedRevision: getRevision(), includeImage: false, importAssets });
-      if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
-      if (!onePiece(inspection.meshValidation)) throw new Error("The tray did not form one valid connected part.");
-      setPreview({ id, previewId: result.previewId });
-      setStatus({ text: "Tray preview ready.", error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
-    finally { setBusy(false); }
-  }
-  async function previewCover(cover) {
-    if (busy || !clearanceValid) return;
-    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
-    try {
-      const plan = notchCoverPlan(cover.device, perSide);
-      const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(cover.id) }, expectedRevision: getRevision(), includeImage: false });
-      if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
-      if (!onePiece(inspection.meshValidation)) throw new Error(`${cover.name} did not come out as one connected part.`);
-      setPreview({ id: cover.id, previewId: result.previewId, name: cover.name });
-      setStatus({ text: `Preview ready. Print ${cover.qty}.`, error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
-    finally { setBusy(false); }
-  }
-  async function previewShell(run, cables = false) {
-    if (busy) return;
-    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
-    try {
-      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents: settings.vents });
-      const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(run.id) }, expectedRevision: getRevision(), includeImage: false });
-      if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
-      if (!onePiece(inspection.meshValidation)) throw new Error("The shell did not fuse into one connected part.");
-      setPreview({ id: run.id, previewId: result.previewId, name: run.name });
-      setStatus({ text: "Shell preview ready.", error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
-    finally { setBusy(false); }
-  }
-  async function previewCorner(part) {
-    if (busy) return;
-    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
-    try {
-      let result;
-      if (MINIRACK_PARTS.some(entry => entry.id === part.id && entry.file === part.file)) {
-        result = await request("preview_minirack_part", { partId: part.id, expectedRevision: getRevision(), includeImage: false });
-      } else {
-        const file = `${part.file}.step`;
-        const files = part.asset ? [part.asset] : part.grommet || part.panel || part.strip || part.frame ? []
-          : part.column ? columnFiles(part.file) : [file];
-        const importAssets = await Promise.all(files.map(partAsset));
-        const ids = Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId]));
-        const plan = part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents: settings.vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
-        result = await request("preview_model", { plan: { ...plan, name: rackPrintName(part.id) }, expectedRevision: getRevision(), includeImage: false, importAssets });
-      }
+      const importAssets = await Promise.all(rackPartFiles(row).map(partAsset));
+      const ids = Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId]));
+      const plan = rackPartPlan(row, ids, { clearance: perSide, vents: settings.vents });
+      const used = new Set((plan.operations || []).filter(op => op.type === "import").map(op => op.assetId));
+      const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, importAssets: importAssets.filter(asset => used.has(asset.assetId)), colors: settings.colors });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       // The lid's inlay may come in several pieces (ring and scales); the part itself must be one.
       const body = result.bodies.find(entry => entry.name !== INLAY_NAME) ?? result.bodies[0];
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
-      if (!onePiece(inspection.meshValidation)) throw new Error(`${part.name} did not come out as one connected part.`);
-      setPreview({ id: part.id, previewId: result.previewId, name: part.name });
-      setStatus({ text: part.optional ? "Preview ready." : `Preview ready. Print ${part.qty}.`, error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
+      if (!onePiece(inspection.meshValidation)) throw new Error(`${row.name} did not come out as one connected part.`);
+      const shown = { id: row.ref, previewId: result.previewId, name: rackPrintName(row.name) };
+      setPreview(shown);
+      setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false });
+      return shown;
+    } catch (failure) { setStatus({ text: failure.message, error: true }); return null; }
     finally { setBusy(false); }
   }
   async function previewRack() {
@@ -200,7 +150,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets,
         recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-      setPreview({ id: "rack", previewId: result.previewId, rebuild: result.rebuild });
+      const shownRack = { id: "rack", previewId: result.previewId, rebuild: result.rebuild };
+      setPreview(shownRack);
       const printed = result.bodies.filter(body => body.volume != null && !/size dummy/.test(body.name));
       setFilament({ rackKey, grams: estimatePrint(printed, { material: densityMaterial }).grams });
       const shown = result.bodies.filter(body => /size dummy/.test(body.name)).length;
@@ -211,51 +162,47 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       setStatus({ error: false, text: rebuild
         ? `Update preview: ${parts} parts from the planner${rebuild.kept ? `, ${rebuild.kept} edited in CAD kept${rebuild.removed ? ` (${rebuild.removed} no longer in the recipe)` : ""}` : ""}. Colours follow the Rack builder.${version}`
         : `Rack preview: ${parts} parts${shown ? ` + ${shown} device models` : ""}.` });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
+      return shownRack;
+    } catch (failure) { setStatus({ text: failure.message, error: true }); return null; }
     finally { setBusy(false); }
   }
-  async function addTray() {
-    if (busy || !preview) return;
+  // Puts a preview on the plate. The user's click on Add is the explicit apply; ⌘Z takes it back.
+  async function addToPlate(target = preview) {
+    if (!target) return;
     setBusy(true);
     try {
-      await request("apply_model", { previewId: preview.previewId });
+      await request("apply_model", { previewId: target.previewId });
       setPreview(null);
-      if (preview.id === "rack") setReset([]);
-      setStatus({ text: preview.id === "rack" ? (preview.rebuild ? `Rack updated${preview.rebuild.kept ? `; ${preview.rebuild.kept} ${preview.rebuild.kept === 1 ? "part" : "parts"} edited in CAD kept` : ""}.` : "Rack added to the document.") : `${preview.name ?? `${DEVICES[preview.id].name} tray`} added.`, error: false });
+      if (target.id === "rack") setReset([]);
+      const undo = " ⌘Z undoes it.";
+      setStatus({ error: false, text: target.id === "rack"
+        ? (target.rebuild ? `Rack updated on the plate${target.rebuild.kept ? `; ${target.rebuild.kept} ${target.rebuild.kept === 1 ? "part" : "parts"} edited in CAD kept` : ""}.${undo}` : `Rack added to the plate.${undo}`)
+        : `${target.name} added to the plate.${undo}` });
     } catch (failure) { setPreview(null); setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
+  // One click from the list or the bar: build it, then put it on the plate.
+  const addRack = async () => { const shown = await previewRack(); if (shown) await addToPlate(shown); };
+  const addPart = async row => { const shown = await previewPart(row); if (shown) await addToPlate(shown); };
 
 
-  const cornerRow = part => ({ ...part, ref: part.id, open: () => previewCorner(part) });
-  const structure = part => part.column || part.strip || part.file === CAP_FILE || part.id === "corner-lid" || part.id === "corner-floor";
-  const accessories = part => part.frame || part.grommet;
-  const partGroups = [
-    { title: "Structure", rows: plan.corners.filter(structure).map(cornerRow) },
-    { title: "Device trays", rows: [
-      ...plan.trays.map(tray => ({ ...tray, ref: `tray-${tray.id}`, note: "print floor down", blocked: !clearanceValid, open: () => previewTray(tray.id) })),
-      ...plan.covers.map(cover => ({ ...cover, ref: cover.id, note: "clips into the device tray, print back face down", blocked: !clearanceValid, open: () => previewCover(cover) })),
-    ] },
-    { title: "Panels and shells", rows: [
-      ...plan.shells.map(run => ({ ...run, ref: run.id, qty: 1, note: "print outer face down", open: () => previewShell(run) })),
-      ...(plan.passthrough ? [{ ...plan.passthrough, ref: plan.passthrough.id, qty: 1, note: "print outer face down", open: () => previewShell(plan.passthrough, true) }] : []),
-      ...plan.corners.filter(part => !structure(part) && !accessories(part)).map(cornerRow),
-    ] },
-    { title: "Accessories", rows: [...plan.corners.filter(accessories), M4_SNAP_FRAME].map(cornerRow) },
-  ];
+  const partGroups = rackPartGroups(plan).map(group => ({ ...group, rows: group.rows.map(row => ({ ...row, id: row.ref, blocked: row.fits && !clearanceValid, open: () => previewPart(row) })) }));
   const shelves = shelvesOf(plan, plan.height ?? 4);
   const overview = !error && rackDrawing({ height: plan.height, shelves, placements: plan.placements,
     view: { sel: -1, solo: null, show: {}, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan, clearance: perSide } }).flat("front");
   const colors = settings.colors;
-  const addLabel = preview?.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview?.name ? `Add ${preview.noun ?? "part"} to document` : "Add tray to document";
+  // The one primary action: put what is shown on the plate. A part on its own, or else the whole rack.
+  const partShown = preview && preview.id !== "rack";
+  const primaryLabel = partShown ? `Add ${preview.name} to plate` : saved ? "Update rack on plate" : "Add rack to plate";
+  const primary = () => partShown || preview?.id === "rack" ? addToPlate(preview) : addRack();
   return <form className="ai-template-form rack-workspace rack-manager gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack parts" noValidate onSubmit={event => event.preventDefault()}
     style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
     <div className="rm-bar">
       <div className="rm-title"><b>Microlab 2</b><span>{error ? error : `${plan.height}U · ${plan.size.width} × ${plan.size.depth} × ${Math.round(plan.size.height)} mm · ${shelves.filter(e => e.kind !== "free").map(e => e.name).join(", ")}`}</span></div>
       <div className="rm-actions">
-        <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}>3D rack</button>
-        {preview && <button type="button" className="rm-btn rm-primary" disabled={busy} onClick={addTray}>{addLabel}</button>}
-        <button type="button" className={preview ? "rm-btn" : "rm-btn rm-primary"} disabled={busy} onClick={openBuilder} title="Plan devices, walls and colours in the Rack builder">{saved ? "Edit in Rack builder" : "Plan a rack"}</button>
+        <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack} title="See the whole rack in 3D before putting it on the plate">Preview rack</button>
+        <button type="button" className="rm-btn" disabled={busy} onClick={openBuilder} title="Plan devices, walls and colours in the Rack builder">{saved ? "Edit in Rack builder" : "Plan a rack"}</button>
+        <button type="button" className="rm-btn rm-primary" disabled={busy || (!partShown && (!!error || !clearanceValid))} onClick={primary}>{primaryLabel}</button>
         <SidebarToggle open={sidebarOpen} controls="rack-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
@@ -281,7 +228,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
           {grams > 0 && <p className="rm-note">Filament for the whole rack: about {Math.round(grams)} g of {densityMaterial} (15 % infill, ±25 %).</p>}
         </section>
         {!error && <section className="rm-card" aria-label="Parts">
-          <h2>Parts <small>Click one to see it alone</small></h2>
+          <h2>Parts <small>Click to see one alone, + to add it</small></h2>
           <NumberField id="rack-clearance" label="Tray fit, total around a device (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
             invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
           <p className="rm-note">Measure devices before printing their trays. Copy a part's id to hand it to an agent.</p>
@@ -293,6 +240,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
                   <b>{rackPrintName(row.name)}</b><span>{row.optional ? "Optional" : `Print ${row.qty}`} · {row.note}</span>
                 </button>
                 <CopyPartId row={row} />
+                <button type="button" className="rm-add" aria-label={`Add ${rackPrintName(row.name)} to plate`} title={`Add ${rackPrintName(row.name)} to plate`} disabled={busy || row.blocked} onClick={() => addPart(row)}>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
               </li>)}
             </ul>
           </div>)}

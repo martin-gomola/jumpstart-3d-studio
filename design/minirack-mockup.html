@@ -468,7 +468,7 @@ function overview() {
   note.textContent = warning; note.hidden = !warning; note.classList.toggle("warn", !!warning);
   document.querySelector('[data-toggle="fan"]').setAttribute("aria-checked", String(state.fan));
 }
-const state = { view: "front", sel: 4, fan: true, solo: null, show: { left: true, right: true, back: true, lid: true }, shell: "mono", vents: "camo", mount: "screws", cables: "1", rx: -20, ry: 32, body: "#8e959d", strip: "#f2f2f2", pattern: "#ff6a13" };
+const state = { view: "front", sel: 4, fan: true, solo: null, show: { left: true, right: true, back: true, lid: true }, shell: "mono", vents: "camo", mount: "screws", cables: "1", rx: -20, ry: 32, body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" };
 // Filament swatches: body, slide-on corner strips and the lid's second-color pattern each pick one.
 const FILAMENTS = { "#1d1d1f": "Black", "#f2f2f2": "White", "#8e959d": "Gray", "#c12e1f": "Red", "#ff6a13": "Orange", "#f4c430": "Yellow", "#2f8f4e": "Green", "#0a5bd8": "Blue" };
 

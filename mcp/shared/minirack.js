@@ -135,11 +135,12 @@ export function stackSorted(stack) {
   return stack.map(entry => weight(entry) === null ? entry : devices[k++]);
 }
 
-// The stack a new rack starts with: supply, switch, four Pis, and a half-U blank between the Pi trays.
 // A device tray's fit around the device: 0.2 mm in total, 0.1 mm per side (confirmed by the user on
 // printed trays, 2026-12-07). Plans take it per side; the UI shows the total.
 export const TRAY_FIT = 0.1;
-export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
+// The stack a new rack starts with: supply, switch, four Pis, a half-U blank between the Pi trays
+// and one on top, so the default fills its 4U with no empty slot.
+export const DEFAULT_STACK = stackAdd(stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 }), { id: "blank", units: 0.5 });
 
 // Rack builder settings from outside (a document, the /rack page): the validated settings, or null
 // when a shelf is one this planner does not know. Unknown or bad options fall back to defaults.
@@ -164,7 +165,8 @@ export function readRackRecipe(input) {
   };
 }
 // Filament picks for the body, the slide-on corner strips and the lid's second-colour pattern.
-export const RACK_COLORS = { body: "#8e959d", strip: "#f2f2f2", pattern: "#ff6a13" };
+// Strips default to the body grey, so they only stand out when someone picks a colour for them.
+export const RACK_COLORS = { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" };
 
 // `stack` is the user's own order, bottom up: `{ id, devices }` shelves and `{ id: "blank", units }` cover
 // panels. It sets the counts too. Without it the counts stack heaviest first (rackStack).
@@ -2395,15 +2397,23 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
   return { name: rackPrintName(`Microlab rack · ${plan.used}U of ${plan.height}U`), mode: "advanced", source: source("rackAssemblyPlan"), sketches, features, ...shared };
 }
 
-// Every part is trimmed by the same diamond, so the assembly keeps one and reuses it: each use but
-// the last keeps the tool. Eight copies would otherwise eat eight of the plan's primitives.
+// Most parts are trimmed by the same diamond, so the assembly keeps one per distinct shape and reuses
+// it: each use but the last keeps the tool. Only identical trims are shared; one that differs (the
+// lid's, which carries its top chamfer) stays its own, so every part in the rack is exactly the part
+// its builder makes alone.
 function shareCornerTrim(primitives, operations) {
-  const trims = new Set(primitives.filter(p => p.id.endsWith("corner-trim")).map(p => p.id));
-  if (trims.size < 2) return { primitives, operations };
-  const [shared] = trims, uses = operations.filter(op => op.type === "combine" && trims.has(op.tool));
+  const trims = primitives.filter(p => p.id.endsWith("corner-trim"));
+  const shape = p => JSON.stringify([p.kind, p.parameters, p.position, p.rotation]);
+  const sharedFor = new Map(), keep = new Set();
+  for (const trim of trims) { const key = shape(trim); if (!keep.has(sharedFor.get(key))) { sharedFor.set(key, trim.id); keep.add(trim.id); } }
+  const toolFor = new Map(trims.map(trim => [trim.id, sharedFor.get(shape(trim))]));
+  if (keep.size === trims.length) return { primitives, operations };
+  const uses = new Map();
+  for (const op of operations) if (op.type === "combine" && toolFor.has(op.tool)) uses.set(toolFor.get(op.tool), op);
   return {
-    primitives: primitives.filter(p => p.id === shared || !trims.has(p.id)),
-    operations: operations.map(op => uses.includes(op) ? { ...op, tool: shared, ...(op === uses.at(-1) ? {} : { keepTool: true }) } : op),
+    primitives: primitives.filter(p => !toolFor.has(p.id) || keep.has(p.id)),
+    operations: operations.map(op => op.type === "combine" && toolFor.has(op.tool)
+      ? { ...op, tool: toolFor.get(op.tool), ...(uses.get(toolFor.get(op.tool)) === op ? {} : { keepTool: true }) } : op),
   };
 }
 

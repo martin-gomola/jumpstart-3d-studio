@@ -168,6 +168,19 @@ test("generated trays build as one connected solid on the Microlab starter tray"
         assert.ok(fromEdge > ACCENT.inset - 0.01 && fromEdge < ACCENT.inset + ACCENT.width + 0.01 && p[2] > lidTop - ACCENT.depth - 0.01, `inlay ${fromEdge} mm in from the edge at ${p[2]}`);
       }
     }
+    // The lid in the rack is the lid built alone (one source of truth): its top face stops the chamfer
+    // short of every edge, the straight sides and the 45 degree corner faces alike.
+    if (/^Top-Panel-Fan-120$/.test(body.name)) {
+      const { LID_EDGE } = await import("../shared/minirack.js");
+      let topDiagonal = 0, topSide = 0;
+      for (let i = 0; i < v.length; i += 3) {
+        const p = [0, 1, 2].map(k => m[k] * v[i] + m[4 + k] * v[i + 1] + m[8 + k] * v[i + 2] + m[12 + k]);
+        if (p[2] < lidTop - 0.01) continue;
+        topDiagonal = Math.max(topDiagonal, Math.abs(p[0]) + Math.abs(p[1])); topSide = Math.max(topSide, Math.abs(p[0]), Math.abs(p[1]));
+      }
+      assert.ok(topSide < 106 - LID_EDGE.chamfer + 0.05, `rack lid top reaches ${topSide} of 106 at its sides`);
+      assert.ok(topDiagonal < 212 - CORNER.bevel - LID_EDGE.chamfer * Math.SQRT2 + 0.05, `rack lid top reaches ${topDiagonal} at its corner faces`);
+    }
     // Every vertical edge is one 45 degree bevel: nothing, cap or lid included, sits outside it.
     assert.ok(diagonal < 212 - CORNER.bevel + 0.05, `${body.name} pokes past the corner bevel: ${diagonal}`);
     // Every wall plate between the caps has 45 degree corners, not the stock R 2 rounding.
@@ -701,12 +714,14 @@ test("the heaviest rack stays inside one plan's primitive and operation budget",
   const assembly = rackAssemblyPlan(plan, ids);
   assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
   assert.ok(assembly.operations.length <= MCP_PLAN_LIMITS.operations, `${assembly.operations.length} operations`);
-  // One shared corner trim for the caps, lid and floor (the columns' corners are the strips now),
-  // consumed only by its last use.
+  // Identical corner trims are shared: one for the caps and floor, consumed only by its last use. The
+  // lid's carries its top chamfer, so it is its own (shareCornerTrim shares only identical trims).
   const trims = assembly.primitives.filter(p => p.id.endsWith("corner-trim"));
-  assert.equal(trims.length, 1);
-  const uses = assembly.operations.filter(op => op.tool === trims[0].id);
-  assert.ok(uses.length >= 4 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
+  assert.equal(trims.length, 2);
+  const [plain, lid] = [trims.find(p => !p.parameters.c), trims.find(p => p.parameters.c)];
+  const uses = assembly.operations.filter(op => op.tool === plain.id);
+  assert.ok(uses.length >= 3 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
+  assert.equal(assembly.operations.filter(op => op.tool === lid.id).length, 1);
 });
 
 test("the default rack links the repeated finished STEP columns and Pi tray", () => {

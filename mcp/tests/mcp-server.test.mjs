@@ -80,7 +80,11 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const parts = catalog.result.structuredContent.parts;
     assert.deepEqual(parts.map(({ id, qty }) => [id, qty]), [["corner-column", 4], ["corner-cap", 1], ["corner-cap-top", 1]]);
     const partPreview = listing.result.tools.find(tool => tool.name === "jumpstart_preview_minirack_part");
-    assert.deepEqual(partPreview.inputSchema.properties.partId.enum, parts.map(part => part.id));
+    // Any rack part id the panel copies (resolved in the editor against the design's rack); catalog ids
+    // pass the pattern, a path never does.
+    const partIdPattern = new RegExp(partPreview.inputSchema.properties.partId.pattern);
+    assert.ok(parts.every(part => partIdPattern.test(part.id)) && ["tray-flexMini", "shell-left-0", "corner-lid"].every(id => partIdPattern.test(id)));
+    assert.equal(partIdPattern.test("../other.step"), false);
     assert.ok(partPreview.inputSchema.required.includes("expectedRevision"));
     const invalidPart = await send({ jsonrpc: "2.0", id: 44, method: "tools/call", params: { name: partPreview.name, arguments: { partId: "../other.step", expectedRevision: "test" } } });
     assert.equal(invalidPart.result.isError, true);
