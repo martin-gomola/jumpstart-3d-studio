@@ -1222,6 +1222,15 @@ const accentInlay = (prefix, top) => ring(`${prefix}accent-inlay`, ACCENT.inset,
 // ring, the corner screw's countersink and the fan screws' (`fanSink` across). Corner up like every other hex here; `sizes` across flats.
 // The inlay's body name: it is the one body of a part that may come in several pieces (ring, scales).
 export const INLAY_NAME = "Lid inlay, accent colour";
+// The filament colour a generated rack body takes from the recipe's colours (RACK_COLORS): the
+// corner strips the strip colour, the lid's accent inlay and the cable grommets the pattern colour,
+// device size dummies none (they are not printed), everything else the body colour.
+export function rackBodyColor(name, colors) {
+  if (/\(size dummy\)$/.test(name)) return null;
+  if (/^Corner strip\b/.test(name)) return colors.strip;
+  if (name === INLAY_NAME || /^Cable grommet\b/.test(name)) return colors.pattern;
+  return colors.body;
+}
 export const SCALES = { pitch: 11, sizes: [8, 6.5, 5, 3.5], web: lines(3), gap: 2, lane: 1, fanSink: 8.1, wireHole: [99.5, 3.2] };
 export function scalePoints() {
   const c = SCALES, row = c.pitch * Math.sqrt(3) / 2, rim = LID_GRILLE.fill + c.gap, edge = MICROLAB.footprint / 2 - ACCENT.inset - ACCENT.width - c.gap;

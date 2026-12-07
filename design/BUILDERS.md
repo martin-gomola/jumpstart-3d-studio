@@ -107,8 +107,9 @@ Same origin, so the two pages share browser storage; no new server endpoint is n
 **Look.** The page follows [minirack-mockup.html](minirack-mockup.html), not the editor: its CSS is
 the mockup's (`rack-builder.css`), and its drawings are the mockup's ported to
 `rack-builder-draw.js`, fed by `planRack` (shelves from `levels`, walls from `placements`). The
-mockup's own data code (power, part counts) is not ported; the page reads them from the plan. Side
-panel mounting and the three colours are saved in the recipe; the generated parts do not use them yet.
+mockup's own data code (power, part counts) is not ported; the page reads them from the plan. The
+three colours reach CAD: generated parts take them by role on every apply (`rackBodyColor`). Side
+panel mounting is saved in the recipe but not generated yet; the builder says so.
 
 Built in step three (`mcp/browser/builder-handoff.js`, `rack-builder-page.jsx`, `rack-builder-draw.js`):
 the page at `/rack`, **Open in CAD** / **Back to CAD**, the editor's **Rack builder** button, and

@@ -105,7 +105,9 @@ export function prepareRebuild(document, recipeId, reset = []) {
 // what the user set on it (name, colour, visibility, role, position); one that matches a kept, edited
 // part is dropped, and references to it point at the kept body. Returns the kept parts for the record,
 // each marked removed when the new plan no longer makes it.
-export function mergeRebuild(compiled, { replaced, kept }) {
+// keepColor false: the recipe sets the colours (a rack's filament picks), so the old body's colour is not
+// carried over.
+export function mergeRebuild(compiled, { replaced, kept }, { keepColor = true } = {}) {
   const doc = compiled.document, keys = partKeys(doc, compiled.createdBodyIds);
   const keptByKey = new Map(kept.filter((part) => part.key).map((part) => [part.key, part]));
   const remap = new Map(), dropped = new Set();
@@ -116,7 +118,7 @@ export function mergeRebuild(compiled, { replaced, kept }) {
     const body = doc.bodies.find((entry) => entry.id === bodyId);
     remap.set(bodyId, old.id);
     body.id = old.id;
-    for (const field of ["name", "color", "hidden", "role", "m"]) if (old[field] !== undefined) body[field] = structuredClone(old[field]);
+    for (const field of keepColor ? ["name", "color", "hidden", "role", "m"] : ["name", "hidden", "role", "m"]) if (old[field] !== undefined) body[field] = structuredClone(old[field]);
   });
   const droppedBodies = doc.bodies.filter((body) => dropped.has(body.id));
   doc.bodies = doc.bodies.filter((body) => !dropped.has(body.id));

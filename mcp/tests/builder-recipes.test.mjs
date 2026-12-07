@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { attachRecipe, latestRecipe, MAX_RECIPES, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "../browser/plans/builder-recipes.js";
 import { compileMcpModel } from "../browser/plans/models.js";
-import { assemblyFiles, DEFAULT_STACK, planRack, rackAssemblyPlan, readRackRecipe } from "../shared/minirack.js";
+import { assemblyFiles, DEFAULT_STACK, planRack, rackAssemblyPlan, rackBodyColor, readRackRecipe } from "../shared/minirack.js";
 
 const doc = () => ({
   id: "d1",
@@ -173,4 +173,26 @@ test("rack settings from a page or document are validated before the planner see
   assert.deepEqual(readRackRecipe({ stack: [], mount: "magnets", colors: { body: "#1D1D1F", strip: "red" } }).colors, { body: "#1D1D1F", strip: "#f2f2f2", pattern: "#ff6a13" });
   for (const bad of [null, {}, { stack: "x" }, { stack: [{ id: "toaster", devices: 1 }] }, { stack: [{ id: "rpi4b", devices: 3 }] }, { stack: [{ id: "blank", units: 2 }] }])
     assert.equal(readRackRecipe(bad), null);
+});
+
+test("rack parts take the recipe's filament colours by role", () => {
+  const colors = { body: "#111111", strip: "#222222", pattern: "#333333" };
+  assert.equal(rackBodyColor("Corner strip, 0.10 mm fit 2", colors), "#222222");
+  assert.equal(rackBodyColor("Lid inlay, accent colour", colors), "#333333");
+  assert.equal(rackBodyColor("Cable grommet", colors), "#333333");
+  assert.equal(rackBodyColor("Raspberry Pi 4 Model B (size dummy)", colors), null);
+  assert.equal(rackBodyColor("Top-Panel-Fan-120", colors), "#111111");
+});
+
+test("with recipe colours, an update gives owned parts the recipe's colour, not the old one", () => {
+  const first = applyRack(STACK), id = first.builderRecipes[0].id;
+  const lid = byName(first, "Top-Panel-Fan-120")[0];
+  Object.assign(lid, { name: "My lid", color: "#ff8800" });
+  const { plan, document } = rackDocument(STACK, first);
+  const prep = prepareRebuild(document, id);
+  const compiled = compileMcpModel(prep.document, plan);
+  for (const body of compiled.document.bodies) if (compiled.createdBodyIds.includes(body.id)) body.color = "#0a5bd8";
+  mergeRebuild(compiled, prep, { keepColor: false });
+  const now = compiled.document.bodies.find(body => body.id === lid.id);
+  assert.deepEqual([now.name, now.color], ["My lid", "#0a5bd8"], "the name is the user's, the colour the recipe's");
 });

@@ -36,7 +36,7 @@ import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
 import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
-import { columnFiles, minirackPartPlan, PRINT } from "../shared/minirack.js";
+import { columnFiles, minirackPartPlan, PRINT, rackBodyColor, readRackRecipe } from "../shared/minirack.js";
 import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
@@ -702,7 +702,14 @@ export function initMcp(app) {
       ? prepareRebuild(sourceDocument, recipe.id, rawRecipe.reset ?? []) : null;
     if (rebuild && replaceBodyIds.length) throw new Error("A recipe rebuild chooses its own bodies; leave replaceBodyIds empty");
     const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds);
-    const kept = rebuild ? mergeRebuild(compiled, rebuild) : [];
+    // A rack recipe carries the filament colours: its generated parts take them (rackBodyColor, read
+    // from the generated names), on every update too, so CAD shows the colours chosen in the builder.
+    const colors = recipe?.builder === "rack" ? readRackRecipe(recipe.recipe)?.colors : null;
+    if (colors) for (const body of compiled.document.bodies) if (compiled.createdBodyIds.includes(body.id)) {
+      const color = rackBodyColor(body.name, colors);
+      if (color) body.color = color;
+    }
+    const kept = rebuild ? mergeRebuild(compiled, rebuild, colors ? { keepColor: false } : {}) : [];
     const result = await previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
     if (recipe && previews.has(result.previewId)) Object.assign(previews.get(result.previewId), { recipe, keptParts: kept, partKeys: compiled.partKeys ?? null });
     if (rebuild) result.rebuild = { kept: kept.length, removed: kept.filter((part) => part.removed).length };

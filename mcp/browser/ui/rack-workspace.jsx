@@ -10,6 +10,7 @@ import { CAP_FILE, M4_SNAP_FRAME, MINIRACK_PARTS } from "../../shared/minirack-s
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
 import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
+import { STUDIO_VERSION } from "../../../src/product-info.js";
 
 const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
@@ -203,7 +204,13 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const printed = result.bodies.filter(body => body.volume != null && !/size dummy/.test(body.name));
       setFilament({ rackKey, grams: estimatePrint(printed, { material: densityMaterial }).grams });
       const shown = result.bodies.filter(body => /size dummy/.test(body.name)).length;
-      setStatus({ text: `Rack preview: ${result.bodies.length - shown} parts${shown ? ` + ${shown} device models` : ""}.`, error: false });
+      // An update says what it will do before it is applied: parts rebuilt, edited ones kept, and a
+      // change of the Studio version the rack was built with.
+      const rebuild = result.rebuild, parts = result.bodies.length - shown;
+      const version = saved && saved.core !== STUDIO_VERSION ? ` Built with Studio ${saved.core}; this update uses ${STUDIO_VERSION}.` : "";
+      setStatus({ error: false, text: rebuild
+        ? `Update preview: ${parts} parts from the planner${rebuild.kept ? `, ${rebuild.kept} edited in CAD kept${rebuild.removed ? ` (${rebuild.removed} no longer in the recipe)` : ""}` : ""}. Colours follow the Rack builder.${version}`
+        : `Rack preview: ${parts} parts${shown ? ` + ${shown} device models` : ""}.` });
     } catch (failure) { setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
@@ -238,7 +245,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   ];
   const shelves = shelvesOf(plan, plan.height ?? 4);
   const overview = !error && rackDrawing({ height: plan.height, shelves, placements: plan.placements,
-    view: { sel: -1, solo: null, show: {}, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan } }).flat("front");
+    view: { sel: -1, solo: null, show: {}, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan, clearance: perSide } }).flat("front");
   const colors = settings.colors;
   const addLabel = preview?.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview?.name ? `Add ${preview.noun ?? "part"} to document` : "Add tray to document";
   return <form className="ai-template-form rack-workspace rack-manager gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack parts" noValidate onSubmit={event => event.preventDefault()}

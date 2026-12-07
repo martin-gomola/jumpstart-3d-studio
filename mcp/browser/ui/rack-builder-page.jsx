@@ -90,7 +90,7 @@ function Builder() {
   const shelves = shelvesOf(plan, height);
   const sel = Math.min(view.sel, shelves.length - 1), entry = shelves[sel];
   const solo = view.solo !== null && shelves[view.solo]?.kind !== "free" ? view.solo : null;
-  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan } });
+  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan, clearance: settings.clearance } });
   const editStack = (next, select) => { if (next !== settings.stack) { change({ stack: next }); if (select !== undefined) ui({ sel: select }); } };
   const blocked = next => next === settings.stack ? "limit" : planFor(next).errors[0] ?? "";
 
@@ -279,7 +279,7 @@ function Builder() {
           </div>
           <div className="group">Side panel mounting</div>
           <Seg label="Side panel mounting" value={settings.mount} options={[["screws", "Screws and magnets"], ["magnets", "Magnets only"]]} onChange={mount => change({ mount })} />
-          <p className="note">{settings.mount === "screws" ? "Four M3 screws per side at the top and bottom pads, magnets on every U line." : "No screw heads on the sides: 4 × 1.7 mm magnets per side on the U lines hold each wall."}</p>
+          <p className="note">{settings.mount === "screws" ? "Four M3 screws per side at the top and bottom pads, magnets on every U line." : "No screw heads on the sides: 4 × 1.7 mm magnets per side on the U lines hold each wall. Not in the CAD parts yet: they still have the screw holes."}</p>
           {[["body", "Body color"], ["strip", "Corner strips"], ["pattern", "Lid pattern, second color"]].map(([key, title]) => <div key={key}>
             <div className="group">{title}</div>
             <div className="colors">{Object.entries(FILAMENTS).map(([c, n]) => <button key={c} type="button" style={{ "--c": c }} aria-label={n} title={n} aria-pressed={String(colors[key] === c)} onClick={() => change(old => ({ colors: { ...old.colors, [key]: c } }))} />)}</div>
