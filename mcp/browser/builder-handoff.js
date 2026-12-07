@@ -24,7 +24,9 @@ async function run(mode, work) {
   } finally { db.close(); }
 }
 
-// Stores { builder, recipe, documentId?, returnTo? } and returns its id.
+// Stores { builder, recipe, documentId?, recipeId?, base?, returnTo? } and returns its id. documentId and
+// recipeId name the design and rack the settings belong to; base is that rack's recipe (JSON) when the
+// builder was opened, so the editor can tell when the rack changed in between.
 export async function putHandoff(record) {
   const id = crypto.randomUUID();
   await run("readwrite", store => {
@@ -42,16 +44,26 @@ export async function putHandoff(record) {
   return id;
 }
 
-// The record for id, deleted as it is read; null when it is gone or too old.
-export async function takeHandoff(id) {
+// The record for id, or null when it is gone or too old. It stays stored until finishHandoff, so a
+// page that reloads before it has taken the settings can read it again.
+export async function readHandoff(id) {
   if (typeof id !== "string" || !id) return null;
   let found = null;
-  await run("readwrite", store => {
+  await run("readonly", store => {
     const get = store.get(id);
-    get.onsuccess = () => { found = get.result ?? null; if (found) store.delete(id); };
+    get.onsuccess = () => { found = get.result ?? null; };
     return {};
   });
   return found && Date.now() - found.at <= MAX_AGE ? found : null;
+}
+// The receiving page took the settings: drop the record and the id from the address.
+export async function finishHandoff(id) {
+  const address = new URL(location.href);
+  if (address.searchParams.get("handoff") === id) {
+    address.searchParams.delete("handoff"); address.searchParams.delete("builder");
+    history.replaceState(history.state, "", address.pathname + address.search + address.hash);
+  }
+  await run("readwrite", store => { store.delete(id); return {}; });
 }
 
 // Inside the editor: the hand-off read at start-up, waiting for the builder's panel to take it.

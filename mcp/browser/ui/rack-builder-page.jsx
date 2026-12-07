@@ -7,13 +7,24 @@ import { createRoot } from "react-dom/client";
 import { CABLE, DEFAULT_STACK, DEVICES, DEVICE_IDS, MATERIALS, MICROLAB, VENT_STYLES, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
-import { putHandoff, takeHandoff } from "../builder-handoff.js";
+import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
 import { KIND, NOTE, SHORT, U, pictogram, rackDrawing, shelvesOf, units, ventSwatch } from "./rack-builder-draw.js";
 
-const SAVED = "jumpstart3d.rackBuilder"; // this page's work in progress, so a reload keeps it
+const SAVED = "jumpstart3d.rackBuilder"; // this page's work in progress, so a reload keeps it: one per design
+const ORIGIN = "jumpstart3d.rackBuilder.origin"; // per tab: which design and rack this page works for
+const draftKey = documentId => documentId ? `${SAVED}:${documentId}` : SAVED;
+const NO_ORIGIN = { documentId: null, recipeId: null, base: null, returnTo: "/" };
 const fresh = () => readRackRecipe({ stack: DEFAULT_STACK });
-function savedSettings() { try { return readRackRecipe(JSON.parse(localStorage.getItem(SAVED))); } catch { return null; } }
+function savedSettings(documentId) { try { return readRackRecipe(JSON.parse(localStorage.getItem(draftKey(documentId)))); } catch { return null; } }
 const safePath = path => typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : "/";
+function savedOrigin() {
+  try {
+    const o = JSON.parse(sessionStorage.getItem(ORIGIN));
+    if (!o || typeof o !== "object") return NO_ORIGIN;
+    const text = v => typeof v === "string" && v ? v : null;
+    return { documentId: text(o.documentId), recipeId: text(o.recipeId), base: text(o.base), returnTo: safePath(o.returnTo) };
+  } catch { return NO_ORIGIN; }
+}
 const FILAMENTS = { "#1d1d1f": "Black", "#f2f2f2": "White", "#8e959d": "Gray", "#c12e1f": "Red", "#ff6a13": "Orange", "#f4c430": "Yellow", "#2f8f4e": "Green", "#0a5bd8": "Blue" };
 const SWATCH = { lrs75: "#2c2c2e", rpi4b: "#2f6f4f", macMiniM4: "#d1d1d6", zboxCI325: "#1c1c1e", flexMini: "#f4f4f6", blank: "#e4e4e9", fan: "#8e8e93" };
 // A device row's second line, worded as the mockup words it.
@@ -43,10 +54,11 @@ const Seg = ({ value, options, onChange, label }) => <div className="seg" style=
   {options.map(([id, name]) => <button key={id} type="button" style={{ flex: 1 }} aria-pressed={String(value === id)} onClick={() => onChange(id)}>{name}</button>)}</div>;
 
 function Builder() {
-  const [history, setHistory] = useState(() => ({ now: savedSettings() ?? fresh(), past: [], future: [] }));
+  // A reload keeps where this tab came from (sessionStorage) and that design's draft (localStorage).
+  const [origin, setOrigin] = useState(savedOrigin);
+  const [history, setHistory] = useState(() => ({ now: savedSettings(origin.documentId) ?? fresh(), past: [], future: [] }));
   const settings = history.now;
   const [view, setView] = useState({ view: "front", sel: 4, solo: null, show: { left: true, right: true, back: true, lid: true }, rx: -20, ry: 32 });
-  const [origin, setOrigin] = useState({ documentId: null, returnTo: "/" });
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(() => new Set(["Frame"]));
   const ui = patch => setView(old => ({ ...old, ...patch }));
@@ -58,15 +70,18 @@ function Builder() {
   useEffect(() => {
     const address = new URL(location.href), id = address.searchParams.get("handoff");
     if (!id) return;
-    globalThis.history.replaceState(null, "", address.pathname);
-    takeHandoff(id).then(handoff => {
+    // The record stays until the settings are in, so a reload before then reads it again.
+    readHandoff(id).then(handoff => {
       const loaded = handoff?.builder === "rack" && readRackRecipe(handoff.recipe);
+      void finishHandoff(id);
       if (!loaded) { setMessage("Those settings have expired; this is the last rack you planned here."); return; }
+      const next = { documentId: handoff.documentId ?? null, recipeId: handoff.recipeId ?? null, base: typeof handoff.base === "string" ? handoff.base : null, returnTo: safePath(handoff.returnTo) };
+      try { sessionStorage.setItem(ORIGIN, JSON.stringify(next)); } catch {}
+      setOrigin(next);
       setHistory({ now: loaded, past: [], future: [] });
-      setOrigin({ documentId: handoff.documentId ?? null, returnTo: safePath(handoff.returnTo) });
     }, error => setMessage(`The editor's settings could not be read: ${error.message}`));
   }, []);
-  useEffect(() => { try { localStorage.setItem(SAVED, JSON.stringify(settings)); } catch {} }, [settings]);
+  useEffect(() => { try { localStorage.setItem(draftKey(origin.documentId), JSON.stringify(settings)); } catch {} }, [settings, origin.documentId]);
 
   // Same origin as the editor, so the printer set there decides the column split here too.
   const planFor = stack => planRack({ ...settings, stack, printArea: savedPrintArea(globalThis.localStorage) });
@@ -106,7 +121,7 @@ function Builder() {
 
   async function openInCad() {
     try {
-      const id = await putHandoff({ builder: "rack", recipe: settings, documentId: origin.documentId, returnTo: origin.returnTo });
+      const id = await putHandoff({ builder: "rack", recipe: settings, documentId: origin.documentId, recipeId: origin.recipeId, base: origin.base, returnTo: origin.returnTo });
       const back = new URL(origin.returnTo, location.origin);
       back.searchParams.set("builder", "rack"); back.searchParams.set("handoff", id);
       location.assign(back.pathname + back.search);

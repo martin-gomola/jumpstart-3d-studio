@@ -772,6 +772,8 @@ export function initProjects(app) {
       if (app.mode !== store.doc.mode) app.setMode(store.doc.mode || "beginner", true);
       return { reopened: true, documentId, storage: "browser-local", unchanged, undoPreserved: true, serializationVerified: true };
     },
+    // Opens a stored design by id (a builder hand-off made for it); false when it is not found.
+    openDesign: open,
     saveVersion,
     versionName,
     version: () => verOf(),

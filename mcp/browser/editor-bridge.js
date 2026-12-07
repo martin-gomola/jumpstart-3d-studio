@@ -14,7 +14,7 @@ import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
 import { attachRecipe, BUILDERS, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
-import { offerRecipe, takeHandoff } from "./builder-handoff.js";
+import { finishHandoff, offerRecipe, readHandoff } from "./builder-handoff.js";
 import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
@@ -1030,18 +1030,27 @@ export function initMcp(app) {
   const templates = initTemplatePanel({ request: localRequest, subscribe: listener => store.on(listener), createPreviewView,
     getDocument: () => store.doc, getRevision: currentRevision });
   const openWorkspace = view => { templates?.show(view); workspace.open(); };
-  // Arriving from a builder page (/rack): take its hand-off, drop the id from the address, and open
-  // that builder's panel on the sent settings. Nothing is applied until the user previews and adds.
+  // Arriving from a builder page (/rack): read its hand-off, open the design it was made for (when that
+  // is not the one open), and give the settings to that builder's panel. The record and the id in the
+  // address stay until the panel takes them (finishHandoff), so a reload in between reads them again.
+  // Nothing is applied until the user previews and adds.
   {
     const address = new URL(location.href), builder = address.searchParams.get("builder"), handoffId = address.searchParams.get("handoff");
     if (builder && handoffId) {
-      address.searchParams.delete("builder"); address.searchParams.delete("handoff");
-      history.replaceState(history.state, "", address.pathname + address.search + address.hash);
-      void takeHandoff(handoffId).then((handoff) => {
-        if (!handoff || handoff.builder !== builder || !BUILDERS.includes(builder)) { app.toast("That Rack builder hand-off has expired; open the builder again."); return; }
+      void (async () => {
+        const handoff = await readHandoff(handoffId);
+        if (!handoff || handoff.builder !== builder || !BUILDERS.includes(builder)) {
+          app.toast("That Rack builder hand-off has expired; open the builder again.");
+          if (handoff === null) await finishHandoff(handoffId);
+          return;
+        }
+        if (handoff.documentId && handoff.documentId !== store.doc.id) {
+          const opened = await app.projects.openDesign(handoff.documentId).catch(() => false);
+          if (!opened) handoff.missing = true;
+        }
         offerRecipe(handoff);
         openWorkspace(builder);
-      }, (error) => app.toast(`The builder hand-off could not be read: ${error.message}`));
+      })().catch((error) => app.toast(`The builder hand-off could not be read: ${error.message}`));
     }
   }
   const parameterHost = document.createElement("div");

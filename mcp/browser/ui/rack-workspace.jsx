@@ -9,7 +9,7 @@ import { columnFiles, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/mini
 import { CAP_FILE, M4_SNAP_FRAME, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
-import { onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
+import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 
 const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
@@ -77,13 +77,18 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     const take = () => {
       const handoff = takeOffered("rack");
       if (!handoff) return;
-      const current = getDocument();
+      const current = getDocument(), has = latestRecipe(current, "rack");
       loadedFor.current = current.id; // the hand-off wins over the document's own recipe
-      if (!load(handoff.recipe)) { setStatus({ text: "The Rack builder sent settings this panel cannot read.", error: true }); return; }
-      const other = handoff.documentId && handoff.documentId !== current.id;
-      const has = latestRecipe(current, "rack");
-      setStatus({ error: false, text: other ? "Settings from the Rack builder, made for another design. Preview in 3D to add the rack to this one."
-        : has ? "Settings from the Rack builder. Preview in 3D, then update the rack." : "Settings from the Rack builder. Preview in 3D, then add the rack." });
+      const ok = load(handoff.recipe);
+      void finishHandoff(handoff.id);
+      if (!ok) { setStatus({ text: "The Rack builder sent settings this panel cannot read.", error: true }); return; }
+      // Say what previewing will do to this design, before anything is built.
+      const changed = has && handoff.recipeId === has.id && handoff.base && handoff.base !== JSON.stringify(has.recipe);
+      const otherRack = has && handoff.recipeId && handoff.recipeId !== has.id;
+      setStatus(handoff.missing ? { error: true, text: "The design these settings were made for is not in this browser. Preview in 3D to add the rack to the open one instead." }
+        : changed ? { error: true, text: "This design's rack changed while you were in the Rack builder. Updating replaces it with the builder's settings; parts edited in CAD stay." }
+        : otherRack ? { error: true, text: "These settings are for another rack. Updating replaces this design's rack with them; parts edited in CAD stay." }
+        : { error: false, text: has ? "Settings from the Rack builder. Preview in 3D, then update the rack." : "Settings from the Rack builder. Preview in 3D, then add the rack." });
     };
     take();
     return onOffer(take);
@@ -91,7 +96,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // Opens the Rack builder page on these settings, in this tab; the document is kept in this browser.
   async function openBuilder() {
     try {
-      const id = await putHandoff({ builder: "rack", recipe, documentId: doc.id, returnTo: location.pathname + location.search });
+      const has = latestRecipe(doc, "rack");
+      const id = await putHandoff({ builder: "rack", recipe, documentId: doc.id, recipeId: has?.id ?? null, base: has ? JSON.stringify(has.recipe) : null, returnTo: location.pathname + location.search });
       location.assign(`/rack?handoff=${encodeURIComponent(id)}`);
     } catch (failure) { setStatus({ text: `The Rack builder could not open: ${failure.message}`, error: true }); }
   }

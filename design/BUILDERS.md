@@ -126,6 +126,14 @@ open on the same document (a `BroadcastChannel`); today that tab keeps its older
 - **Look**: the Maker workspace uses the Rack builder's style. `templates.css` remaps the editor's
   colour variables inside `.ai-setup-panel` and reshapes its controls; high contrast is left as it was.
 
+**Binding (built).** A hand-off carries the design id, the rack's recipe id and that recipe as it was
+when the builder opened (`base`). The editor opens that design if another one is open, and the panel
+says when the design is missing, when its rack changed meanwhile (`base` differs) or when the
+settings are for another rack, before anything is previewed. The record and the address keep the
+id until the receiving page has taken the settings (`readHandoff`, then `finishHandoff`), so a
+reload in between reads it again. The builder keeps where its tab came from in `sessionStorage`
+and one draft per design in `localStorage`.
+
 ### MCP
 
 MCP keeps calling `planRack` on the server for planning and the editor bridge for geometry. A
