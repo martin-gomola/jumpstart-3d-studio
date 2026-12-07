@@ -23,6 +23,7 @@ import { listManagedImports, resolveManagedImports, MAX_IMPORTS_PER_PLAN, MAX_IM
 import { inspectPrintProject } from "./print-project.mjs";
 import { FILAMENT_NAME_PATTERN, getFilamentReference } from "./filament-reference.mjs";
 import { parseOutline, outlinePocket, OUTLINE_LIMITS } from "../shared/traced-outline.js";
+import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const DOCS = join(ROOT, "build", "site");
@@ -304,6 +305,21 @@ const tools = extendMcpTools([
     title: "Read the active CAD document",
     description: "Read the revision, body geometry summaries, linked definition IDs and joints. For attached geometry use viewportSelection: a body attachment needs only bodyId. For an edge or face modifier pass viewportSelectionId and copy the body-local signature unchanged. includeGeometry adds capped selectors and feature data.",
     inputSchema: { type: "object", additionalProperties: false, properties: { ...commonEditor, includeGeometry: { type: "boolean", description: "Include sketch coordinates and feature nodes so an agent can revise the editable CAD model. Large sketches are capped." } } },
+  },
+  {
+    name: "jumpstart_list_minirack_parts",
+    title: "List MiniRack catalog parts",
+    description: "List the supported MiniRack catalog IDs, quantities and print orientations. Does not require an open editor. Use jumpstart_preview_minirack_part with an ID to preview its current geometry.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {} },
+  },
+  {
+    name: "jumpstart_preview_minirack_part",
+    title: "Preview a MiniRack catalog part",
+    description: "Preview one catalog part by ID in its print orientation, using the editor's MiniRack material setting and the same geometry as the rack assembly. Returns a geometry revision and the standard previewId for inspection and explicit apply. Export the applied body ID with jumpstart_export_model.",
+    inputSchema: {
+      type: "object", additionalProperties: false, required: ["partId", "expectedRevision"],
+      properties: { ...commonEditor, partId: { type: "string", enum: MINIRACK_PARTS.map(part => part.id) }, includeImage: { type: "boolean" } },
+    },
   },
   {
     name: "jumpstart_preview_model",
@@ -608,7 +624,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.35" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.36" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -876,6 +892,8 @@ async function executeTool(name, args) {
     case "jumpstart_get_filament_reference": return getFilamentReference(args);
     case "jumpstart_list_editors": return { editors: listEditors() };
     case "jumpstart_get_document": return await run("get_document", { ...args, editorId: host(args) });
+    case "jumpstart_list_minirack_parts": return { parts: MINIRACK_PARTS.map(minirackPartInfo) };
+    case "jumpstart_preview_minirack_part": return await run("preview_minirack_part", { ...args, editorId: host(args) });
     case "jumpstart_preview_new_document": return await run("preview_new_document", { ...args, editorId: host(args) });
     case "jumpstart_preview_model": {
       if (args.viewportSelectionId && !args.expectedRevision) throw new Error("expectedRevision is required for an attached viewport selection");
@@ -1017,7 +1035,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.35" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.36" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1027,7 +1045,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.35" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.36" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

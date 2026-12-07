@@ -32,6 +32,9 @@ import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
+import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
+import { columnFiles, minirackPartPlan, PRINT } from "../shared/minirack.js";
+import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
 
@@ -859,6 +862,19 @@ export function initMcp(app) {
         return previewCompiled({ document, createdBodyIds: [], affectedBodyIds: [], featureBodyIds: {} }, { name: document.name, mode: document.mode }, false, undefined, { newDocument: { id: document.id, name: document.name, mode: document.mode }, replacesDocument: store.doc.id, requirements: p.requirements });
       }
       case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId);
+      case "preview_minirack_part": {
+        assertIdle(); checkRevision(p.expectedRevision);
+        const part = MINIRACK_PARTS.find(entry => entry.id === p.partId);
+        if (!part) throw new Error(`Unknown MiniRack part: ${p.partId}`);
+        const importAssets = await Promise.all((part.column ? columnFiles(part.file) : [`${part.file}.step`]).map(partAsset));
+        const material = PRINT.material;
+        const plan = minirackPartPlan(part, Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId])));
+        // The print-pose recipe and digests of its STEP inputs identify the catalog geometry.
+        const { sketches, features, primitives, operations } = plan;
+        const geometryRevision = await minirackDigest(new TextEncoder().encode(JSON.stringify({ sketches, features, primitives, operations })));
+        const preview = await previewModel(plan, p.includeImage !== false, [], p.section, p.expectedRevision, importAssets, p.requirements, p.detail);
+        return { ...preview, part: { ...minirackPartInfo(part), material, geometryRevision } };
+      }
       case "preview_resize_body": return previewResizeBody(p.bodyId, p.size, p.anchor || "base", p.includeImage !== false, p.section, p.expectedRevision, p.requirements,p.detail);
       case "preview_parameters": return previewParameters(p);
       case "preview_feature_edit": {

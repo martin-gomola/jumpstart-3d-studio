@@ -5,12 +5,20 @@ export const COLUMNS = [
   { file: COLUMN_4U_FILE, units: 4, length: 218.2, hole: -89.3, sleeve: "l", snapSeats: true },
   { file: "Structure-Col-6U-dual-magnet", units: 6, length: 307.2, hole: -94.3, sleeve: "end", snapSeats: false },
 ];
+export const CORNER_COLUMN_PART = {
+  id: "corner-column", file: COLUMN_4U_FILE, name: "Corner column 4U", qty: 4, column: true,
+  printPose: "lying on both edge flats, groove up",
+};
 
 export const CAP_FILE = "Structure-Cap-v2";
 export const CAPS = [
-  { id: "corner-cap", file: CAP_FILE, name: "Bottom cap", feet: true },
-  { id: "corner-cap-top", file: CAP_FILE, name: "Top cap", top: true },
-];
+  { id: "corner-cap", name: "Bottom cap", feet: true },
+  { id: "corner-cap-top", name: "Top cap", top: true },
+].map(cap => ({ ...cap, file: CAP_FILE, qty: 1, printPose: "wide face down" }));
+
+export const MINIRACK_PARTS = [CORNER_COLUMN_PART, ...CAPS];
+export const rackPrintName = name => `${name}-v1`;
+export const minirackPartInfo = ({ id, name, qty, printPose }) => ({ id, name: rackPrintName(name), qty, printPose });
 
 export const M3_SNAP_SEAT_FILE = "m3-snap-seat-tool-v1.step";
 // Keep the verified test geometry and flat print pose from the original STL export.

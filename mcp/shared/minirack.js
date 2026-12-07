@@ -1,8 +1,8 @@
 import { checkPrintFit } from "./print-area.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
-import { CAP_FILE, CAPS, COLUMN_4U_FILE, COLUMNS, CAP_SINK, FOOT_NUT, M3_FIRST_PANEL_ROW, M3_SNAP_SEAT_FILE, M4_SNAP_FRAME, SOCKET } from "./minirack-structure.js";
+import { CAP_FILE, CAPS, COLUMN_4U_FILE, COLUMNS, CORNER_COLUMN_PART, CAP_SINK, FOOT_NUT, M3_FIRST_PANEL_ROW, M3_SNAP_SEAT_FILE, M4_SNAP_FRAME, SOCKET, rackPrintName } from "./minirack-structure.js";
 
-export { CAP_SINK, FOOT_NUT, M3_SNAP_SEAT_FILE, SOCKET };
+export { CAP_SINK, FOOT_NUT, M3_SNAP_SEAT_FILE, SOCKET, rackPrintName };
 
 // Microlab 2 mini rack planner (https://github.com/canberkdurmus/microlab-2, MIT).
 // Pure data and arithmetic: the UI renders it, the editor builds the generated trays.
@@ -297,13 +297,13 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   // Every part on a vertical edge is printed with the bevelled corner, so none comes from the stock list.
   const corners = [];
   if (column) {
-    corners.push({ id: "corner-column", file: column.file, qty: 4, column: true, name: `Corner column ${column.units}U`, note: `${column.file}, dovetail groove for the corner strip and cap sleeves, print lying, grooved corner up, on the feet cut into its inner legs` });
+    corners.push({ ...CORNER_COLUMN_PART, file: column.file, name: `Corner column ${column.units}U`, note: `${column.file}, dovetail groove for the corner strip and cap sleeves, print ${CORNER_COLUMN_PART.printPose}` });
     if (column.units === 4 && screws) corners.push({ id: "m3-snap-frame", frame: true, qty: screws,
       name: "M3 snap frame", note: "floorless nut frame for the 4U panel and cap openings, print flat" });
     corners.push({ id: "corner-strip", qty: 4, strip: true, units: column.units, name: `Corner strip ${column.units}U`,
       note: `the bevelled corner, slides down the column's groove before the top cap goes on, print bevel face down${column.units * MICROLAB.unit > 200 ? ", corner to corner on the plate" : ""}` });
-    corners.push(...CAPS.map(cap => ({ ...cap, qty: 1,
-      note: `${cap.feet ? "M4 nut seats for the feet and " : ""}M3 flange screw holes, print as modelled, wide face down` })));
+    corners.push(...CAPS.map(cap => ({ ...cap,
+      note: `${cap.feet ? "M4 nut seats for the feet and " : ""}M3 flange screw holes, print as modelled, ${cap.printPose}` })));
     corners.push({ id: "corner-lid", file: fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", qty: 1, accent: true,
       name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, accent inlay in its first 3 layers (assemble both bodies, inlay on the accent filament), print top face down` });
     corners.push({ id: "corner-floor", file: "Top-Panel-Slots", qty: 1, feet: true, name: "Floor", note: "Top-Panel-Slots, bevelled, M4 holes for the feet, print top face down" });
@@ -427,7 +427,6 @@ export function costRows(plan, grams, prices = {}) {
 // The parts and shopping lists as table rows: the notes are one sentence each, so they are split at
 // their first ", print " (the print pose) and a hardware item at its spec in parentheses and its use.
 const poseSplit = note => { const m = /(?:^|, )print (.*)$/.exec(note); return m ? [note.slice(0, m.index), m[1]] : [note, ""]; };
-export const rackPrintName = name => `${name}-v1`;
 export function partRows(plan) {
   return [
     ...plan.parts.map(part => ({ id: part.file, qty: part.qty, name: part.file.replace(/\.step$/, ""), file: part.file, detail: "", pose: printSide(part.file) ?? "" })),
@@ -1600,6 +1599,13 @@ export function columnPrintPlan(file, assetIds, { prefix = "", mounted = false }
   return { ...plan, name: rackPrintName(plan.name), source: source("columnPrintPlan") };
 }
 
+export function minirackPartPlan(part, assetIds, placement = {}) {
+  const plan = part.column
+    ? columnPrintPlan(part.file, assetIds, placement)
+    : bevelledPlan(part.file, assetIds, { ...placement, feet: part.feet });
+  return { ...plan, name: rackPrintName(part.id) };
+}
+
 export function m3SnapFramePlan() {
   const profile = (id, z, width, height, radius) => ({ id, plane: "XY", origin: [0, 0, z], profile: { type: "roundedRect", width, height, radius } });
   const sketches = [profile("frame-bed", 0, 7.4, 9.4, 0.7), profile("frame-wall", 0.45, 8.2, 10.2, 1.1),
@@ -2226,13 +2232,14 @@ export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = fa
   const covers = [];
   let cableRun = null, backShell = null;
   for (const part of edgeParts(plan)) {
-    take(bevelledPlan(part.file, assetIds, { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation,
-      accent: part.accent, feet: part.feet, scales: false }));
+    const placement = { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation };
+    take(part.id ? minirackPartPlan(part, assetIds, placement)
+      : bevelledPlan(part.file, assetIds, { ...placement, accent: part.accent, feet: part.feet, scales: false }));
   }
 
   // Every corner has the same pockets, traps and strip groove in its own local frame.
   const prefix = `column-${++n}-`, definitionBodyId = `${prefix}column`;
-  const columnPlanBody = columnPrintPlan(plan.column, assetIds, { prefix, mounted: true });
+  const columnPlanBody = minirackPartPlan({ ...CORNER_COLUMN_PART, file: plan.column }, assetIds, { prefix, mounted: true });
   take(columnPlanBody);
   const [columnX, columnY, columnZ] = columnPlanBody.operations[0].position;
   const columnName = plan.column.replace(/\.step$/i, "");

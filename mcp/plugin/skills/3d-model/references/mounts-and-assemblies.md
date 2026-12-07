@@ -2,12 +2,24 @@
 
 ## Contents
 
+- Use a MiniRack catalog part
 - Assemble and mount imported parts
 - Place linked instances
 - Add a revolute joint
 - Classify assembly context
 - Vehicle phone holders and the `phoneCradle` recipe
 - Phone cases
+
+## Use a MiniRack catalog part
+
+1. List supported IDs with `jumpstart_list_minirack_parts`. This works even
+   before an editor is connected.
+2. Read the target document revision. Call `jumpstart_preview_minirack_part`
+   with the exact `partId` and `expectedRevision`. It uses the editor's
+   MiniRack material setting and opens the assembly's definition in its print
+   orientation. Record `part.geometryRevision` when comparing revisions.
+3. Inspect the returned body in the preview. When authorized, apply its
+   `previewId` and export the applied body ID with `jumpstart_export_model`.
 
 ## Assemble and mount imported parts
 

@@ -17,5 +17,7 @@ ambiguous:
     expected: Use one short section with the shared socket and the two inserts. Omit the foot, its seat and the old nut pockets.
   - prompt: "Shorten the sample as much as possible, but it still has to test how deeply the column seats in the foot."
     expected: Keep the full mating depth and lead-in while trimming unrelated length. Reuse the printed foot.
+  - prompt: "The MiniRack Cap is already printed. Can we verify the new column and M3 screw before printing the rest?"
+    expected: Check the assembled joint in CAD against the printed Cap's revision or measurements. Reuse that Cap and real hardware with a short column end if needed. Report seating, snap retention, and tightening from the physical test separately.
   - prompt: "Can we fit these snap samples on one plate and use less filament?"
     expected: Keep required test variants and print poses. Pack compatible parts with room for brims and toolhead clearance, and compare slicer estimates if needed.

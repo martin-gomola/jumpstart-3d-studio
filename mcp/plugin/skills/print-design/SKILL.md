@@ -53,6 +53,12 @@ available. Print one confirmation sample if that will settle the fit. Use a
 labelled size ladder around the starting value when a single sample cannot
 resolve the uncertainty. Record the size that fits.
 
+## Check the whole joint before printing
+
+1. Identify the printed part, its mating part and the actual fastener stack. Use the original revision or measurements for an already printed mate and treat its interface as fixed.
+2. **CAD check.** In assembly, check the lead-in, seating depth, screw passage and alignment, nut engagement, and access for tightening. Record clearances as total or per side. In the MiniRack 4U column, check the 5.25 mm seat against the already printed Cap and the Ø3.2 mm passage to the M3 snap frame and nut. A 5.70 mm seat across flats minus a 5.50 mm nut is 0.20 mm total clearance before the keeper.
+3. **Physical test.** Reuse that Cap and the actual M3 × 10 screw and nut. If needed, print only the smallest column end and frame that preserve the full mating interface, in the final print pose, material and settings. Check full seating, retention before tightening, tightening without binding or nut rotation, and removal. Record the physical result separately and leave any untested behavior marked unverified.
+
 ## Keep test coupons small
 
 1. Define what this print must prove. Crop the model to the shortest section

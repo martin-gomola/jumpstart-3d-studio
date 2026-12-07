@@ -8,6 +8,7 @@ holes are in [Print setup and hardware](print-and-hardware.md).
 ## Contents
 
 - Establish the functional interface
+- Check a complete fastened joint
 - Measure a pair in one revision
 - Attach pair acceptance before building
 - Verify a parametric enclosure after resizing
@@ -27,6 +28,38 @@ whether a clearance is per side, diametral, or a minimum between whole solids.
 For a centered rectangular insert, a per-side gap changes each outside dimension
 by twice the gap. This arithmetic is a design choice; inspect resulting geometry
 independently. Avoid hidden fit constants in unrelated expressions.
+
+## Check a complete fastened joint
+
+1. Identify the exact parts and revisions, including the screw, nut, washer or
+   snap frame used in the joint. Treat an already printed mating part as fixed.
+   Use the CAD revision it was printed from or measured geometry at the
+   interface. If either source leaves a critical dimension unknown, mark the
+   affected check as unverified. Report the two checks below separately.
+2. **CAD check.** Assemble the joint in its installation pose. Inspect insertion
+   checkpoints and the seated pose with sections and supported pair checks.
+   Measure the seating faces, clearance at the intended walls, screw alignment
+   and passage, nut engagement, head seating, and tool access. Allow intended
+   contact, including temporary interference from a snap feature. Record the
+   checkpoints inspected. A seated pair check cannot establish a clear path
+   through the entire insertion.
+3. **Physical test.** Reuse the printed mating part and actual hardware. If a
+   print is needed, use the shortest coupon that preserves the full seating
+   depth, lead-in, fastener path, and representative snap geometry. Print it in
+   the final part's pose, material, and settings. Check full seating, retention
+   of the nut and frame before the screw goes in, tightening without binding or
+   spinning the nut, and removal. Record the revision and settings tested.
+   Leave any unperformed check marked unverified.
+
+**MiniRack example:** Check the 4U column against the already printed Cap with
+the M3 snap frame, nut, and M3 × 10 flange screw in place. In CAD, compare the
+column's 5.25 mm seating faces to that Cap's socket, section the Ø3.2 mm passage
+to the nut, and check engagement and driver access. For the nut pocket,
+5.70 mm across flats against a nominal 5.50 mm nut means 0.20 mm **total** across
+flats in the seating region. Measure the actual nut and inspect the keeper
+separately for its intended interference. On the bench, reuse the old Cap,
+fit the new column or its shortened end coupon, and check the whole joint
+before printing the remaining columns.
 
 ## Measure a pair in one revision
 

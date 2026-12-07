@@ -9,7 +9,7 @@ const MAX_PENDING = 32;
 const configuredTimeout = Number(process.env.JUMPSTART_MCP_PROXY_TIMEOUT_MS || 70000);
 const timeoutMs = Number.isFinite(configuredTimeout) ? Math.max(100, Math.min(configuredTimeout, 120000)) : 70000;
 const safeTools = new Set([
-  "jumpstart_list_editors", "jumpstart_get_document", "jumpstart_get_capabilities",
+  "jumpstart_list_editors", "jumpstart_get_document", "jumpstart_get_capabilities", "jumpstart_list_minirack_parts",
   "jumpstart_inspect_geometry", "jumpstart_get_tutorial_status",
 ]);
 let stopped = false;

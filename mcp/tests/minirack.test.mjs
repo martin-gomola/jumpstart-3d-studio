@@ -15,7 +15,7 @@ import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
 import { M3_SNAP_SEAT_FILE } from "../shared/minirack.js";
-import { M4_SNAP_FRAME } from "../shared/minirack-structure.js";
+import { CAPS, CORNER_COLUMN_PART, M4_SNAP_FRAME } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -1450,13 +1450,13 @@ test("a notch cover closes the face window over a short device and clips behind 
 });
 
 test("the rack and standalone caps share the flange bores and the bottom M4 foot seats", async () => {
-  const { bevelledPlan, FOOT_NUT } = await import("../shared/minirack.js");
+  const { minirackPartPlan, FOOT_NUT } = await import("../shared/minirack.js");
   const ids = { "Structure-Cap-v2.step": "c".repeat(64) };
-  const printed = bevelledPlan("Structure-Cap-v2", ids, { feet: true });
+  const printed = minirackPartPlan(CAPS[0], ids);
   assert.equal(printed.sketches, undefined);
   assert.ok(!printed.primitives.some(p => /cap-(key|plug)/.test(p.id)));
   const top = 25.15 + 4 * 44.5 + 0.35 + 24.8;
-  const placed = bevelledPlan("Structure-Cap-v2", ids, { position: [0, 0, top], rotation: [180, 0, 0] });
+  const placed = minirackPartPlan(CAPS[1], ids, { position: [0, 0, top], rotation: [180, 0, 0] });
   // Each flange screw hole (two per side, 15 mm up the 4 mm outer wall, cap's own frame) gets the
   // walls' flush countersink from one hole modifier, so it adds no bodies to the assembly.
   for (const plan of [printed, placed]) {
@@ -1480,8 +1480,9 @@ test("the rack and standalone caps share the flange bores and the bottom M4 foot
     [["corner-cap", 1, true], ["corner-cap-top", 1, false]]);
   const rackIds = Object.fromEntries(assemblyFiles(rack).map((file, i) => [file, String(i + 1).padStart(64, "0")]));
   const assembly = rackAssemblyPlan(rack, rackIds);
-  for (const [prefix, options] of [["edge-1-", { feet: true }], ["edge-2-", {}]]) {
-    const standalone = bevelledPlan("Structure-Cap-v2", rackIds, { prefix, ...options });
+  for (const [index, part] of CAPS.entries()) {
+    const prefix = `edge-${index + 1}-`;
+    const standalone = minirackPartPlan(part, rackIds, { prefix });
     assert.deepEqual(assembly.primitives.filter(p => p.id.startsWith(prefix)), standalone.primitives.filter(p => !p.id.endsWith("corner-trim") || prefix === "edge-1-"));
     assert.deepEqual(assembly.operations.filter(o => (o.id.startsWith(prefix) || o.target === `${prefix}part`) && o.tool !== "edge-1-corner-trim" && o.id !== "edge-2-place-cap"),
       standalone.operations.filter(o => o.tool !== `${prefix}corner-trim`));
@@ -1510,10 +1511,10 @@ test("the column prints lying, grooved corner up, on feet cut level into its inn
 });
 
 test("the rack uses one printable 4U column and the same snap seat at all rows", async () => {
-  const { columnPrintPlan } = await import("../shared/minirack.js");
+  const { minirackPartPlan } = await import("../shared/minirack.js");
   const rack = planRack({ counts: { rpi4b: 1 }, columns: "4U" });
   const ids = Object.fromEntries(assemblyFiles(rack).map((file, i) => [file, String(i + 1).padStart(64, "0")]));
-  const clean = columnPrintPlan(rack.column, ids);
+  const clean = minirackPartPlan(CORNER_COLUMN_PART, ids);
   assert.ok(!clean.primitives.some(p => p.id.startsWith("cap-trap-")));
   assert.ok(!clean.primitives.some(p => p.id.startsWith("nut-trap-")));
   assert.deepEqual(clean.operations.filter(o => o.type === "import" && o.id.startsWith("panel-snap-seat-")).map(o => o.assetId),
@@ -1526,7 +1527,7 @@ test("the rack uses one printable 4U column and the same snap seat at all rows",
     const assets = Object.fromEntries(assemblyFiles(config).map((file, i) => [file, String(i + 1).padStart(64, "0")]));
     const prefix = "column-5-";
     const part = config.corners.find(p => p.column);
-    const print = columnPrintPlan(part.file, assets, { prefix });
+    const print = minirackPartPlan(part, assets, { prefix });
     const assembly = rackAssemblyPlan(config, assets);
     assert.deepEqual(assembly.primitives.filter(p => p.id.startsWith(prefix)), print.primitives);
     const operations = assembly.operations.filter(o => o.id.includes(prefix));

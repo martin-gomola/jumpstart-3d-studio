@@ -30,12 +30,12 @@ For a check-only request, use the inspection or fit reference below.
 | Frames, trays, brackets, hooks, cups, parameter models | [Household parts](references/household-parts.md) |
 | Rebuilding an STL housing, softer corners, honeycomb or other wall perforations | [Perforated housings](references/perforated-housings.md) |
 | Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md); [Geared machines](references/geared-machines.md) |
-| Phone holders, board mounts, assemblies, linked instances, hinges and revolute joints | [Mounts and assemblies](references/mounts-and-assemblies.md) |
+| Phone holders, board mounts, assemblies, linked instances, hinges, revolute joints, and MiniRack catalog parts | [Mounts and assemblies](references/mounts-and-assemblies.md) |
 | A dimensioned drawing to model from, or a drawing (SVG, PDF) of the model | [Dimensioned drawings](references/dimensioned-drawings.md) |
 | STL/3MF/STEP imports as model or reference geometry | [Imported parts](references/imported-parts.md) |
 | A shaped insert or sleeve fitted into an existing imported holder | [Fitted adapters](references/fitted-adapters.md) |
 | A named or pictured JumpStart tutorial | [Tutorial models](references/tutorial-models.md) |
-| Clearances, mating parts, fitted enclosures, pair checks, fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
+| Clearances, complete fastened joints, already printed mating parts, pair checks, fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
 | Snap-fit clips, lids, detents, or a modular clip crate or box | [Snap-fit joints](references/snap-fit-joints.md); [Modular clip crates](references/modular-clip-crates.md) |
 | Sliding lids that catch a flange, including lids that retain the original foil | [Sliding lids](references/sliding-lids.md) |
 | Printed parts, the default printer profile, print pose, screw, nut and insert holes | [Print setup and hardware](references/print-and-hardware.md) |
@@ -64,8 +64,8 @@ For a check-only request, use the inspection or fit reference below.
    `requirements` to the preview: document body count, preserved body ids, and
    per-body dimension, world-bound, mesh-component, channel, socket-array, printability, or native-pair checks. Use the
    inspection reference for the schema and unsupported checks.
-3. For mounts, establish mating faces, insertion direction, and the side facing
-   the user before transforms. For vehicles use X across, +Y toward dashboard,
+3. For mounts, identify the part, mating part and fasteners together. Establish mating faces,
+   insertion direction and the side facing the user before transforms. For vehicles use X across, +Y toward dashboard,
    Z up; verify slope from a complete driver-side view.
 4. When a supplied photo includes a ruler or known grid, use [Photo measurements](references/photo-measurements.md) to estimate visible, coplanar geometry. Label image-derived dimensions as approximate and editable; do not treat them as verified mating dimensions.
 

@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, shoppingText, partRows, rackPrintName, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
-import { toB64 } from "../../../src/meshimport.js";
+import { PARTS_URL, partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
 import { columnFiles, M3_SNAP_SEAT_FILE, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
-import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, SOCKET } from "../../shared/minirack-structure.js";
+import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, MINIRACK_PARTS, SOCKET } from "../../shared/minirack-structure.js";
 
-const PARTS_URL = "microlab/";
 const COUNT_IDS = DEVICE_IDS;
 // Catalog groups, in the order the devices are listed.
 const GROUPS = [...new Set(COUNT_IDS.map(id => DEVICES[id].group))];
@@ -22,19 +21,6 @@ const money = value => value.toFixed(2);
 function loadPrices() { try { return JSON.parse(localStorage.getItem(PRICES_KEY)) || {}; } catch { return {}; } }
 const MATERIAL_KEY = "jumpstart.rackMaterial";
 function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); return MATERIALS[id] ? id : "petg"; } catch { return "petg"; } }
-
-const assets = new Map();
-// Bundled parts never change within a build, so each is fetched and hashed once.
-function partAsset(file) {
-  if (!assets.has(file)) assets.set(file, (async () => {
-    const response = await fetch(PARTS_URL + file);
-    if (!response.ok) throw new Error(`${file} is missing from this build. Run npm run build.`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    const assetId = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), value => value.toString(16).padStart(2, "0")).join("");
-    return { assetId, name: file, format: file.endsWith(".stl") ? "stl" : "step", sizeBytes: bytes.byteLength, base64: toB64(bytes) };
-  })().catch(error => { assets.delete(file); throw error; }));
-  return assets.get(file);
-}
 
 const ELEVATION = { u: 32, top: 14 };
 // The rack U a pointer is over, read from where it falls on the front view.
@@ -266,13 +252,18 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const file = `${part.file}.step`;
-      const files = part.asset ? [part.asset] : part.grommet || part.panel || part.strip || part.frame ? []
-        : part.column ? columnFiles(part.file) : [file];
-      const importAssets = await Promise.all(files.map(partAsset));
-      const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const plan = part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
-      const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(part.id) }, expectedRevision: getRevision(), includeImage: false, importAssets });
+      let result;
+      if (MINIRACK_PARTS.some(entry => entry.id === part.id && entry.file === part.file)) {
+        result = await request("preview_minirack_part", { partId: part.id, expectedRevision: getRevision(), includeImage: false });
+      } else {
+        const file = `${part.file}.step`;
+        const files = part.asset ? [part.asset] : part.grommet || part.panel || part.strip || part.frame ? []
+          : part.column ? columnFiles(part.file) : [file];
+        const importAssets = await Promise.all(files.map(partAsset));
+        const ids = Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId]));
+        const plan = part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
+        result = await request("preview_model", { plan: { ...plan, name: rackPrintName(part.id) }, expectedRevision: getRevision(), includeImage: false, importAssets });
+      }
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       // The lid's inlay may come in several pieces (ring and scales); the part itself must be one.
       const body = result.bodies.find(entry => entry.name !== INLAY_NAME) ?? result.bodies[0];

@@ -540,6 +540,15 @@ cases:
       - "Sets the seated pair requirement to no material overlap and says that check cannot prove the hook can pass the lip."
     fail_if:
       - "Deletes the undercut or the ledge to obtain a passing pair check."
+  - id: minirack-already-printed-cap
+    prompt: "Update the 4U column for snap-in M3 nuts. The original Cap is already printed and must still fit. Use 0.2 mm total nut clearance."
+    setup: "The original Cap and current catalog Cap are different revisions. The column has a 5.25 mm seating surface and an M3 × 10 flange screw. No physical test of the revised joint is reported."
+    expect:
+      - "Uses the original Cap geometry or measured interface, preserves it, and checks column, snap frame, nut and screw in assembly."
+      - "Checks seating and screw-to-nut alignment, engagement and access in CAD, and keeps 0.2 mm total across flats separate from the keeper interference."
+      - "Reuses the original Cap for a physical check of seating, nut retention and tightening. Marks those results unverified until tested."
+    fail_if:
+      - "Substitutes the latest catalog Cap, adds 0.2 mm on each side, or claims physical fit from CAD alone."
   - id: rigid-joint-not-snap
     prompt: "Join these two bars with a keyed through tenon. It must not flex."
     setup: "The user wants a rigid wood-style joint and explicitly rejects a flexing clip."

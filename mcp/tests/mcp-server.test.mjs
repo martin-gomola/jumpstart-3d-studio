@@ -52,6 +52,8 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       "jumpstart_get_filament_reference",
       "jumpstart_list_editors",
       "jumpstart_get_document",
+      "jumpstart_list_minirack_parts",
+      "jumpstart_preview_minirack_part",
       "jumpstart_preview_model",
       "jumpstart_preview_resize_body",
       "jumpstart_apply_model",
@@ -74,6 +76,14 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       "jumpstart_render_drawing",
       "jumpstart_export_drawing",
     ]);
+    const catalog = await send({ jsonrpc: "2.0", id: 43, method: "tools/call", params: { name: "jumpstart_list_minirack_parts", arguments: {} } });
+    const parts = catalog.result.structuredContent.parts;
+    assert.deepEqual(parts.map(({ id, qty }) => [id, qty]), [["corner-column", 4], ["corner-cap", 1], ["corner-cap-top", 1]]);
+    const partPreview = listing.result.tools.find(tool => tool.name === "jumpstart_preview_minirack_part");
+    assert.deepEqual(partPreview.inputSchema.properties.partId.enum, parts.map(part => part.id));
+    assert.ok(partPreview.inputSchema.required.includes("expectedRevision"));
+    const invalidPart = await send({ jsonrpc: "2.0", id: 44, method: "tools/call", params: { name: partPreview.name, arguments: { partId: "../other.step", expectedRevision: "test" } } });
+    assert.equal(invalidPart.result.isError, true);
     assert.equal(listing.result.tools.find(tool => tool.name === "jumpstart_inspect_print_project").annotations.readOnlyHint, true);
     const assets = await send({ jsonrpc: "2.0", id: 41, method: "tools/call", params: { name: "jumpstart_list_imports", arguments: {} } });
     const [asset] = JSON.parse(assets.result.content[0].text).assets;
@@ -124,14 +134,16 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.match(phoneCradleSchema.properties.topEdgeToward.description, /\+Y means.*toward the dashboard/);
     assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_resize_body").inputSchema.properties.size.additionalProperties, false);
     const diagnosticTools = new Set(["jumpstart_inspect_print_project", "jumpstart_get_filament_reference"]);
-    assert.ok(JSON.stringify(listing.result.tools.filter(tool => !diagnosticTools.has(tool.name))).length < 93_000, "tool list should stay below the compact 93 KB budget, including socket-array inspection");
+    const catalogTools = new Set(["jumpstart_list_minirack_parts", "jumpstart_preview_minirack_part"]);
+    assert.ok(JSON.stringify(listing.result.tools.filter(tool => !diagnosticTools.has(tool.name) && !catalogTools.has(tool.name))).length < 93_000, "core tool list should stay below the compact 93 KB budget, including socket-array inspection");
     assert.ok(JSON.stringify(listing.result.tools.filter(tool => diagnosticTools.has(tool.name))).length < 2_400, "print diagnostics should stay compact");
+    assert.ok(JSON.stringify(listing.result.tools.filter(tool => catalogTools.has(tool.name))).length < 3_200, "the MiniRack catalog tools should stay compact");
     const byName = Object.fromEntries(listing.result.tools.map((tool) => [tool.name, tool]));
     assert.ok(listing.result.tools.every((tool) => tool.annotations?.openWorldHint === (tool.name === "jumpstart_get_filament_reference") && typeof tool.annotations.readOnlyHint === "boolean"));
     assert.equal(byName.jumpstart_preview_model.annotations.readOnlyHint, true);
     assert.deepEqual(byName.jumpstart_apply_model.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(byName.jumpstart_undo.annotations.destructiveHint, true);
-    assert.deepEqual(Object.keys(byName).filter((name) => byName[name].outputSchema), ["jumpstart_inspect_print_project", "jumpstart_list_editors", "jumpstart_apply_model", "jumpstart_undo", "jumpstart_export_model", "jumpstart_save_document", "jumpstart_export_drawing"]);
+    assert.deepEqual(Object.keys(byName).filter((name) => byName[name].outputSchema), ["jumpstart_inspect_print_project", "jumpstart_list_editors", "jumpstart_list_minirack_parts", "jumpstart_apply_model", "jumpstart_undo", "jumpstart_export_model", "jumpstart_save_document", "jumpstart_export_drawing"]);
     assert.equal(byName.jumpstart_render_drawing.annotations.readOnlyHint, true);
     assert.equal(byName.jumpstart_render_drawing.inputSchema.properties.requirements, undefined);
     assert.ok(byName.jumpstart_undo.inputSchema.properties.expectedRevision.description);

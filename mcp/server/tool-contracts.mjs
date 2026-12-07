@@ -127,6 +127,9 @@ function annotationsFor(name) {
 
 const revisionOut = { type: "string", description: "Document revision after the call." };
 const OUTPUT_SCHEMAS = {
+  jumpstart_list_minirack_parts: object({
+    parts: { type: "array", items: object({ id, name: { type: "string" }, qty: { type: "integer" }, printPose: { type: "string" } }, ["id", "name", "qty", "printPose"]) },
+  }, ["parts"]),
   jumpstart_inspect_print_project: {
     type: "object", required: ["assetId", "file", "status"],
     properties: {
