@@ -8,7 +8,7 @@ import { CABLE, DEFAULT_STACK, DEVICES, DEVICE_IDS, MATERIALS, MICROLAB, VENT_ST
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { putHandoff, takeHandoff } from "../builder-handoff.js";
-import { U, pictogram, rackDrawing, ventSwatch } from "./rack-builder-draw.js";
+import { KIND, NOTE, SHORT, U, pictogram, rackDrawing, shelvesOf, units, ventSwatch } from "./rack-builder-draw.js";
 
 const SAVED = "jumpstart3d.rackBuilder"; // this page's work in progress, so a reload keeps it
 const fresh = () => readRackRecipe({ stack: DEFAULT_STACK });
@@ -16,23 +16,6 @@ function savedSettings() { try { return readRackRecipe(JSON.parse(localStorage.g
 const safePath = path => typeof path === "string" && path.startsWith("/") && !path.startsWith("//") ? path : "/";
 const FILAMENTS = { "#1d1d1f": "Black", "#f2f2f2": "White", "#8e959d": "Gray", "#c12e1f": "Red", "#ff6a13": "Orange", "#f4c430": "Yellow", "#2f8f4e": "Green", "#0a5bd8": "Blue" };
 const SWATCH = { lrs75: "#2c2c2e", rpi4b: "#2f6f4f", macMiniM4: "#d1d1d6", zboxCI325: "#1c1c1e", flexMini: "#f4f4f6", blank: "#e4e4e9", fan: "#8e8e93" };
-const SHORT = { lrs75: "Mean Well LRS-75-5", flexMini: "UniFi Flex Mini", macMiniM4: "Mac Mini M4", zboxCI325: "Zotac ZBOX CI325 nano" };
-const KIND = { rpi4b: "pi", flexMini: "flex", lrs75: "psu", blank: "blank" };
-const NOTE = { psu: "closed face", flex: "window and vent cover", pi: "stock tray", device: "generated tray" };
-const nameOf = (id, devices) => id === "rpi4b" ? `${devices} × Raspberry Pi 4` : id === "blank" ? "Blank panel" : SHORT[id] ?? DEVICES[id].name;
-const units = u => `${u}U`;
-
-// The rack's shelves bottom up, as the drawings and the inspector use them; a short stack ends in a free slot.
-function shelvesOf(plan, height) {
-  const list = plan.levels.map(level => {
-    const kind = KIND[level.id] ?? "device";
-    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, name: nameOf(level.id, level.devices),
-      note: kind === "blank" ? units(level.units) : `${units(level.units)} · ${NOTE[kind]}` };
-  });
-  const top = plan.levels.reduce((z, level) => Math.max(z, level.z + level.units), 0);
-  if (top < height) list.push({ kind: "free", z: top, units: height - top, name: `${units(height - top)} free`, note: "click to fill" });
-  return list;
-}
 // A device row's second line, worded as the mockup words it.
 function deviceNote(id) {
   const d = DEVICES[id], use = d.supply ? "5 V, 14 A" : d.external === "mains" ? "mains powered" : d.external === "dc" ? "DC adapter" : `${d.peak} W busy`;

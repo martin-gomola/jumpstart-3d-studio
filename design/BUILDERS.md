@@ -116,6 +116,16 @@ the page at `/rack`, **Open in CAD** / **Back to CAD**, the editor's **Rack buil
 same tab, so one editor tab holds the document. Not built yet: telling another editor tab that is
 open on the same document (a `BroadcastChannel`); today that tab keeps its older copy.
 
+### Who does what
+
+- **Rack builder (`/rack`)**: what goes in the rack and how it looks: devices, shelves, walls,
+  vents, cables, colours.
+- **Editor, Maker workspace, Mini rack**: the parts: each one on its own for a closer look or an
+  agent's edit, the whole rack into the document (add or update), parts edited in CAD, tray fit and
+  test prints. It has no stack editor; **Edit in Rack builder** hands the settings over.
+- **Look**: the Maker workspace uses the Rack builder's style. `templates.css` remaps the editor's
+  colour variables inside `.ai-setup-panel` and reshapes its controls; high contrast is left as it was.
+
 ### MCP
 
 MCP keeps calling `planRack` on the server for planning and the editor bridge for geometry. A

@@ -1062,6 +1062,21 @@ test("the corner fit test: strip slides in the column groove with clearance and 
       // The stock hole over the column corner stays open for a wire down the groove.
       assert.equal(column(sx * 99.5, sy * 99.5).length, 0, `lid corner hole at ${sx},${sy}`);
     }
+    // The top edge is chamfered 45 degrees all round (LID_EDGE), on the straight sides and on the
+    // bevelled corners: half the chamfer in, the top is half the chamfer down; past it, full height,
+    // still outside the accent ring. Top face down this is the lid's bed edge.
+    const { LID_EDGE, ACCENT: ring, CORNER: bevel } = await import("../shared/minirack.js");
+    assert.ok(LID_EDGE.chamfer >= 0.4 && LID_EDGE.chamfer < ring.inset, "a bed-edge chamfer that stays outside the inlay");
+    const topAt = (x, y) => column(x, y).at(-1);
+    const half = LID_EDGE.chamfer / 2, past = (LID_EDGE.chamfer + ring.inset) / 2;
+    for (const [x, y] of [[106 - half, 0], [0, -(106 - half)], [-(106 - half), 20], [0, 106 - half]])
+      assert.ok(Math.abs(topAt(x, y) - (FRAME_PANEL - half)) < 0.05, `side chamfer at ${x},${y}: top ${topAt(x, y)}`);
+    assert.ok(Math.abs(topAt(106 - past, 0) - FRAME_PANEL) < 0.05, `full height inside the chamfer: ${topAt(106 - past, 0)}`);
+    const diagonal = inset => (212 - bevel.bevel - inset * Math.SQRT2) / 2;   // on the corner's 45 degree face, `inset` in
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      assert.ok(Math.abs(topAt(sx * diagonal(half), sy * diagonal(half)) - (FRAME_PANEL - half)) < 0.05, `corner chamfer at ${sx},${sy}`);
+      assert.ok(Math.abs(topAt(sx * diagonal(past), sy * diagonal(past)) - FRAME_PANEL) < 0.05, `corner full height at ${sx},${sy}`);
+    }
     // Under the middle of the inlay the lid stops `depth` short of its top face: the inlay fills the rest.
     const { ACCENT: A } = await import("../shared/minirack.js");
     const mid = column(0, -(106 - A.inset - A.width / 2));

@@ -5,6 +5,26 @@
 import { DEVICES, faceWindowWidth } from "../../shared/minirack.js";
 
 export const U = 44.5;
+
+// Shelf names and notes as the builder words them, and the shelves a plan's levels make.
+export const SHORT = { lrs75: "Mean Well LRS-75-5", flexMini: "UniFi Flex Mini", macMiniM4: "Mac Mini M4", zboxCI325: "Zotac ZBOX CI325 nano" };
+export const KIND = { rpi4b: "pi", flexMini: "flex", lrs75: "psu", blank: "blank" };
+export const NOTE = { psu: "closed face", flex: "window and vent cover", pi: "stock tray", device: "generated tray" };
+const nameOf = (id, devices) => id === "rpi4b" ? `${devices} × Raspberry Pi 4` : id === "blank" ? "Blank panel" : SHORT[id] ?? DEVICES[id].name;
+export const units = u => `${u}U`;
+
+// The rack's shelves bottom up, as the drawings and the inspector use them; a short stack ends in a free slot.
+export function shelvesOf(plan, height) {
+  const list = plan.levels.map(level => {
+    const kind = KIND[level.id] ?? "device";
+    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, name: nameOf(level.id, level.devices),
+      note: kind === "blank" ? units(level.units) : `${units(level.units)} · ${NOTE[kind]}` };
+  });
+  const top = plan.levels.reduce((z, level) => Math.max(z, level.z + level.units), 0);
+  if (top < height) list.push({ kind: "free", z: top, units: height - top, name: `${units(height - top)} free`, note: "click to fill" });
+  return list;
+}
+
 const PITCH = 22.25, HOLE_X = 89.3, FIRST = 11.15;            // slot pitch, screw grid
 const CAP = 24.8, GAP = 0.35, PLATE = 4, FEET = 9;             // caps, lid and floor plates, feet
 const SLOT_BASE = 25.15;                                       // minirack.js FRAME.slotBase
@@ -255,7 +275,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
       ...[-1, 1].map(s => r(s > 0 ? 81.8 : -101.8, TOP, 20, SLOTS, "var(--print-2)")), // corner columns
       ...[-1, 1].map(s => r(s > 0 ? 100.2 : -106, TOP, 5.8, SLOTS, "var(--strip)", 'stroke="var(--edge)" stroke-width=".35"')), // slide-on corner strips
       cap(TOP - GAP - CAP), cap(BOTTOM + GAP),
-      r(-106, 0, 212, PLATE, "var(--print-2)", 'rx="1.5"'), r(-106, HEIGHT - PLATE, 212, PLATE, "var(--print-2)", 'rx="1.5"'),
+      `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, r(-106, HEIGHT - PLATE, 212, PLATE, "var(--print-2)", 'rx="1.5"'),   // the lid, its top edge chamfered 1 mm (minirack.js LID_EDGE)
       body,
     ].join("");
   }

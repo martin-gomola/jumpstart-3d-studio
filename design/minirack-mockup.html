@@ -634,7 +634,7 @@ function frame(body, feet = true) {
     ...[-1, 1].map(s => r(s > 0 ? 81.8 : -101.8, TOP, 20, SLOTS, "var(--print-2)")), // corner columns
     ...[-1, 1].map(s => r(s > 0 ? 100.2 : -106, TOP, 5.8, SLOTS, "var(--strip)", 'stroke="var(--edge)" stroke-width=".35"')), // slide-on corner strips
     cap(TOP - GAP - CAP), cap(BOTTOM + GAP),
-    r(-106, 0, 212, PLATE, "var(--print-2)", 'rx="1.5"'), r(-106, HEIGHT - PLATE, 212, PLATE, "var(--print-2)", 'rx="1.5"'),
+    `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, r(-106, HEIGHT - PLATE, 212, PLATE, "var(--print-2)", 'rx="1.5"'),   // the lid, its top edge chamfered 1 mm (minirack.js LID_EDGE)
     body,
   ].join("");
 }

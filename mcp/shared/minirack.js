@@ -1172,10 +1172,20 @@ export const CORNER = { fill: 6.1, bevel: 4.9 };
 // Kept: the part inside |x| + |y| <= footprint - bevel, which is a box turned 45 degrees about the
 // rack axis. One intersect trims all four corners, so each part spends a single primitive.
 // `inset` moves every bevel plane inward by that much, for an outline parallel to the rack's own.
-function cornerTrim(id, inset = 0) {
+function cornerTrim(id, inset = 0, chamferTop = null) {
   const w = (MICROLAB.footprint - CORNER.bevel - inset * Math.SQRT2) * Math.SQRT2;
-  return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
+  if (chamferTop === null) return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
+  // With a top chamfer (the lid): the box ends LID_EDGE.clear above the top face, so no face lies
+  // flush with the part's, and its 45 degree chamfer, grown by the same, meets the face LID_EDGE.chamfer in.
+  const e = LID_EDGE.clear;
+  return { id, kind: "box", parameters: { w, d: w, h: LID_EDGE.tool, c: LID_EDGE.chamfer + e }, position: [0, 0, chamferTop + e - LID_EDGE.tool], rotation: [0, 0, 45] };
 }
+// The lid's top edge, all round its bevelled outline: a 45 degree chamfer, so the lid steps in over
+// the top cap's square edge instead of ending sharp. Top face down it is also the bed-edge chamfer
+// (print-design: 0.4 to 0.6 mm at least against elephant's foot; a 45 degree face prints unsupported).
+// It stays inside the accent ring (ACCENT.inset), so the inlay keeps its full width on the flat face.
+// `clear`: how far the trim tools stand off the lid's own faces; `tool`: their height.
+export const LID_EDGE = { chamfer: 1, clear: 0.5, tool: 100 };
 // The accent is a colour inlay in the lid's top face: the lid prints top face down, so the inlay is its
 // first `depth` of layers (3 at 0.2 mm), printed in the accent colour by a filament change and flush
 // with the face. No groove to bridge, no ring to press in, no fit. It traces the bevelled outline `inset`
@@ -1390,8 +1400,17 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
   const cap = file === CAP_FILE;
   const operations = [{ id: target, type: "import", assetId: id, position: cap ? [0, 0, 0] : position, rotation: cap ? [0, 0, 0] : rotation }];
-  const primitives = CORNER.bevel > 0 ? [cornerTrim(trim)] : [];
+  // The lid's top face, where its edge chamfer runs (LID_EDGE).
+  const lidTop = accent ? position[2] + FRAME.panel : null;
+  const primitives = CORNER.bevel > 0 ? [cornerTrim(trim, 0, lidTop)] : [];
   if (CORNER.bevel > 0) operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
+  if (lidTop !== null) {
+    // The four straight sides: a square box the same clearance outside them, chamfered to meet the
+    // same line on the top face (2 × clear: it stands off the side and the top).
+    const e = LID_EDGE.clear, edge = `${prefix}edge-trim`, size = MICROLAB.footprint + 2 * e;
+    primitives.push({ id: edge, kind: "box", parameters: { w: size, d: size, h: LID_EDGE.tool, c: LID_EDGE.chamfer + 2 * e }, position: [position[0], position[1], lidTop + e - LID_EDGE.tool] });
+    operations.push({ id: `trim-${edge}`, type: "combine", target, tool: edge, operation: "intersect" });
+  }
   if (isTopPanel(file)) {
     // The four corner bosses hang under the 2 mm field: top face down, they stand up off it.
     const flares = bossFlares(`${prefix}boss-flare`, target, [position[0] + BRIDGE.at, position[1] + BRIDGE.at, position[2] + BOSS.height], [0, 0, -1], { ring: [position[0], position[1], 0] });

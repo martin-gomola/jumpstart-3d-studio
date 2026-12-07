@@ -1002,7 +1002,12 @@ export function initMcp(app) {
     commandQueue = result.catch(() => {});
     return result;
   };
-  const localRequest = (action, params) => enqueue({ action, params });
+  // The Maker workspace (rack, bins, drawers) builds CAD parts, which Architect mode refuses; its own
+  // previews and applies switch the editor to Advanced first, as the user would.
+  const localRequest = (action, params) => {
+    if (app.mode === "arch" && (action.startsWith("preview_") || action === "apply_model")) app.setMode("advanced");
+    return enqueue({ action, params });
+  };
   const createPreviewView = (previewId, baseplateId, cameraState, existing) => {
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired. Generate it again.");

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, readRackRecipe, DEFAULT_STACK, hardwareRows, shoppingText, partRows, rackPrintName, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
-import { PARTS_URL, partAsset } from "../minirack-assets.js";
+import { MATERIALS, PRINT, CALIBRATION, calibrationPlan, readRackRecipe, DEFAULT_STACK, rackPrintName, notchCoverPlan, DEVICES, STARTER_TRAY, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
 import { savedPrintArea } from "../../shared/print-area.js";
@@ -8,19 +8,10 @@ import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, use
 import { columnFiles, M3_SNAP_SEAT_FILE, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
 import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, MINIRACK_PARTS, SOCKET } from "../../shared/minirack-structure.js";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
-import { Elevation, dropTarget, pointerZ } from "./rack-elevation.jsx";
+import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
 import { onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 
-const COUNT_IDS = DEVICE_IDS;
-// Catalog groups, in the order the devices are listed.
-const GROUPS = [...new Set(COUNT_IDS.map(id => DEVICES[id].group))];
-const supplyLabel = id => DEVICES[id].supply ? `${DEVICES[id].supply} W supply` : DEVICES[id].external === "mains" ? "Mains" : DEVICES[id].external === "dc" ? "DC adapter" : "5 V";
 const CLEARANCE = { min: 0, max: 3, step: 0.1 };
-// Supply, switch, two Pi shelves with a 0.5U gap between them, so the boards do not sit right on top of each other.
-const DRAG_TYPE = "text/plain";
-const PRICES_KEY = "jumpstart.rackPrices";
-const money = value => value.toFixed(2);
-function loadPrices() { try { return JSON.parse(localStorage.getItem(PRICES_KEY)) || {}; } catch { return {}; } }
 const MATERIAL_KEY = "jumpstart.rackMaterial";
 function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); return MATERIALS[id] ? id : "petg"; } catch { return "petg"; } }
 
@@ -33,13 +24,6 @@ function CopyPartId({ row }) {
     <Labelled icon={copied ? "finish" : "copy"}>{copied ? "Copied" : <code>{row.ref}</code>}</Labelled></button>;
 }
 
-function CopyShopping({ plan }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard.writeText(shoppingText(plan)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
-  return <button type="button" className="btn ai-with-pictogram" title="Copy the shopping list as text" onClick={copy}>
-    <Labelled icon={copied ? "finish" : "copy"}>{copied ? "Copied" : "Copy list"}</Labelled></button>;
-}
-
 // Closed, consistently wound and in one piece. Zero-area triangles are allowed: the stock
 // Structure-Cap-v2.step tessellates with a few, and slicers drop them.
 const onePiece = mesh => !!mesh?.triangleCount && !mesh.boundaryEdges && !mesh.nonManifoldEdges && !mesh.inconsistentWindingEdges && mesh.disconnectedComponents === 1;
@@ -49,56 +33,39 @@ function TrayPreview({ preview, createPreviewView }) {
   return <div ref={ref} className="ai-preview-content">{fallback && <p className="ai-template-note">The interactive 3D view is unavailable.</p>}</div>;
 }
 
+// The editor's Mini rack panel manages the rack's parts: each one on its own for a closer look or an
+// agent's edit, the whole rack into the document, edited parts, fits and test prints. What goes in the
+// rack (devices, shelves, walls, colours) is planned in the Rack builder at /rack (design/BUILDERS.md).
 export function RackWorkspace({ hidden, request, getRevision, getDocument, subscribe, createPreviewView }) {
-  // The stack with its undo and redo trail; only stack edits are undone, settings stay as set.
-  const [history, setHistory] = useState({ stack: DEFAULT_STACK, past: [], future: [] });
-  const stack = history.stack;
-  // What the palette is dragging, and where it would land: dragover cannot read the drag data.
-  const [dragged, setDragged] = useState(null);
-  const [target, setTarget] = useState(null);
-  const [fan, setFan] = useState(true);
-  const [columns, setColumns] = useState("auto");
-  const [shell, setShell] = useState("mono");
-  const [vents, setVents] = useState(VENT.style);
-  const [cables, setCables] = useState(1);
+  const [settings, setSettings] = useState(() => readRackRecipe({ stack: DEFAULT_STACK }));
   const [clearance, setClearance] = useState("0.6");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState({ text: "", error: false });
-  const [prices, setPrices] = useState(loadPrices);
+  // An error shows at the top of the sidebar; bring it into view when it comes from a part further down.
+  useEffect(() => { if (status.error) document.getElementById("rack-status")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [status]);
   const [filament, setFilament] = useState(null);
   const [tests, setTests] = useState(["fit"]); // the cheap material gauge first; the part tests are opt-in
   const [material, setMaterial] = useState(loadMaterial);
   PRINT.material = material; // every plan built from this render sizes its fits for this filament
   const pickMaterial = id => { try { localStorage.setItem(MATERIAL_KEY, id); } catch {} setMaterial(id); };
-  const setPrice = (id, text) => setPrices(old => {
-    const next = { ...old, [id]: text };
-    try { localStorage.setItem(PRICES_KEY, JSON.stringify(next)); } catch {}
-    return next;
-  });
   // Read fresh each render: Printer & settings writes it to the same storage key.
-  const plan = planRack({ stack, fan, columns, shell, cables, printArea: savedPrintArea(globalThis.localStorage) });
+  const plan = planRack({ ...settings, printArea: savedPrintArea(globalThis.localStorage) });
   const clearanceValid = numberValid(clearance, CLEARANCE);
-  // The recipe is what the document keeps of this planner (design/BUILDERS.md): applying the 3D rack
-  // stores it with the parts it made, and opening that document brings these settings back.
-  // mount and colors belong to the /rack builder; this panel keeps them as they came.
-  const [extras, setExtras] = useState({});
-  const recipe = { stack, fan, columns, shell, vents, cables, clearance: Number(clearance), material, ...extras };
+  // The recipe is what the document keeps (design/BUILDERS.md): applying the 3D rack stores it with
+  // the parts it made. Fit clearance and material are set here; the rest comes from the Rack builder.
+  const recipe = { ...settings, clearance: Number(clearance), material };
   const [, setDocumentTick] = useState(0);
   useEffect(() => subscribe(() => setDocumentTick(tick => tick + 1)), [subscribe]);
   const doc = getDocument();
   const saved = recipeStatus(doc).filter(entry => entry.builder === "rack").at(-1) ?? null;
-  // Settings come from the document's recipe, or from the /rack builder page (a hand-off); either way
+  // Settings come from the document's recipe, or from the Rack builder page (a hand-off); either way
   // they pass readRackRecipe, so a document from anywhere cannot load a shelf the planner does not know.
   const load = input => {
-    const settings = readRackRecipe(input);
-    if (!settings) return false;
-    setHistory({ stack: settings.stack, past: [], future: [] });
-    setFan(settings.fan); setColumns(settings.columns); setShell(settings.shell); setVents(settings.vents);
-    setCables(settings.cables); setClearance(String(settings.clearance)); setMaterial(settings.material);
-    setExtras({ mount: settings.mount, colors: settings.colors });
-    setPreview(null);
+    const next = readRackRecipe(input);
+    if (!next) return false;
+    setSettings(next); setClearance(String(next.clearance)); setMaterial(next.material); setPreview(null);
     return true;
   };
   const loadedFor = useRef(null);
@@ -113,7 +80,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       if (!handoff) return;
       const current = getDocument();
       loadedFor.current = current.id; // the hand-off wins over the document's own recipe
-      if (!load(handoff.recipe)) { setStatus({ text: "The Rack builder sent settings this planner cannot read.", error: true }); return; }
+      if (!load(handoff.recipe)) { setStatus({ text: "The Rack builder sent settings this panel cannot read.", error: true }); return; }
       const other = handoff.documentId && handoff.documentId !== current.id;
       const has = latestRecipe(current, "rack");
       setStatus({ error: false, text: other ? "Settings from the Rack builder, made for another design. Preview in 3D to add the rack to this one."
@@ -122,63 +89,24 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     take();
     return onOffer(take);
   }, []);
-  // Opens the /rack builder page on these settings, in this tab; the document is kept in this browser.
+  // Opens the Rack builder page on these settings, in this tab; the document is kept in this browser.
   async function openBuilder() {
     try {
       const id = await putHandoff({ builder: "rack", recipe, documentId: doc.id, returnTo: location.pathname + location.search });
       location.assign(`/rack?handoff=${encodeURIComponent(id)}`);
     } catch (failure) { setStatus({ text: `The Rack builder could not open: ${failure.message}`, error: true }); }
   }
-  const partCount = status => saved?.parts.filter(part => part.status === status).length ?? 0;
+  const partCount = state => saved?.parts.filter(part => part.status === state).length ?? 0;
   // Parts edited in CAD are kept on update unless the user resets them (design/BUILDERS.md).
   const edited = saved?.parts.filter(part => part.status === "detached")
     .map(part => ({ ...part, name: doc.bodies.find(body => body.id === part.bodyId)?.name ?? part.bodyId })) ?? [];
   const [reset, setReset] = useState([]);
   const toggleReset = bodyId => { setPreview(null); setReset(list => list.includes(bodyId) ? list.filter(id => id !== bodyId) : [...list, bodyId]); };
-  const rackKey = JSON.stringify([stack, fan, plan.column, shell, vents, cables, Number(clearance), material]);
+  const rackKey = JSON.stringify(recipe);
   const grams = clearanceValid && filament?.rackKey === rackKey ? filament.grams : 0;
   const densityMaterial = material === "petg" ? "PETG" : "PLA";
   const error = plan.errors[0] || "";
-  const counts = plan.counts;
-  const sorted = stackSorted(stack), unsorted = sorted.some((entry, i) => entry !== stack[i]);
-
   const change = fn => { fn(); setPreview(null); setStatus({ text: "", error: false }); };
-  // A click adds in weight order; a drop goes where it lands. Shelves move by dragging them in the rack.
-  const edit = fn => change(() => setHistory(old => {
-    const next = fn(old.stack);
-    return next === old.stack ? old : { stack: next, past: [...old.past, old.stack].slice(-50), future: [] };
-  }));
-  const undo = () => history.past.length && change(() => setHistory(old => old.past.length ? { stack: old.past.at(-1), past: old.past.slice(0, -1), future: [old.stack, ...old.future] } : old));
-  const redo = () => history.future.length && change(() => setHistory(old => old.future.length ? { stack: old.future[0], past: [...old.past, old.stack], future: old.future.slice(1) } : old));
-  const shortcut = event => {
-    const typing = event.target.tagName === "TEXTAREA" || event.target.tagName === "INPUT" && !["checkbox", "radio"].includes(event.target.type);
-    if (!(event.ctrlKey || event.metaKey) || typing || busy || !["z", "y"].includes(event.key.toLowerCase())) return;
-    // Keep the shortcut off the CAD document behind the panel.
-    event.preventDefault(); event.stopPropagation();
-    if (event.key.toLowerCase() === "y" || event.shiftKey) redo(); else undo();
-  };
-  const add = (item, where) => edit(old => stackAdd(old, item, where));
-  const remove = at => edit(old => stackRemove(old, at));
-  const move = (from, to) => edit(old => stackMove(old, from, to));
-  const over = event => {
-    if (!dragged) return;
-    event.preventDefault(); event.dataTransfer.dropEffect = "copy";
-    const svg = event.currentTarget.querySelector(".rack-elevation");
-    setTarget(svg ? dropTarget(plan, pointerZ(svg, event.clientX, event.clientY, plan.height), dragged.id) : null);
-  };
-  const drop = event => {
-    const item = dragged;
-    setDragged(null); setTarget(null);
-    if (!item) return;
-    event.preventDefault();
-    const svg = event.currentTarget.querySelector(".rack-elevation");
-    add(item, svg ? dropTarget(plan, pointerZ(svg, event.clientX, event.clientY, plan.height), item.id) : {});
-  };
-  const dragProps = item => ({
-    draggable: !busy,
-    onDragStart: event => { event.dataTransfer.setData(DRAG_TYPE, item.id); event.dataTransfer.effectAllowed = "copy"; setDragged(item); },
-    onDragEnd: () => { setDragged(null); setTarget(null); },
-  });
   async function previewTray(id) {
     if (busy || !clearanceValid) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
@@ -214,7 +142,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     if (busy) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents });
+      const plan = cables ? passthroughPlan(run, {}) : shellPlan(run, {}, { vents: settings.vents });
       const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(run.id) }, expectedRevision: getRevision(), includeImage: false });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -237,7 +165,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
           : part.column ? columnFiles(part.file) : [file];
         const importAssets = await Promise.all(files.map(partAsset));
         const ids = Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId]));
-        const plan = part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
+        const plan = part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan() : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents: settings.vents }) : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(file, ids) : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
         result = await request("preview_model", { plan: { ...plan, name: rackPrintName(part.id) }, expectedRevision: getRevision(), includeImage: false, importAssets });
       }
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
@@ -294,7 +222,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents });
+      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents: settings.vents });
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets,
         recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
@@ -318,7 +246,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     finally { setBusy(false); }
   }
 
-  const power = plan.power;
+
   const cornerRow = part => ({ ...part, ref: part.id, open: () => previewCorner(part) });
   const structure = part => part.column || part.strip || part.file === CAP_FILE || part.id === "corner-lid" || part.id === "corner-floor";
   const accessories = part => part.frame || part.grommet;
@@ -335,229 +263,79 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     ] },
     { title: "Accessories", rows: [...plan.corners.filter(accessories), M4_SNAP_FRAME].map(cornerRow) },
   ];
-  return <form className="ai-template-form rack-workspace gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack" noValidate onSubmit={event => event.preventDefault()} onKeyDown={shortcut}>
-    <div className="bin-toolbar">
-      <p className="ai-template-note">Microlab 2 · {MICROLAB.opening} mm opening · {plan.size.feet} mm feet</p>
-      <div className="bin-toolbar-end">
-        <div className="bin-view-switch" role="group" aria-label="Rack view">
-          <button type="button" className="ai-with-pictogram" aria-pressed={String(!preview)} disabled={busy} onClick={() => change(() => {})}><Labelled icon="grid">Plan</Labelled></button>
-          <button type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}><Labelled icon="box">3D rack</Labelled></button>
-        </div>
-        {preview && <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy} onClick={addTray}><Labelled icon="add">{preview.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview.name ? `Add ${preview.noun ?? "shell"} to document` : "Add tray to document"}</Labelled></button>}
-        <button type="button" className="ai-with-pictogram" disabled={busy} onClick={openBuilder} title="Open these settings in the Rack builder page"><Labelled icon="group">Rack builder</Labelled></button>
-        <div className="bin-view-switch" role="group" aria-label="Stack history">
-          <button type="button" className="ai-with-pictogram" title="Undo stack change (⌘Z)" disabled={busy || !history.past.length} onClick={undo}><Labelled icon="undo">Undo</Labelled></button>
-          <button type="button" className="ai-with-pictogram" title="Redo (⌘⇧Z)" disabled={busy || !history.future.length} onClick={redo}><Labelled icon="redo">Redo</Labelled></button>
-        </div>
+  const shelves = shelvesOf(plan, plan.height ?? 4);
+  const overview = !error && rackDrawing({ height: plan.height, shelves, placements: plan.placements,
+    view: { sel: -1, solo: null, show: {}, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan } }).flat("front");
+  const colors = settings.colors;
+  const addLabel = preview?.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview?.name ? `Add ${preview.noun ?? "part"} to document` : "Add tray to document";
+  return <form className="ai-template-form rack-workspace rack-manager gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack parts" noValidate onSubmit={event => event.preventDefault()}
+    style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
+    <div className="rm-bar">
+      <div className="rm-title"><b>Microlab 2</b><span>{error ? error : `${plan.height}U · ${plan.size.width} × ${plan.size.depth} × ${Math.round(plan.size.height)} mm · ${shelves.filter(e => e.kind !== "free").map(e => e.name).join(", ")}`}</span></div>
+      <div className="rm-actions">
+        <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}>3D rack</button>
+        {preview && <button type="button" className="rm-btn rm-primary" disabled={busy} onClick={addTray}>{addLabel}</button>}
+        <button type="button" className={preview ? "rm-btn" : "rm-btn rm-primary"} disabled={busy} onClick={openBuilder} title="Plan devices, walls and colours in the Rack builder">Edit in Rack builder</button>
         <SidebarToggle open={sidebarOpen} controls="rack-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
     <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
-      <div className="bin-stage drawer-stage" role="region" aria-label="Rack preview" data-dropping={String(Boolean(dragged))}
-        onDragOver={over} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTarget(null); }}
-        onDrop={drop}>
+      <div className="bin-stage drawer-stage rm-stage" role="region" aria-label="Part preview">
         {busy && !preview && <PreviewProgress />}
-        {/* The elevation stays up even when the stack is too tall: clicking a shelf is the way back. */}
         {preview ? <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} />
-          : <Elevation plan={plan} fan={fan} target={target} onRemove={remove} onMove={move} />}
+          : <div className="rm-empty">
+            {overview && <div className="rm-overview" dangerouslySetInnerHTML={{ __html: overview }} />}
+            <p>Pick a part to see it on its own, or preview the whole rack in 3D.</p>
+          </div>}
       </div>
-      <aside id="rack-sidebar" className="drawer-sidebar" aria-label="Rack settings">
-        <div className="drawer-readout">
-          <p id="rack-status" className="ai-template-message" role="status" data-error={error || status.error ? "true" : undefined}>{error || status.text}</p>
-          {saved && <p id="rack-recipe" className="ai-template-note">In this document: {partCount("owned")} rack parts from the planner{partCount("detached") ? `, ${partCount("detached")} edited in CAD and kept as they are` : ""}{partCount("deleted") ? `, ${partCount("deleted")} deleted` : ""}.</p>}
-          {edited.length > 0 && <ul id="rack-edited" className="rack-edited" aria-label="Parts edited in CAD">
-            {edited.map(part => <li key={part.bodyId}><span>{part.name}{part.removed ? <small> no longer in the recipe</small> : null}</span>
-              <button type="button" aria-pressed={String(reset.includes(part.bodyId))} disabled={busy} title="Replace it with the generated part on the next update; undo brings the edit back"
+      <aside id="rack-sidebar" className="drawer-sidebar rm-side" aria-label="Rack parts">
+        <section className="rm-card" aria-label="This rack">
+          <h2>This rack {saved ? <small>In this document</small> : <small>Not in this document yet</small>}</h2>
+          <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
+          {saved && <p id="rack-recipe" className="rm-note">{partCount("owned")} parts from the planner{partCount("detached") ? `, ${partCount("detached")} edited in CAD and kept as they are` : ""}{partCount("deleted") ? `, ${partCount("deleted")} deleted` : ""}.</p>}
+          {edited.length > 0 && <ul id="rack-edited" className="rm-edited" aria-label="Parts edited in CAD">
+            {edited.map(part => <li key={part.bodyId}><span>{part.name}{part.removed ? <small>no longer in the recipe</small> : null}</span>
+              <button type="button" className="rm-btn" aria-pressed={String(reset.includes(part.bodyId))} disabled={busy} title="Replace it with the generated part on the next update; undo brings the edit back"
                 onClick={() => toggleReset(part.bodyId)}>{part.removed ? "Delete on update" : "Reset to generated"}</button></li>)}
           </ul>}
-          {!error && <dl className="printer-readout">
-            <div><dt>Stack</dt><dd>{plan.used}U of {plan.height}U</dd></div>
-            <div><dt>Rack (W × D × H)</dt><dd>{plan.size.width} × {plan.size.depth} × {plan.size.height} mm</dd></div>
-            <div><dt>5 V load (busy / worst)</dt><dd>{power.peak.toFixed(0)} / {power.max.toFixed(0)} W</dd></div>
-            {power.supply ? <div><dt>Supply</dt><dd>{power.supply} W</dd></div> : null}
-            {power.external.max ? <div><dt>Self-powered (busy / worst)</dt><dd>{power.external.peak.toFixed(0)} / {power.external.max.toFixed(0)} W</dd></div> : null}
-            {power.outlets ? <div><dt>Outlets needed</dt><dd>{power.outlets}</dd></div> : null}
-          </dl>}
-        </div>
-        <div className="drawer-options">
-          <section className="drawer-section" aria-label="Devices">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="box">Devices</Labelled></h3></div>
-            <p className="ai-template-note">Click to add by weight. Drag to place or reorder. Click a shelf to remove it.</p>
-            {plan.orderWarning && <p className="ai-template-message" role="status" data-error="true">{plan.orderWarning}</p>}
-            {unsorted && <button type="button" className="rack-sort" disabled={busy} onClick={() => edit(stackSorted)}>Sort heaviest first</button>}
-            {GROUPS.map(group => <div key={group} className="rack-device-group">
-              <p className="rack-group-label">{group}</p>
-              <div className="rack-palette">
-                {COUNT_IDS.filter(id => DEVICES[id].group === group).map(id => {
-                  const device = DEVICES[id], count = counts[id], full = count >= device.limit;
-                  return <div key={id} className="rack-palette-card">
-                    <button type="button" className="rack-palette-add" {...dragProps({ id })} draggable={!busy && !full} disabled={busy || full}
-                      aria-label={`Add ${device.name}`} aria-describedby={`rack-quantity-${id} rack-units-${id}`} onClick={() => add({ id })}>
-                      <span className="rack-card-name">{device.name}</span>
-                      <span id={`rack-quantity-${id}`} aria-label={`${count} in the rack`}>×{count}</span>
-                      <span id={`rack-units-${id}`}>{device.units}U</span>
-                    </button>
-                    <details className="rack-device-details">
-                      <summary aria-label={`Details for ${device.name}`} title="Dimensions and power" />
-                      <p className="ai-template-note">{device.size.join(" × ")} mm · {supplyLabel(id)}{full ? ` · Limit ${device.limit}` : ""}</p>
-                    </details>
-                  </div>;
-                })}
-              </div>
-            </div>)}
-            <div className="rack-device-group">
-              <p className="rack-group-label">Blank panels</p>
-              <div className="rack-palette">
-                {BLANK_UNITS.map(units => {
-                  const count = stack.filter(entry => entry.id === "blank" && entry.units === units).length;
-                  return <div key={units} className="rack-palette-card">
-                    <button type="button" className="rack-palette-add" {...dragProps({ id: "blank", units })} disabled={busy}
-                      aria-label={`Add blank panel ${units}U`} aria-describedby={`rack-quantity-blank-${units}`} onClick={() => add({ id: "blank", units })}>
-                      <span className="rack-card-name">Blank panel</span>
-                      <span id={`rack-quantity-blank-${units}`} aria-label={`${count} in the rack`}>×{count}</span>
-                      <span>{units}U</span>
-                    </button>
-                  </div>;
-                })}
-              </div>
-            </div>
-            <label className="ai-template-field"><input type="checkbox" checked={fan} disabled={busy} onChange={event => change(() => setFan(event.target.checked))} />{FAN.name}</label>
-          </section>
-          <section className="drawer-section" aria-label="Columns">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="dim">Columns</Labelled></h3></div>
-            <div className="ai-template-shapes" role="group" aria-label="Column height">
-              {["auto", "4U", "6U"].map(value => <button key={value} type="button" aria-pressed={String(columns === value)} disabled={busy}
-                onClick={() => change(() => setColumns(value))}>{value === "auto" ? "Smallest fit" : value}</button>)}
-            </div>
-          </section>
-          <section className="drawer-section" aria-label="Cable passthroughs">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="plug">Cable passthroughs</Labelled></h3></div>
-            <div className="ai-template-shapes" role="group" aria-label="Passthrough count">
-              {Array.from({ length: CABLE.max }, (_, i) => i + 1).map(count => <button key={count} type="button" className="ai-shape-choice"
-                aria-pressed={String(cables === count)} disabled={busy} onClick={() => change(() => setCables(count))}>
-                <svg className="ai-shape-icon" viewBox="0 0 60 24" aria-hidden="true" focusable="false">
-                  <rect className="ai-shape-outline" x="1" y="1" width="58" height="22" rx="2" />
-                  {Array.from({ length: count }, (_, i) => {
-                    const cx = 30 + (i - (count - 1) / 2) * 17;
-                    return <polygon key={i} className="ai-shape-fill" points={[0, 60, 120, 180, 240, 300].map(a => {
-                      const r = 7, rad = (a - 30) * Math.PI / 180;
-                      return `${(cx + r * Math.cos(rad)).toFixed(1)},${(12 + r * Math.sin(rad)).toFixed(1)}`;
-                    }).join(" ")} />;
-                  })}
-                </svg>
-                <span>{count === 1 ? "1 opening" : `${count} openings`}</span>
-              </button>)}
-            </div>
-            <p className="ai-template-note">{CABLE.width} mm openings behind the supply.</p>
-          </section>
-          <section className="drawer-section" aria-label="Shell">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="box">Shell</Labelled></h3></div>
-            <div className="ai-template-shapes" role="group" aria-label="Shell style">
-              {Object.entries(SHELLS).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(shell === value)} disabled={busy}
-                onClick={() => change(() => setShell(value))}>
-                <svg className="ai-shape-icon" viewBox="0 0 32 48" aria-hidden="true" focusable="false">
-                  <rect className="ai-shape-fill" x="4" y="4" width="24" height="40" rx="2" />
-                  {value === "classic" && [14, 24, 34].map(y => <path key={y} className="ai-shape-edge" d={`M4 ${y} h24`} />)}
-                </svg>
-                <span>{label}</span>
-                <small>{value === "classic" ? "Stacked and screwed" : "Sides and back"}</small>
-              </button>)}
-            </div>
-            {shell === "mono" && <p className="ai-template-note">Front uses stock panels. Print shells outer face down on a {SHELL.width} × {shellFootprint({ units: plan.height }).toFixed(0)} mm bed area.</p>}
-            <div className="ai-template-shapes" role="group" aria-label="Vent pattern">
-              {Object.entries(VENT_STYLES).map(([value, label]) => <button key={value} type="button" className="ai-shape-choice" aria-pressed={String(vents === value)} disabled={busy}
-                onClick={() => change(() => setVents(value))}><span>{label}</span></button>)}
-            </div>
-            {shell === "mono" && <p className="ai-template-note">Mount with Ø{MAGNET.d} × {MAGNET.t} mm magnets or four corner screws.</p>}
-          </section>
-          {!error && plan.warnings.length > 0 && <section className="drawer-section" aria-label="Power and wiring">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="plug">Power &amp; wiring</Labelled></h3></div>
-            <ul className="rack-list">{plan.warnings.map(text => <li key={text}>{text}</li>)}</ul>
-            <ul className="rack-list">{COUNT_IDS.filter(id => counts[id] > 0).map(id => <li key={id}><strong>{DEVICES[id].name}:</strong> {DEVICES[id].power}</li>)}
-              {fan && <li><strong>Fan:</strong> {FAN.power}</li>}</ul>
-          </section>}
-          {!error && (plan.corners.length > 0 || plan.trays.length > 0 || plan.shells.length > 0) && <section className="drawer-section" aria-label="Generated parts">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="sketch">Generated parts</Labelled></h3></div>
-            <p className="ai-template-note">Measure devices before printing their trays.</p>
-            <NumberField id="rack-clearance" label="Fit clearance per side (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
-              invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
-            {partGroups.filter(group => group.rows.length).map(group => <div key={group.title} className="rack-device-group">
-              <h4 className="rack-group-label">{group.title}</h4>
-              <ul className="rack-parts" aria-label={group.title}>
-                {group.rows.map(row => <li key={row.ref} className="rack-part" data-selected={String(preview?.id === row.id)}>
-                    <button type="button" className="rack-part-open" aria-pressed={String(preview?.id === row.id)} disabled={busy || row.blocked} onClick={row.open}>
-                      <span className="rack-part-name">{rackPrintName(row.name)}</span>
-                      <span className="rack-part-note">{row.note}</span>
-                    </button>
-                    <span className="rack-part-qty">{row.optional ? "Optional" : `Print ${row.qty}`}</span>
-                    <CopyPartId row={row} />
-                  </li>)}
-              </ul>
-            </div>)}
-          </section>}
-          <section className="drawer-section" aria-label="Calibration prints">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="printsim">Calibration prints</Labelled></h3></div>
-            <p className="ai-template-note">Test pieces share one plate. Print without supports.</p>
-            <div className="ai-template-shapes" role="group" aria-label="Filament">
-              {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" className="ai-shape-choice" aria-pressed={String(material === id)} disabled={busy}
-                onClick={() => change(() => pickMaterial(id))}><span>{entry.name}</span></button>)}
-            </div>
-            <p className="ai-template-note">In {MATERIALS[material].name} the corner strip and lid accent use {MATERIALS[material].slide.toFixed(3)} mm clearance per side. The 4U column's lower seat is {SOCKET.bottom4U} mm thick.</p>
-            <ul className="rack-list rack-tests">
-              {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
-                <input type="checkbox" checked={tests.includes(id)} disabled={busy}
-                  onChange={event => change(() => setTests(old => event.target.checked ? [...old, id] : old.filter(entry => entry !== id)))} />
-                <span><strong>{test.name}</strong> · {test.note}</span>
-              </label></li>)}
+          {grams > 0 && <p className="rm-note">Filament for the whole rack: about {Math.round(grams)} g of {densityMaterial} (15 % infill, ±25 %).</p>}
+        </section>
+        {!error && <section className="rm-card" aria-label="Parts">
+          <h2>Parts <small>Click one to see it alone</small></h2>
+          <NumberField id="rack-clearance" label="Tray fit clearance per side (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
+            invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
+          <p className="rm-note">Measure devices before printing their trays. Copy a part's id to hand it to an agent.</p>
+          {partGroups.filter(group => group.rows.length).map(group => <div key={group.title}>
+            <h3 className="rm-group">{group.title}</h3>
+            <ul className="rm-parts" aria-label={group.title}>
+              {group.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(preview?.id === row.id)}>
+                <button type="button" className="rm-part-open" aria-pressed={String(preview?.id === row.id)} disabled={busy || row.blocked} onClick={row.open}>
+                  <b>{rackPrintName(row.name)}</b><span>{row.optional ? "Optional" : `Print ${row.qty}`} · {row.note}</span>
+                </button>
+                <CopyPartId row={row} />
+              </li>)}
             </ul>
-            <div className="ai-template-actions">
-              <button type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === "calibration")} disabled={busy || !tests.length} onClick={previewTests}><Labelled icon="box">Preview plate</Labelled></button>
-              <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy || !tests.length} onClick={addTests}><Labelled icon="printsim">Add to document</Labelled></button>
-            </div>
-          </section>
-          {!error && (() => {
-            const cost = costRows(plan, grams, prices);
-            return <section className="drawer-section" aria-label="Cost">
-              <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="printsim">Cost</Labelled></h3></div>
-              <table className="rack-table rack-sheet rack-cost">
-                <thead><tr><th scope="col">Qty</th><th scope="col">Item</th><th scope="col">Unit price</th><th scope="col">Total</th></tr></thead>
-                <tbody>{cost.rows.map(row => <tr key={row.id}>
-                  <td className="rack-qty">{row.unit === "kg" ? `${row.qty.toFixed(2)} kg` : row.qty}</td>
-                  <th scope="row"><span className="rack-sheet-name">{row.name}</span><span className="rack-sheet-detail">{[row.spec, row.use].filter(Boolean).join(" · ")}</span></th>
-                  <td><input className="num rack-price" inputMode="decimal" aria-label={`Price per ${row.unit === "kg" ? "kg" : "piece"}: ${row.item}`}
-                    value={prices[row.id] ?? ""} placeholder="0.00" onChange={event => setPrice(row.id, event.target.value.replace(",", "."))} /></td>
-                  <td>{row.price === null ? "–" : money(row.total)}</td>
-                </tr>)}</tbody>
-                <tfoot><tr><td /><th scope="row" colSpan="2">{grams ? "Total" : "Subtotal without filament"}</th><td>{money(cost.total)}</td></tr></tfoot>
-              </table>
-              <p className="ai-template-note">{grams ? `Filament estimate: ${densityMaterial} density, 15 % infill, ±25 %.` : "Preview in 3D to estimate filament."} Prices are saved in this browser. Enter fastener prices per piece.</p>
-            </section>;
-          })()}
-          {!error && <section className="drawer-section" aria-label="Parts to print">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="printsim">Parts to print</Labelled></h3></div>
-            <table className="rack-table rack-sheet">
-              <thead><tr><th scope="col">Qty</th><th scope="col">Part</th><th scope="col">Print</th></tr></thead>
-              <tbody>{partRows(plan).map(row => <tr key={row.id}>
-                <td className="rack-qty">{row.qty}</td>
-                <th scope="row"><span className="rack-sheet-name">{row.file ? <a href={PARTS_URL + row.file} download>{row.name}</a> : row.name}</span>
-                  {row.detail && <span className="rack-sheet-detail">{row.detail}</span>}</th>
-                <td className="rack-sheet-detail">{row.pose}</td>
-              </tr>)}</tbody>
-            </table>
-          </section>}
-          {!error && plan.hardware.length > 0 && <section className="drawer-section" aria-label="Shopping list">
-            <div className="drawer-section-header"><h3 className="ai-with-pictogram"><Labelled icon="measure">Shopping list</Labelled></h3><CopyShopping plan={plan} /></div>
-            <table className="rack-table rack-sheet">
-              <thead><tr><th scope="col">Buy</th><th scope="col">Qty</th><th scope="col">Item</th><th scope="col">Used for</th></tr></thead>
-              <tbody>{hardwareRows(plan).map(row => <tr key={row.id}>
-                <td className="rack-qty">{row.buy}</td>
-                <td className="rack-sheet-detail">{row.qty}</td>
-                <th scope="row"><span className="rack-sheet-name">{row.name}</span>{row.spec && <span className="rack-sheet-detail">{row.spec}</span>}</th>
-                <td className="rack-sheet-detail">{row.use}</td>
-              </tr>)}</tbody>
-            </table>
-          </section>}
-        </div>
+          </div>)}
+        </section>}
+        <section className="rm-card" aria-label="Test prints">
+          <h2>Test prints <small>One plate, no supports</small></h2>
+          <div className="rm-seg" role="group" aria-label="Filament">
+            {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" aria-pressed={String(material === id)} disabled={busy}
+              onClick={() => change(() => pickMaterial(id))}>{entry.name}</button>)}
+          </div>
+          <p className="rm-note">In {MATERIALS[material].name} the corner strip and lid accent use {MATERIALS[material].slide.toFixed(3)} mm clearance per side. The 4U column's lower seat is {SOCKET.bottom4U} mm thick.</p>
+          <ul className="rm-tests">
+            {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
+              <input type="checkbox" checked={tests.includes(id)} disabled={busy}
+                onChange={event => change(() => setTests(old => event.target.checked ? [...old, id] : old.filter(entry => entry !== id)))} />
+              <span><b>{test.name}</b>{test.note}</span>
+            </label></li>)}
+          </ul>
+          <div className="rm-actions">
+            <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "calibration")} disabled={busy || !tests.length} onClick={previewTests}>Preview plate</button>
+            <button type="button" className="rm-btn rm-primary" disabled={busy || !tests.length} onClick={addTests}>Add to document</button>
+          </div>
+        </section>
       </aside>
       <SidebarRail open={sidebarOpen} sidebar="rack-sidebar" onOpen={() => setSidebarOpen(true)} />
     </div>
