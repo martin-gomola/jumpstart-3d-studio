@@ -135,6 +135,34 @@ export function stackSorted(stack) {
   return stack.map(entry => weight(entry) === null ? entry : devices[k++]);
 }
 
+// The stack a new rack starts with: supply, switch, four Pis, and a half-U blank between the Pi trays.
+export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
+
+// Rack builder settings from outside (a document, the /rack page): the validated settings, or null
+// when a shelf is one this planner does not know. Unknown or bad options fall back to defaults.
+export function readRackRecipe(input) {
+  if (!input || !Array.isArray(input.stack)) return null;
+  const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units)
+    : DEVICES[entry?.id] && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= DEVICES[entry.id].perTray;
+  if (!input.stack.every(known)) return null;
+  const pick = (value, ok, fallback) => ok(value) ? value : fallback;
+  return {
+    stack: input.stack.map(entry => entry.id === "blank" ? { id: "blank", units: entry.units } : { id: entry.id, devices: entry.devices }),
+    fan: pick(input.fan, v => typeof v === "boolean", true),
+    columns: pick(input.columns, v => typeof v === "string", "auto"),
+    shell: pick(input.shell, v => Object.hasOwn(SHELLS, v), "mono"),
+    vents: pick(input.vents, v => Object.hasOwn(VENT_STYLES, v), VENT.style),
+    cables: pick(input.cables, v => Number.isInteger(v) && v >= 1 && v <= CABLE.max, 1),
+    clearance: pick(input.clearance, v => Number.isFinite(v) && v >= 0 && v <= 3, 0.6),
+    material: pick(input.material, v => Object.hasOwn(MATERIALS, v), "petg"),
+    // Kept with the recipe for the Rack builder; the generated parts do not use them yet.
+    mount: pick(input.mount, v => v === "screws" || v === "magnets", "screws"),
+    colors: Object.fromEntries(Object.entries(RACK_COLORS).map(([key, fallback]) => [key, pick(input.colors?.[key], v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v), fallback)])),
+  };
+}
+// Filament picks for the body, the slide-on corner strips and the lid's second-colour pattern.
+export const RACK_COLORS = { body: "#8e959d", strip: "#f2f2f2", pattern: "#ff6a13" };
+
 // `stack` is the user's own order, bottom up: `{ id, devices }` shelves and `{ id: "blank", units }` cover
 // panels. It sets the counts too. Without it the counts stack heaviest first (rackStack).
 // Every level keeps `at`, its index in the stack, so a UI can move or remove it.

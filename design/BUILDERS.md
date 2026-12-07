@@ -104,8 +104,17 @@ Same origin, so the two pages share browser storage; no new server endpoint is n
    listed, never replaced silently. If the document moved on in between, the rebuild still only
    touches parts whose fingerprints are unchanged, so nothing edited in CAD is lost.
 
-An editor tab that is already open on that document is told over a `BroadcastChannel`
-(`jumpstart3d-builders`) instead of opening a second one; with no listener the builder navigates.
+**Look.** The page follows [minirack-mockup.html](minirack-mockup.html), not the editor: its CSS is
+the mockup's (`rack-builder.css`), and its drawings are the mockup's ported to
+`rack-builder-draw.js`, fed by `planRack` (shelves from `levels`, walls from `placements`). The
+mockup's own data code (power, part counts) is not ported; the page reads them from the plan. Side
+panel mounting and the three colours are saved in the recipe; the generated parts do not use them yet.
+
+Built in step three (`mcp/browser/builder-handoff.js`, `rack-builder-page.jsx`, `rack-builder-draw.js`):
+the page at `/rack`, **Open in CAD** / **Back to CAD**, the editor's **Rack builder** button, and
+`readRackRecipe` in `minirack.js` validating settings on both sides. Both pages navigate in the
+same tab, so one editor tab holds the document. Not built yet: telling another editor tab that is
+open on the same document (a `BroadcastChannel`); today that tab keeps its older copy.
 
 ### MCP
 
@@ -123,6 +132,6 @@ the builder produce the same document record.
 
 1. Recipe node in the document, owner tags on generated bodies, detach in the apply path. Done.
 2. Stable partKey and rebuild of owned parts in the editor, with Reset to generated. Done.
-3. React builder page at `/rack` drawing from `planRack`; IndexedDB hand-off both ways.
+3. React builder page at `/rack` drawing from `planRack`; IndexedDB hand-off both ways. Done.
 4. Move the Gridfinity UI onto the same shell at `/bins`.
 5. Headless engine in a worker the builder starts, so it runs without an editor tab.

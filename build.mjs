@@ -66,6 +66,13 @@ const light = editorCss.match(/:root\s*\{([^}]+)\}/)[1];
 const dark = editorCss.match(/:root\[data-ui="dark"\]\s*\{([^}]+)\}/)[1];
 const themeCss = `:root{${light}}@media(prefers-color-scheme:dark){:root{${dark}}}`;
 for (const expired of [false, true]) writeFileSync(join(site, expired ? "ar-expired.html" : "ar-share.html"), renderArSharePage({ themeCss, expired }));
+// The Rack builder page (/rack): React and the rack planner only, not the editor bundle.
+await build({ ...common, entryPoints: [join(root, "mcp/browser/ui/rack-builder-page.jsx")], format: "esm", outfile: join(site, "rack.js") });
+// Its own look, from design/minirack-mockup.html: none of the editor's theme or styles.
+const rackCss = readFileSync(join(root, "mcp/browser/ui/rack-builder.css"), "utf8");
+writeFileSync(join(site, "rack.html"), `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rack builder · ${PRODUCT_NAME}</title><link rel="icon" href="/favicon.svg"><style>\n${rackCss}\n</style></head>
+<body><div id="rack-builder"></div><script type="module" src="/rack.js?v=${productInfo.build}"></script></body></html>\n`);
 
 
 const mb = (n) => (n / 1048576).toFixed(2) + " MB";

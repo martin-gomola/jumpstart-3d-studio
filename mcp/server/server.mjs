@@ -624,7 +624,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.38" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.39" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -686,7 +686,8 @@ async function serveStatic(req, res, pathname, networkEditor = false, sharing = 
   let decoded;
   try { decoded = decodeURIComponent(pathname); }
   catch { return json(res, 400, { error: "Invalid path" }); }
-  const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  // /rack is the Rack builder page (design/BUILDERS.md).
+  const relative = decoded === "/" ? "index.html" : decoded === "/rack" || decoded === "/rack/" ? "rack.html" : decoded.replace(/^\/+/, "");
   const file = resolve(DOCS, relative);
   if (file !== DOCS && !file.startsWith(DOCS + sep)) return json(res, 404, { error: "Not found" });
   let fileStat;
@@ -1035,7 +1036,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.38" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.39" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1045,7 +1046,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.38" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.39" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

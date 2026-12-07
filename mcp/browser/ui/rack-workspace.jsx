@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, hardwareRows, shoppingText, partRows, rackPrintName, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { BLANK_UNITS, MATERIALS, PRINT, rackStack, stackAdd, stackMove, stackRemove, stackSorted, CABLE, CALIBRATION, printSide, MAGNET, calibrationPlan, costRows, readRackRecipe, DEFAULT_STACK, hardwareRows, shoppingText, partRows, rackPrintName, notchCoverPlan, DEVICES, DEVICE_IDS, FAN, MICROLAB, SHELL, SHELLS, STARTER_TRAY, VENT, VENT_STYLES, shellFootprint, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { PARTS_URL, partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -8,6 +8,8 @@ import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, use
 import { columnFiles, M3_SNAP_SEAT_FILE, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
 import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, MINIRACK_PARTS, SOCKET } from "../../shared/minirack-structure.js";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
+import { Elevation, dropTarget, pointerZ } from "./rack-elevation.jsx";
+import { onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 
 const COUNT_IDS = DEVICE_IDS;
 // Catalog groups, in the order the devices are listed.
@@ -15,94 +17,12 @@ const GROUPS = [...new Set(COUNT_IDS.map(id => DEVICES[id].group))];
 const supplyLabel = id => DEVICES[id].supply ? `${DEVICES[id].supply} W supply` : DEVICES[id].external === "mains" ? "Mains" : DEVICES[id].external === "dc" ? "DC adapter" : "5 V";
 const CLEARANCE = { min: 0, max: 3, step: 0.1 };
 // Supply, switch, two Pi shelves with a 0.5U gap between them, so the boards do not sit right on top of each other.
-const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
 const DRAG_TYPE = "text/plain";
 const PRICES_KEY = "jumpstart.rackPrices";
 const money = value => value.toFixed(2);
 function loadPrices() { try { return JSON.parse(localStorage.getItem(PRICES_KEY)) || {}; } catch { return {}; } }
 const MATERIAL_KEY = "jumpstart.rackMaterial";
 function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); return MATERIALS[id] ? id : "petg"; } catch { return "petg"; } }
-
-const ELEVATION = { u: 32, top: 14 };
-// The rack U a pointer is over, read from where it falls on the front view.
-function pointerZ(svg, clientX, clientY, height) {
-  const { y } = new DOMPoint(clientX, clientY).matrixTransform(svg.getScreenCTM().inverse());
-  return height - (y - ELEVATION.top) / ELEVATION.u;
-}
-// Where a drop at rack height `z` goes: the gap between shelves nearest to it, or `into` the middle of a
-// half-full shelf of the same device (two Pis to a tray).
-function dropTarget(plan, z, id) {
-  const into = DEVICES[id]?.perTray > 1 && plan.levels.find(level => level.id === id && level.devices < DEVICES[id].perTray
-    && z > level.z + level.units / 4 && z < level.z + level.units * 3 / 4);
-  return into ? { into: into.at } : { at: plan.levels.filter(level => level.z + level.units / 2 < z).length };
-}
-const gapZ = (plan, at) => plan.levels[at]?.z ?? plan.used;
-
-// Drag a shelf to move it (mouse, pen or touch: pointer events, since SVG has no native drag); a press
-// without a drag takes one out. Arrow keys move the focused shelf, Enter or Space takes one out.
-function Elevation({ plan, fan, target, onRemove, onMove }) {
-  const { u, top } = ELEVATION, width = 170, height = plan.height * u;
-  const [grab, setGrab] = useState(null);
-  // Shelves are keyed by position, so focus follows a keyboard move to the shelf's new slot.
-  const svgRef = useRef(null), [focusAt, setFocusAt] = useState(null);
-  useEffect(() => { if (focusAt !== null) { svgRef.current?.querySelector(`[data-at="${focusAt}"]`)?.focus(); setFocusAt(null); } }, [focusAt]);
-  const shown = grab?.to !== undefined ? { at: grab.to } : target;
-  const lineY = shown?.at !== undefined && top + (plan.height - gapZ(plan, shown.at)) * u;
-  const press = (event, level) => {
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setGrab({ at: level.at, y: event.clientY });
-  };
-  const slide = event => {
-    if (!grab || (grab.to === undefined && Math.abs(event.clientY - grab.y) < 5)) return;
-    const z = pointerZ(event.currentTarget.ownerSVGElement, event.clientX, event.clientY, plan.height);
-    setGrab({ ...grab, to: dropTarget(plan, z).at });
-  };
-  // Focus lands on the moved shelf, so the next arrow key or ⌘Z acts on what was just done.
-  const moveTo = (from, to) => { onMove(from, to); setFocusAt(to > from ? to - 1 : to); };
-  const release = level => {
-    if (grab?.to === undefined) onRemove(level.at); else if (grab.to !== level.at && grab.to !== level.at + 1) moveTo(level.at, grab.to);
-    setGrab(null);
-  };
-  const keys = (event, level) => {
-    const move = { ArrowUp: level.at + 2, ArrowDown: level.at - 1 }[event.key];
-    if (move !== undefined) {
-      event.preventDefault();
-      if (move >= 0 && move <= plan.levels.length) moveTo(level.at, move);
-    }
-    else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRemove(level.at); }
-  };
-  return <svg ref={svgRef} className="rack-elevation" viewBox={`0 0 ${width + 20} ${height + top * 2 + 6}`} role="group"
-    aria-label={`Front view: ${plan.used}U used of ${plan.height}U`}>
-    <rect x="10" y="2" width={width} height={top - 4} rx="2" className="rack-cap" />
-    <text x={10 + width / 2} y={top - 4.5} className="rack-label" textAnchor="middle">{fan ? "120 mm fan top" : "Slotted top"}</text>
-    {Array.from({ length: plan.height * 2 }, (_, i) => <line key={i} x1="10" x2={10 + width} y1={top + i * u / 2} y2={top + i * u / 2} className="rack-grid" />)}
-    {plan.levels.map((level, i) => {
-      const y = top + (plan.height - level.z - level.units) * u;
-      const moving = grab?.to !== undefined && grab.at === level.at, filling = shown?.into === level.at;
-      return <g key={i} className="rack-level" role="button" tabIndex="0" aria-label={`${level.label}: drag or use the arrow keys to move it, press to take one out`}
-        data-at={level.at} data-moving={moving ? "true" : undefined} data-filling={filling ? "true" : undefined}
-        onPointerDown={event => press(event, level)} onPointerMove={slide} onPointerUp={() => release(level)} onPointerCancel={() => setGrab(null)}
-        onKeyDown={event => keys(event, level)}>
-        <title>{`${level.label}: drag to move, click to take one out`}</title>
-        <rect x="12" y={y + 1} width={width - 4} height={level.units * u - 2} rx="2" className={level.blank ? "rack-tray rack-blank" : level.generated ? "rack-tray rack-tray-generated" : "rack-tray"} />
-        <text x={10 + width / 2} y={y + level.units * u / 2 + 3} className="rack-label" textAnchor="middle">{level.label}</text>
-        <text x={width - 2} y={y + level.units * u / 2 + 4} className="rack-remove" textAnchor="middle">×</text>
-      </g>;
-    })}
-    {/* The front's empty height is closed with solid panels too; draw them so the 3D rack holds no surprise. */}
-    {plan.placements.filter(entry => entry.side === "front" && entry.file?.startsWith("Panel-") && !entry.blank).map((entry, i, fillers) => {
-      const y = top + (plan.height - entry.z - entry.units) * u;
-      return <g key={`filler-${i}`}>
-        <rect x="12" y={y + 1} width={width - 4} height={entry.units * u - 2} rx="2" className="rack-filler" />
-        <text x={10 + width / 2} y={y + entry.units * u / 2 + 3} className="rack-label rack-hint" textAnchor="middle">
-          {i === fillers.length - 1 ? `Solid panel ${entry.units}U · drop a device here` : `Solid panel ${entry.units}U`}</text>
-      </g>;
-    })}
-    {lineY !== false && <line x1="8" x2={12 + width} y1={lineY} y2={lineY} className="rack-drop-line" />}
-    <rect x="10" y={top + height + 2} width={width} height={top - 4} rx="2" className="rack-cap" />
-  </svg>;
-}
 
 // The id names the part in mcp/shared/minirack.js, so an assistant can find the code that generates it.
 function CopyPartId({ row }) {
@@ -162,29 +82,53 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const clearanceValid = numberValid(clearance, CLEARANCE);
   // The recipe is what the document keeps of this planner (design/BUILDERS.md): applying the 3D rack
   // stores it with the parts it made, and opening that document brings these settings back.
-  const recipe = { stack, fan, columns, shell, vents, cables, clearance: Number(clearance), material };
+  // mount and colors belong to the /rack builder; this panel keeps them as they came.
+  const [extras, setExtras] = useState({});
+  const recipe = { stack, fan, columns, shell, vents, cables, clearance: Number(clearance), material, ...extras };
   const [, setDocumentTick] = useState(0);
   useEffect(() => subscribe(() => setDocumentTick(tick => tick + 1)), [subscribe]);
   const doc = getDocument();
   const saved = recipeStatus(doc).filter(entry => entry.builder === "rack").at(-1) ?? null;
+  // Settings come from the document's recipe, or from the /rack builder page (a hand-off); either way
+  // they pass readRackRecipe, so a document from anywhere cannot load a shelf the planner does not know.
+  const load = input => {
+    const settings = readRackRecipe(input);
+    if (!settings) return false;
+    setHistory({ stack: settings.stack, past: [], future: [] });
+    setFan(settings.fan); setColumns(settings.columns); setShell(settings.shell); setVents(settings.vents);
+    setCables(settings.cables); setClearance(String(settings.clearance)); setMaterial(settings.material);
+    setExtras({ mount: settings.mount, colors: settings.colors });
+    setPreview(null);
+    return true;
+  };
   const loadedFor = useRef(null);
   useEffect(() => {
     if (loadedFor.current === doc.id) return;
     loadedFor.current = doc.id;
-    const settings = latestRecipe(doc, "rack")?.recipe;
-    if (!settings || !Array.isArray(settings.stack)) return;
-    // A document can come from anywhere: take its recipe only if every shelf is one the planner knows.
-    const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : DEVICES[entry?.id] && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= DEVICES[entry.id].perTray;
-    if (!settings.stack.every(known)) return;
-    setHistory({ stack: settings.stack, past: [], future: [] });
-    if (typeof settings.fan === "boolean") setFan(settings.fan);
-    if (typeof settings.columns === "string") setColumns(settings.columns);
-    if (SHELLS[settings.shell]) setShell(settings.shell);
-    if (VENT_STYLES[settings.vents]) setVents(settings.vents);
-    if (Number.isInteger(settings.cables)) setCables(settings.cables);
-    if (Number.isFinite(settings.clearance)) setClearance(String(settings.clearance));
-    if (MATERIALS[settings.material]) setMaterial(settings.material);
+    load(latestRecipe(doc, "rack")?.recipe);
   });
+  useEffect(() => {
+    const take = () => {
+      const handoff = takeOffered("rack");
+      if (!handoff) return;
+      const current = getDocument();
+      loadedFor.current = current.id; // the hand-off wins over the document's own recipe
+      if (!load(handoff.recipe)) { setStatus({ text: "The Rack builder sent settings this planner cannot read.", error: true }); return; }
+      const other = handoff.documentId && handoff.documentId !== current.id;
+      const has = latestRecipe(current, "rack");
+      setStatus({ error: false, text: other ? "Settings from the Rack builder, made for another design. Preview in 3D to add the rack to this one."
+        : has ? "Settings from the Rack builder. Preview in 3D, then update the rack." : "Settings from the Rack builder. Preview in 3D, then add the rack." });
+    };
+    take();
+    return onOffer(take);
+  }, []);
+  // Opens the /rack builder page on these settings, in this tab; the document is kept in this browser.
+  async function openBuilder() {
+    try {
+      const id = await putHandoff({ builder: "rack", recipe, documentId: doc.id, returnTo: location.pathname + location.search });
+      location.assign(`/rack?handoff=${encodeURIComponent(id)}`);
+    } catch (failure) { setStatus({ text: `The Rack builder could not open: ${failure.message}`, error: true }); }
+  }
   const partCount = status => saved?.parts.filter(part => part.status === status).length ?? 0;
   // Parts edited in CAD are kept on update unless the user resets them (design/BUILDERS.md).
   const edited = saved?.parts.filter(part => part.status === "detached")
@@ -400,6 +344,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
           <button type="button" className="ai-with-pictogram" aria-pressed={String(preview?.id === "rack")} disabled={busy || !!error || !clearanceValid} onClick={previewRack}><Labelled icon="box">3D rack</Labelled></button>
         </div>
         {preview && <button type="button" className="ai-template-primary ai-with-pictogram" disabled={busy} onClick={addTray}><Labelled icon="add">{preview.id === "rack" ? (preview.rebuild ? "Update rack in document" : "Add rack to document") : preview.name ? `Add ${preview.noun ?? "shell"} to document` : "Add tray to document"}</Labelled></button>}
+        <button type="button" className="ai-with-pictogram" disabled={busy} onClick={openBuilder} title="Open these settings in the Rack builder page"><Labelled icon="group">Rack builder</Labelled></button>
         <div className="bin-view-switch" role="group" aria-label="Stack history">
           <button type="button" className="ai-with-pictogram" title="Undo stack change (⌘Z)" disabled={busy || !history.past.length} onClick={undo}><Labelled icon="undo">Undo</Labelled></button>
           <button type="button" className="ai-with-pictogram" title="Redo (⌘⇧Z)" disabled={busy || !history.future.length} onClick={redo}><Labelled icon="redo">Redo</Labelled></button>

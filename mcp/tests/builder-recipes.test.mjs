@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { attachRecipe, latestRecipe, MAX_RECIPES, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "../browser/plans/builder-recipes.js";
 import { compileMcpModel } from "../browser/plans/models.js";
-import { assemblyFiles, planRack, rackAssemblyPlan } from "../shared/minirack.js";
+import { assemblyFiles, DEFAULT_STACK, planRack, rackAssemblyPlan, readRackRecipe } from "../shared/minirack.js";
 
 const doc = () => ({
   id: "d1",
@@ -138,4 +138,14 @@ test("instances of an edited, kept definition point at the kept body", () => {
   assert.ok(instances.length >= 3);
   assert.ok(instances.every(body => next.bodies.some(entry => entry.id === body.node.definitionBodyId)));
   assert.ok(instances.filter(body => body.name === "Structure-Col-4U").every(body => body.node.definitionBodyId === column.id));
+});
+
+test("rack settings from a page or document are validated before the planner sees them", () => {
+  assert.deepEqual(readRackRecipe({ stack: DEFAULT_STACK }).stack, DEFAULT_STACK);
+  const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], shell: "plywood", cables: 9, vents: "honeycomb", fan: false });
+  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "auto", shell: "mono", vents: "honeycomb", cables: 1, clearance: 0.6, material: "petg",
+    mount: "screws", colors: { body: "#8e959d", strip: "#f2f2f2", pattern: "#ff6a13" } });
+  assert.deepEqual(readRackRecipe({ stack: [], mount: "magnets", colors: { body: "#1D1D1F", strip: "red" } }).colors, { body: "#1D1D1F", strip: "#f2f2f2", pattern: "#ff6a13" });
+  for (const bad of [null, {}, { stack: "x" }, { stack: [{ id: "toaster", devices: 1 }] }, { stack: [{ id: "rpi4b", devices: 3 }] }, { stack: [{ id: "blank", units: 2 }] }])
+    assert.equal(readRackRecipe(bad), null);
 });

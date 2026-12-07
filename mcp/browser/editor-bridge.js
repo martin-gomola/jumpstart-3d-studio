@@ -13,7 +13,8 @@ import { componentLinkError } from "../../src/components.js";
 import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
-import { attachRecipe, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
+import { attachRecipe, BUILDERS, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
+import { offerRecipe, takeHandoff } from "./builder-handoff.js";
 import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
@@ -1024,6 +1025,20 @@ export function initMcp(app) {
   const templates = initTemplatePanel({ request: localRequest, subscribe: listener => store.on(listener), createPreviewView,
     getDocument: () => store.doc, getRevision: currentRevision });
   const openWorkspace = view => { templates?.show(view); workspace.open(); };
+  // Arriving from a builder page (/rack): take its hand-off, drop the id from the address, and open
+  // that builder's panel on the sent settings. Nothing is applied until the user previews and adds.
+  {
+    const address = new URL(location.href), builder = address.searchParams.get("builder"), handoffId = address.searchParams.get("handoff");
+    if (builder && handoffId) {
+      address.searchParams.delete("builder"); address.searchParams.delete("handoff");
+      history.replaceState(history.state, "", address.pathname + address.search + address.hash);
+      void takeHandoff(handoffId).then((handoff) => {
+        if (!handoff || handoff.builder !== builder || !BUILDERS.includes(builder)) { app.toast("That Rack builder hand-off has expired; open the builder again."); return; }
+        offerRecipe(handoff);
+        openWorkspace(builder);
+      }, (error) => app.toast(`The builder hand-off could not be read: ${error.message}`));
+    }
+  }
   const parameterHost = document.createElement("div");
   parameterHost.id = "model-params-root";
   document.getElementById("viewport").append(parameterHost);
