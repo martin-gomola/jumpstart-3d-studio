@@ -72,6 +72,8 @@ New and reworked product UI uses React (`*.jsx`, pinned builds in
 `third_party/react*`). Keep draft logic in plain modules without DOM access.
 React owns its mount subtree; do not mutate its children from DOM code.
 
-UI changes use the shared tokens in `mcp/tokens/ai-status.json` and the app's
-CSS variables. Do not introduce emoji, native `<select>` elements, or
-one-sided colored borders in new UI.
+UI follows [DESIGN.md](DESIGN.md): our own minimal design, taken from
+`design/minirack-mockup.html`, for the Builders and the Maker workspace. Do not
+fall back to the editor's JumpStart styles or `mcp/tokens/ai-status.json` for
+new or reworked screens. No emoji, native `<select>` elements, or one-sided
+colored borders.

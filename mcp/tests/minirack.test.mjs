@@ -14,7 +14,7 @@ import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
-import { M3_SNAP_SEAT_FILE } from "../shared/minirack.js";
+import { M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
 import { CAPS, CORNER_COLUMN_PART, M4_SNAP_FRAME } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
@@ -197,7 +197,8 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
   for (const panel of boxes["Panel-2U-Solid"]) assert.ok(panel.lo[2] >= 25 && panel.hi[2] <= 203.6, JSON.stringify(panel));
   // The Mac Mini is deeper than the starter floor, so its tray grows backwards and must still be one solid.
-  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 134.02]]) {
+  // The Mac Mini needs a floor extension, so its depth follows the fit: the device plus 2 × TRAY_FIT and the walls.
+  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 132.82 + 2 * TRAY_FIT]]) {
     const doc = { id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: { ...assets, [assetId]: { kind: "step", name: STARTER_TRAY.file, data: "" } } };
     const compiled = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }));
     assert.equal(compiled.createdBodyIds.length, 1, id);
@@ -213,7 +214,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(Math.abs(size[2] - DEVICES[id].units * 44.5) < 0.6, `${id} tray height: ${size}`);
     // The stop fillets add material at the wall roots and no overhang: floor down, the tray hangs
     // exactly as much as it does without them.
-    const plain = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }, 0.6, { gussets: false }));
+    const plain = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }, undefined, { gussets: false }));
     const bare = plain.document.bodies.find(entry => entry.id === plain.createdBodyIds[0]);
     const [without] = kernel.buildBodies([{ id: `${id}-plain`, rev: `${id}-plain`, node: kernel.resolveNode(bare.node, plain.document) }]);
     const volume = m => Math.abs(inspectTriangleMesh(m).signedVolume);
@@ -223,13 +224,16 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(volume(result.mesh) - volume(without.mesh) > fillets * 0.9, `${id} fillets add ${volume(result.mesh) - volume(without.mesh)} mm³`);
     const overhang = m => inspectPrintability(m).overhangArea;
     assert.ok(overhang(result.mesh) <= overhang(without.mesh) + 0.5, `${id} fillets overhang ${overhang(result.mesh)} vs ${overhang(without.mesh)} mm²`);
-    // print-design, wall roots: the inner face of each stop has its gusset too, inside the clearance.
-    // 0.1 mm over the floor it reaches gi - 0.1 into the device's space, and 0.1 under gi it is gone.
+    // print-design, wall roots: the inner face of each stop has its gusset too, inside the clearance,
+    // when the fit leaves room for one (INNER_GUSSET). 0.1 mm over the floor it reaches gi - 0.1 into
+    // the device's space, and 0.1 over gi it is gone. At the default 0.1 mm per side there is no room:
+    // the inner face stands square from the floor up, the waiver the plan documents.
     const placed = { vertices: result.mesh.vertices, triangles: result.mesh.triangles, matrix: body.m };
-    const half = DEVICES[id].size[0] / 2 + 0.6, gi = innerGusset(0.6), floor = STARTER_TRAY.floorTop;
-    const frontStop = STARTER_TRAY.front + TRAY_WALL + 0.6 + 6;
+    const half = DEVICES[id].size[0] / 2 + TRAY_FIT, gi = innerGusset(TRAY_FIT), floor = STARTER_TRAY.floorTop;
+    const frontStop = STARTER_TRAY.front + TRAY_WALL + TRAY_FIT + 6;
     const edgeAt = z => sampleSolidIntervals(placed, { axis: "x", point: [0, frontStop, z] }).intervals.find(([a, b]) => a < -half && b > -half - 1)?.[1];
-    assert.ok(gi === 0.5 && Math.abs(edgeAt(floor + 0.1) - (-half + gi - 0.1)) < 0.02, `${id} inner gusset edge ${edgeAt(floor + 0.1)} for face ${-half}`);
+    if (gi) assert.ok(Math.abs(edgeAt(floor + 0.1) - (-half + gi - 0.1)) < 0.02, `${id} inner gusset edge ${edgeAt(floor + 0.1)} for face ${-half}`);
+    else assert.ok(Math.abs(edgeAt(floor + 0.1) + half) < 0.02, `${id} square inner face at the floor ${edgeAt(floor + 0.1)} for face ${-half}`);
     assert.ok(Math.abs(edgeAt(floor + gi + 0.1) + half) < 0.02, `${id} stop face above the gusset ${edgeAt(floor + gi + 0.1)}`);
     // The front lips are cut away by the face window above the floor, so they need no gusset. A
     // closed face (the supply) has no window: there the plate itself stands in front of them.

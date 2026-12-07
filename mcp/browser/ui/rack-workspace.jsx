@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { MATERIALS, PRINT, CALIBRATION, calibrationPlan, readRackRecipe, DEFAULT_STACK, rackPrintName, notchCoverPlan, DEVICES, STARTER_TRAY, grommetPlan, INLAY_NAME, LID_GRILLE, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
+import { MATERIALS, PRINT, readRackRecipe, DEFAULT_STACK, TRAY_FIT, rackPrintName, notchCoverPlan, DEVICES, STARTER_TRAY, grommetPlan, INLAY_NAME, assemblyFiles, bevelledPlan, chamferedPlan, columnPrintPlan, cornerStripPrintPlan, panelPlan, passthroughPlan, planRack, rackAssemblyPlan, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
-import { columnFiles, M3_SNAP_SEAT_FILE, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
-import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, MINIRACK_PARTS, SOCKET } from "../../shared/minirack-structure.js";
+import { columnFiles, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
+import { CAP_FILE, M4_SNAP_FRAME, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
 import { onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 
-const CLEARANCE = { min: 0, max: 3, step: 0.1 };
+const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
 function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); return MATERIALS[id] ? id : "petg"; } catch { return "petg"; } }
 
@@ -34,11 +34,12 @@ function TrayPreview({ preview, createPreviewView }) {
 }
 
 // The editor's Mini rack panel manages the rack's parts: each one on its own for a closer look or an
-// agent's edit, the whole rack into the document, edited parts, fits and test prints. What goes in the
+// agent's edit, the whole rack into the document, edited parts and the tray fit. What goes in the
 // rack (devices, shelves, walls, colours) is planned in the Rack builder at /rack (design/BUILDERS.md).
 export function RackWorkspace({ hidden, request, getRevision, getDocument, subscribe, createPreviewView }) {
   const [settings, setSettings] = useState(() => readRackRecipe({ stack: DEFAULT_STACK }));
-  const [clearance, setClearance] = useState("0.6");
+  // The tray fit as people think of it: the total around a device. Plans take half of it per side.
+  const [clearance, setClearance] = useState(String(TRAY_FIT * 2));
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -46,16 +47,14 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // An error shows at the top of the sidebar; bring it into view when it comes from a part further down.
   useEffect(() => { if (status.error) document.getElementById("rack-status")?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [status]);
   const [filament, setFilament] = useState(null);
-  const [tests, setTests] = useState(["fit"]); // the cheap material gauge first; the part tests are opt-in
   const [material, setMaterial] = useState(loadMaterial);
   PRINT.material = material; // every plan built from this render sizes its fits for this filament
-  const pickMaterial = id => { try { localStorage.setItem(MATERIAL_KEY, id); } catch {} setMaterial(id); };
   // Read fresh each render: Printer & settings writes it to the same storage key.
   const plan = planRack({ ...settings, printArea: savedPrintArea(globalThis.localStorage) });
-  const clearanceValid = numberValid(clearance, CLEARANCE);
+  const clearanceValid = numberValid(clearance, CLEARANCE), perSide = Number(clearance) / 2;
   // The recipe is what the document keeps (design/BUILDERS.md): applying the 3D rack stores it with
   // the parts it made. Fit clearance and material are set here; the rest comes from the Rack builder.
-  const recipe = { ...settings, clearance: Number(clearance), material };
+  const recipe = { ...settings, clearance: perSide, material };
   const [, setDocumentTick] = useState(0);
   useEffect(() => subscribe(() => setDocumentTick(tick => tick + 1)), [subscribe]);
   const doc = getDocument();
@@ -65,7 +64,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const load = input => {
     const next = readRackRecipe(input);
     if (!next) return false;
-    setSettings(next); setClearance(String(next.clearance)); setMaterial(next.material); setPreview(null);
+    setSettings(next); setClearance(String(Math.round(next.clearance * 2 * 1000) / 1000)); setMaterial(next.material); setPreview(null);
     return true;
   };
   const loadedFor = useRef(null);
@@ -114,7 +113,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const files = [STARTER_TRAY.file, ...trayFacePanels(id).map(panel => `${panel.file}.step`)];
       const importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const plan = trayPlan(id, ids, Number(clearance));
+      const plan = trayPlan(id, ids, perSide);
       const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(`tray-${id}`) }, expectedRevision: getRevision(), includeImage: false, importAssets });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -128,7 +127,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     if (busy || !clearanceValid) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
-      const plan = notchCoverPlan(cover.device, Number(clearance));
+      const plan = notchCoverPlan(cover.device, perSide);
       const result = await request("preview_model", { plan: { ...plan, name: rackPrintName(cover.id) }, expectedRevision: getRevision(), includeImage: false });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: result.bodies[0].id, mesh: true });
@@ -178,51 +177,13 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     } catch (failure) { setStatus({ text: failure.message, error: true }); }
     finally { setBusy(false); }
   }
-  async function buildTestPlate() {
-    // The foot test cuts the floor and cap, the joint test the cap; the others only need the column.
-    const files = [`${COLUMN_4U_FILE}.step`, ...(tests.includes("feet") ? ["Top-Panel-Slots.step"] : []), ...(tests.includes("lid") ? [`${LID_GRILLE.file}.step`] : []), ...(tests.includes("feet") || tests.includes("joint") ? [`${CAP_FILE}.step`] : []), ...(tests.includes("joint") ? [M3_SNAP_SEAT_FILE] : [])];
-    const importAssets = await Promise.all(files.map(partAsset));
-    const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-    // Send only the files the plan imports: the server refuses import bytes no operation uses
-    // (the fit gauge, tolerance plate and connector coupon import nothing).
-    const plan = calibrationPlan(ids, tests), used = new Set(plan.operations.filter(op => op.type === "import").map(op => op.assetId));
-    const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, importAssets: importAssets.filter(asset => used.has(asset.assetId)) });
-    if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
-    for (const body of result.bodies.filter(entry => entry.name !== INLAY_NAME)) {
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
-      if (!onePiece(inspection.meshValidation)) throw new Error(`${body.name} did not come out as one connected part.`);
-    }
-    return { id: "calibration", previewId: result.previewId, name: "Test prints", noun: "test prints", count: result.bodies.length };
-  }
-  async function previewTests() {
-    if (busy || !tests.length) return;
-    setBusy(true); setPreview(null); setStatus({ text: "", error: false });
-    try {
-      const plate = await buildTestPlate();
-      setPreview(plate);
-      setStatus({ text: `Plate preview: ${plate.count} ${plate.count === 1 ? "test piece" : "test pieces"}.`, error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
-    finally { setBusy(false); }
-  }
-  // Adds the plate to the document; the user opens it in the slicer themselves.
-  async function addTests() {
-    if (busy || !tests.length) return;
-    setBusy(true); setStatus({ text: "", error: false });
-    try {
-      const plate = preview?.id === "calibration" ? preview : await buildTestPlate();
-      const applied = await request("apply_model", { previewId: plate.previewId });
-      setPreview(null);
-      setStatus({ text: `Added ${applied.bodyIds.length} ${applied.bodyIds.length === 1 ? "test piece" : "test pieces"}.`, error: false });
-    } catch (failure) { setStatus({ text: failure.message, error: true }); }
-    finally { setBusy(false); }
-  }
   async function previewRack() {
     if (busy || error || !clearanceValid) return;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents: settings.vents });
+      const assembly = rackAssemblyPlan(plan, ids, perSide, { vents: settings.vents });
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets,
         recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
@@ -302,7 +263,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         </section>
         {!error && <section className="rm-card" aria-label="Parts">
           <h2>Parts <small>Click one to see it alone</small></h2>
-          <NumberField id="rack-clearance" label="Tray fit clearance per side (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
+          <NumberField id="rack-clearance" label="Tray fit, total around a device (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
             invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
           <p className="rm-note">Measure devices before printing their trays. Copy a part's id to hand it to an agent.</p>
           {partGroups.filter(group => group.rows.length).map(group => <div key={group.title}>
@@ -317,25 +278,6 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
             </ul>
           </div>)}
         </section>}
-        <section className="rm-card" aria-label="Test prints">
-          <h2>Test prints <small>One plate, no supports</small></h2>
-          <div className="rm-seg" role="group" aria-label="Filament">
-            {Object.entries(MATERIALS).map(([id, entry]) => <button key={id} type="button" aria-pressed={String(material === id)} disabled={busy}
-              onClick={() => change(() => pickMaterial(id))}>{entry.name}</button>)}
-          </div>
-          <p className="rm-note">In {MATERIALS[material].name} the corner strip and lid accent use {MATERIALS[material].slide.toFixed(3)} mm clearance per side. The 4U column's lower seat is {SOCKET.bottom4U} mm thick.</p>
-          <ul className="rm-tests">
-            {Object.entries(CALIBRATION).map(([id, test]) => <li key={id}><label>
-              <input type="checkbox" checked={tests.includes(id)} disabled={busy}
-                onChange={event => change(() => setTests(old => event.target.checked ? [...old, id] : old.filter(entry => entry !== id)))} />
-              <span><b>{test.name}</b>{test.note}</span>
-            </label></li>)}
-          </ul>
-          <div className="rm-actions">
-            <button type="button" className="rm-btn" aria-pressed={String(preview?.id === "calibration")} disabled={busy || !tests.length} onClick={previewTests}>Preview plate</button>
-            <button type="button" className="rm-btn rm-primary" disabled={busy || !tests.length} onClick={addTests}>Add to document</button>
-          </div>
-        </section>
       </aside>
       <SidebarRail open={sidebarOpen} sidebar="rack-sidebar" onOpen={() => setSidebarOpen(true)} />
     </div>

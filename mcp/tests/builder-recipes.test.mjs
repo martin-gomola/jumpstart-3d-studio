@@ -168,7 +168,7 @@ test("instances of an edited, kept definition point at the kept body", () => {
 test("rack settings from a page or document are validated before the planner sees them", () => {
   assert.deepEqual(readRackRecipe({ stack: DEFAULT_STACK }).stack, DEFAULT_STACK);
   const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], shell: "plywood", cables: 9, vents: "honeycomb", fan: false });
-  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "auto", shell: "mono", vents: "honeycomb", cables: 1, clearance: 0.6, material: "petg",
+  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "auto", shell: "mono", vents: "honeycomb", cables: 1, clearance: 0.1, material: "petg",
     mount: "screws", colors: { body: "#8e959d", strip: "#f2f2f2", pattern: "#ff6a13" } });
   assert.deepEqual(readRackRecipe({ stack: [], mount: "magnets", colors: { body: "#1D1D1F", strip: "red" } }).colors, { body: "#1D1D1F", strip: "#f2f2f2", pattern: "#ff6a13" });
   for (const bad of [null, {}, { stack: "x" }, { stack: [{ id: "toaster", devices: 1 }] }, { stack: [{ id: "rpi4b", devices: 3 }] }, { stack: [{ id: "blank", units: 2 }] }])

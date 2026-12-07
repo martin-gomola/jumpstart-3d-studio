@@ -2,7 +2,7 @@
 // for the front, sides, back and lid, and CSS boxes for the 3D view. Plain functions, no DOM: the
 // page puts the strings into its own containers. What is drawn comes from planRack: `shelves` from
 // its levels, the walls from its placements, so the picture and the generated parts agree.
-import { DEVICES, faceWindowWidth } from "../../shared/minirack.js";
+import { DEVICES, TRAY_FIT, faceWindowWidth } from "../../shared/minirack.js";
 
 export const U = 44.5;
 
@@ -210,9 +210,9 @@ export function rackDrawing({ height, shelves, placements, view }) {
     return panel(z0, 0.5, out);
   }
   function flexTray(z0) {
-    // Generated tray: the device window (107.16 + 2 × 0.6 clearance + 0.4) runs out of the top edge,
+    // Generated tray: the device window (107.16 + 2 × TRAY_FIT + 0.4) runs out of the top edge,
     // and a clip-in notch cover closes it from 0.5 mm above the device to the top.
-    const w = 108.76, coverBottom = 2.6 + 21.17 + 0.5, topZ = U - 0.05;
+    const w = faceWindowWidth("flexMini", TRAY_FIT), coverBottom = 2.6 + 21.17 + 0.5, topZ = U - 0.05;
     let out = r(-w / 2, y(z0 + coverBottom), w, coverBottom - 2.4, "var(--cavity)");
     out += r(-53.58, y(z0 + 2.6 + 21.17), 107.16, 21.17, "var(--device)", 'rx="2.2"');
     for (let i = 0; i < 5; i++) { const x = -44 + i * 15.6; out += r(x, y(z0 + 19.5), 13, 11.5, "var(--metal)", 'rx=".6"') + r(x + 2.2, y(z0 + 16.2), 8.6, 6.5, "var(--cavity)", 'rx=".4"'); }
@@ -224,7 +224,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
   }
   // Any other generated tray (Mac Mini, ZBOX): the device's face in its window, standing on the 2.6 mm floor.
   function deviceTray(z0, entry) {
-    const [w, , h] = DEVICES[entry.id].size, win = faceWindowWidth(entry.id, 0.6);
+    const [w, , h] = DEVICES[entry.id].size, win = faceWindowWidth(entry.id, TRAY_FIT);
     const out = r(-win / 2, y(z0 + Math.min(entry.units * U - 3, 2.6 + h + 1)), win, Math.min(entry.units * U - 5.6, h + 1), "var(--cavity)")
       + r(-w / 2, y(z0 + 2.6 + h), w, h, "var(--device)", 'rx="3"') + `<circle cx="${w / 2 - 8}" cy="${y(z0 + 2.6 + h / 2)}" r="1" fill="var(--green)"/>`;
     return panel(z0, entry.units, out);

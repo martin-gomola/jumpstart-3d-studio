@@ -723,3 +723,14 @@
 .ai-setup-panel .rack-manager .rm-part-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-setup-panel .rack-manager .rm-title { flex: 1; }
 .ai-setup-panel .rack-manager .rm-bar .rm-actions { flex: none; flex-wrap: nowrap; }
+
+/* Checkboxes (DESIGN.md): 18 px, 5 px corners, a fine outline; checked fills blue with a white tick. */
+:root:not([data-ui="contrast"]) .ai-setup-panel input[type="checkbox"] {
+  appearance: none; flex: none; inline-size: 18px; block-size: 18px; min-block-size: 0; margin: 0; padding: 0;
+  border: 1.5px solid var(--ink-3); border-radius: 5px; background: var(--panel) center / 12px 12px no-repeat; cursor: pointer; }
+:root:not([data-ui="contrast"]) .ai-setup-panel input[type="checkbox"]:checked {
+  border-color: var(--accent); background-color: var(--accent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:root:not([data-ui="contrast"]) .ai-setup-panel input[type="checkbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-template-field:has(input[type="checkbox"]) { gap: 10px; font-size: 13px; }

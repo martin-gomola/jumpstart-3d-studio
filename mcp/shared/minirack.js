@@ -136,6 +136,9 @@ export function stackSorted(stack) {
 }
 
 // The stack a new rack starts with: supply, switch, four Pis, and a half-U blank between the Pi trays.
+// A device tray's fit around the device: 0.2 mm in total, 0.1 mm per side (confirmed by the user on
+// printed trays, 2026-12-07). Plans take it per side; the UI shows the total.
+export const TRAY_FIT = 0.1;
 export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 0.5 }, { at: 3 });
 
 // Rack builder settings from outside (a document, the /rack page): the validated settings, or null
@@ -153,7 +156,7 @@ export function readRackRecipe(input) {
     shell: pick(input.shell, v => Object.hasOwn(SHELLS, v), "mono"),
     vents: pick(input.vents, v => Object.hasOwn(VENT_STYLES, v), VENT.style),
     cables: pick(input.cables, v => Number.isInteger(v) && v >= 1 && v <= CABLE.max, 1),
-    clearance: pick(input.clearance, v => Number.isFinite(v) && v >= 0 && v <= 3, 0.6),
+    clearance: pick(input.clearance, v => Number.isFinite(v) && v >= 0 && v <= 3, TRAY_FIT),
     material: pick(input.material, v => Object.hasOwn(MATERIALS, v), "petg"),
     // Kept with the recipe for the Rack builder; the generated parts do not use them yet.
     mount: pick(input.mount, v => v === "screws" || v === "magnets", "screws"),
@@ -503,6 +506,8 @@ export const GUSSET = lines(4);
 // print-design, wall roots: the inner face takes the device's push, so it gets a gusset too, as big
 // as the tray clearance allows: `gap` short of it, so the device never touches it, at most `max`.
 // Under `min` (a clearance below 0.5 mm) it is left out: too small to strengthen the root.
+// At the default TRAY_FIT (0.1 mm per side) the device leaves no room, so the inner faces stay square
+// (print-design rule waived: no gap to put it in); the outer side, rail and back gussets still carry the roots.
 export const INNER_GUSSET = { max: 1, gap: 0.1, min: 0.4 };
 export const innerGusset = clearance => {
   const size = Math.round(Math.min(INNER_GUSSET.max, clearance - INNER_GUSSET.gap) * 1000) / 1000;
@@ -511,7 +516,7 @@ export const innerGusset = clearance => {
 // The tray stops, 4 lines. A floor extension's rails reach this far onto the stock floor.
 export const TRAY_WALL = lines(4), TRAY_SPLICE = 15;
 
-export function trayPlan(id, assetIds, clearance = 0.6, { prefix = "", offset = [0, 0, 0], chamfer = true, gussets = true } = {}) {
+export function trayPlan(id, assetIds, clearance = TRAY_FIT, { prefix = "", offset = [0, 0, 0], chamfer = true, gussets = true } = {}) {
   const asset = file => { const found = assetIds?.[`${file}.step`]; if (!found) throw new Error(`Missing ${file}.step.`); return found; };
   const device = DEVICES[id];
   if (!device?.generated) throw new Error("This device uses a stock Microlab tray.");
@@ -642,7 +647,7 @@ export function coverSize(id) {
   return { bottom, top, height };
 }
 
-export function notchCoverPlan(id, clearance = 0.6, { prefix = "", offset = [0, 0, 0] } = {}) {
+export function notchCoverPlan(id, clearance = TRAY_FIT, { prefix = "", offset = [0, 0, 0] } = {}) {
   const size = coverSize(id);
   if (!size) throw new Error(`${DEVICES[id]?.name ?? id} leaves no gap to cover.`);
   const c = COVER, front = STARTER_TRAY.front, depth = FRAME.panel;
@@ -1485,11 +1490,11 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
 // which slides the column's whole length; `seat`, the tightest it can be pressed into, sizes the column
 // sleeves, 19 mm in a cap and put together once. `measured` stays false until a gauge printed in it says so.
 export const MATERIALS = {
-  // X2D 0.4, Bambu PETG Basic at 245 C: the key slid into groove 2 (0.075) on the first try but felt
-  // loose, and pressed into groove 1 (0.05), where it holds the firmest; 0.06 between them for sliding.
-  petg: { name: "PETG", slide: 0.06, seat: 0.05, measured: true },
-  // X2D 0.4, PLA: the key went into groove 1 (0.05) on the first try and sits well.
-  pla: { name: "PLA", slide: 0.05, seat: 0.05, measured: true },
+  // Sliding fit (corner strip in the column groove, lid accent): 0.2 mm in total, 0.1 mm per side,
+  // confirmed by the user on printed parts (2026-12-07). The first dovetail gauge pointed lower (PETG
+  // 0.05 to 0.075, PLA 0.05 per side); the seat fits keep those gauge values.
+  petg: { name: "PETG", slide: 0.1, seat: 0.05, measured: true },
+  pla: { name: "PLA", slide: 0.1, seat: 0.05, measured: true },
   plaPlus: { name: "PLA+", slide: 0.1, seat: 0.1, measured: false },
 };
 // ponytail: one material for the whole module, set before building plans; pass it into each plan
@@ -2208,7 +2213,7 @@ export const DEVICE_HOLES = {
 // by eye and measured: generated trays put it on the floor against the front stops, the dual Pi
 // tray on its standoffs, the fan under the lid's grille. Boxes, not models: ports and heat sinks
 // are not drawn, but the screw holes are. `room` is how many primitives the rest of the plan left.
-export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
+export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
   const primitives = [], operations = [], half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const box = (id, name, [w, d, h], [x, y, z]) => primitives.push({ id, name, kind: "box", parameters: { w, d, h }, position: [x, y, z] });
@@ -2262,7 +2267,7 @@ export function deviceDummies(plan, clearance = 0.6, room = Infinity) {
   return primitives.length <= room ? { primitives, operations } : { primitives: [], operations: [], skipped: primitives.length };
 }
 
-export function rackAssemblyPlan(plan, assetIds, clearance = 0.6, { devices = false, vents = VENT.style } = {}) {
+export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices = false, vents = VENT.style } = {}) {
   if (plan.errors.length || !plan.column) throw new Error(plan.errors[0] || "Choose columns first.");
   const asset = file => { const id = assetIds[`${file}.step`]; if (!id) throw new Error(`Missing ${file}.step.`); return id; };
   const operations = [], primitives = [], sketches = [], features = [];
