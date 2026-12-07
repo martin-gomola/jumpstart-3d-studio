@@ -86,7 +86,7 @@ const applyRack = (stack, base, recipeId, reset) => {
   // The bridge builds these patterns on bodies after preview: every target must be in the document.
   for (const pattern of [...compiled.pendingHolePatterns, ...compiled.pendingFeaturePatterns])
     assert.ok(compiled.document.bodies.some(body => body.id === pattern.bodyId), `pattern target ${pattern.bodyId} exists`);
-  return attachRecipe(compiled.document, recipe, compiled.createdBodyIds, kept);
+  return attachRecipe(compiled.document, recipe, compiled.createdBodyIds, kept, compiled.partKeys ?? null);
 };
 const byName = (d, name) => d.bodies.filter(body => body.name === name);
 
@@ -100,6 +100,31 @@ test("rebuilding an unchanged rack keeps every body id and what the user set on 
   assert.equal(again.builderRecipes.length, 1);
   assert.ok(recipeStatus(again)[0].parts.every(part => part.status === "owned"));
   assert.equal(again.sketches.length, first.sketches.length, "no orphan sketches");
+});
+
+test("a renamed, moved part stays owned and keeps its id over several updates", () => {
+  let d = applyRack(STACK); const id = d.builderRecipes[0].id;
+  const lid = byName(d, "Top-Panel-Fan-120")[0];
+  Object.assign(lid, { name: "My lid", color: "#ff8800" }); lid.m[12] = 30;
+  for (let update = 1; update <= 3; update++) {
+    d = applyRack(STACK, d, id);
+    const now = d.bodies.find(body => body.id === lid.id);
+    assert.ok(now, `update ${update}: the lid keeps its body id`);
+    assert.deepEqual([now.name, now.color, now.m[12]], ["My lid", "#ff8800", 30], `update ${update}: what the user set stays`);
+    assert.equal(d.bodies.filter(body => body.name === "Top-Panel-Fan-120").length, 0, `update ${update}: no fresh copy beside it`);
+  }
+  assert.ok(recipeStatus(d)[0].parts.every(part => part.status === "owned"));
+});
+
+test("an edited part stays alone over several updates, with no fresh copy beside it", () => {
+  let d = applyRack(STACK); const id = d.builderRecipes[0].id;
+  const cap = byName(d, "Structure-Cap-v2")[0];
+  cap.name = "My cap"; cap.node = { t: "fillet", r: 1, base: cap.node };
+  for (let update = 1; update <= 3; update++) {
+    d = applyRack(STACK, d, id);
+    assert.equal(byName(d, "Structure-Cap-v2").length + byName(d, "My cap").length, 2, `update ${update}: two caps, the edited one and the other`);
+    assert.equal(recipeStatus(d)[0].parts.find(part => part.bodyId === cap.id).status, "detached");
+  }
 });
 
 test("a part edited in CAD survives a rebuild; reset replaces it", () => {

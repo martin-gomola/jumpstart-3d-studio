@@ -704,7 +704,7 @@ export function initMcp(app) {
     const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds);
     const kept = rebuild ? mergeRebuild(compiled, rebuild) : [];
     const result = await previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
-    if (recipe && previews.has(result.previewId)) Object.assign(previews.get(result.previewId), { recipe, keptParts: kept });
+    if (recipe && previews.has(result.previewId)) Object.assign(previews.get(result.previewId), { recipe, keptParts: kept, partKeys: compiled.partKeys ?? null });
     if (rebuild) result.rebuild = { kept: kept.length, removed: kept.filter((part) => part.removed).length };
     return result;
   }
@@ -765,7 +765,7 @@ export function initMcp(app) {
     }
     const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
-    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts);
+    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts, preview.partKeys);
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);

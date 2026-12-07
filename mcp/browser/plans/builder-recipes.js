@@ -57,14 +57,17 @@ export function partKeys(document, bodyIds) {
 }
 
 // Stores the recipe and takes ownership of bodyIds. A recipe with the same id is replaced. kept are
-// parts carried over from a rebuild as they were (edited in CAD), with their old fingerprints.
-export function attachRecipe(document, recipe, bodyIds, kept = []) {
+// parts carried over from a rebuild as they were (edited in CAD), with their old fingerprints. keys
+// are the bodies' generated part keys when a rebuild already worked them out (mergeRebuild): after a
+// rebuild a body wears the user's name and position, so its key must not be read from it again.
+export function attachRecipe(document, recipe, bodyIds, kept = [], keys = null) {
   const others = (document.builderRecipes || []).filter((entry) => entry.id !== recipe.id);
   if (others.length >= MAX_RECIPES) throw new Error(`At most ${MAX_RECIPES} builder recipes are kept in one document`);
   const missing = bodyIds.find((bodyId) => !document.bodies.some((entry) => entry.id === bodyId));
   if (missing) throw new Error(`Body ${missing} is not in the document`);
-  const keys = partKeys(document, bodyIds);
-  const parts = bodyIds.map((bodyId, i) => ({ bodyId, key: keys[i], shape: shapeFingerprint(document, bodyId) }));
+  if (keys && keys.length !== bodyIds.length) throw new Error("Part keys must match the bodies one to one");
+  const generated = keys ?? partKeys(document, bodyIds);
+  const parts = bodyIds.map((bodyId, i) => ({ bodyId, key: generated[i], shape: shapeFingerprint(document, bodyId) }));
   document.builderRecipes = [...others, { ...structuredClone(recipe), parts: [...parts, ...structuredClone(kept)] }];
   return document;
 }
@@ -98,7 +101,7 @@ export function prepareRebuild(document, recipeId, reset = []) {
   return { document: next, replaced, kept };
 }
 
-// Step 2 of 2, on the compiled plan: a new part that matches a replaced one takes over its body id and
+// Step 2 of 2, on the compiled plan (it sets compiled.partKeys, for attachRecipe): a new part that matches a replaced one takes over its body id and
 // what the user set on it (name, colour, visibility, role, position); one that matches a kept, edited
 // part is dropped, and references to it point at the kept body. Returns the kept parts for the record,
 // each marked removed when the new plan no longer makes it.
@@ -128,7 +131,10 @@ export function mergeRebuild(compiled, { replaced, kept }) {
   // The builder record owns these parts; a plan record for the same bodies would claim them twice.
   doc.mcpModels = (doc.mcpModels || []).filter((model) => model.id !== compiled.modelId);
   const live = (ids) => ids.map((bodyId) => remap.get(bodyId) ?? bodyId).filter((bodyId) => !kept.some((part) => part.bodyId === bodyId));
-  compiled.createdBodyIds = live(compiled.createdBodyIds);
+  // Each part keeps the key its generated body had, read before the user's name and position went on.
+  const owned = compiled.createdBodyIds.map((bodyId, i) => [bodyId, keys[i]]).filter(([bodyId]) => !dropped.has(bodyId));
+  compiled.createdBodyIds = owned.map(([bodyId]) => remap.get(bodyId) ?? bodyId);
+  compiled.partKeys = owned.map(([, key]) => key);
   compiled.affectedBodyIds = live(compiled.affectedBodyIds || []);
   for (const [feature, ids] of Object.entries(compiled.featureBodyIds || {})) compiled.featureBodyIds[feature] = Array.isArray(ids) ? ids.map((id) => remap.get(id) ?? id) : remap.get(ids) ?? ids;
   const made = new Set(keys);
