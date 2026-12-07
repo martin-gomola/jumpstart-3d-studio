@@ -7,6 +7,7 @@ import { savedPrintArea } from "../../shared/print-area.js";
 import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
 import { columnFiles, M3_SNAP_SEAT_FILE, m3SnapFramePlan, m4SnapFramePlan } from "../../shared/minirack.js";
 import { CAP_FILE, COLUMN_4U_FILE, M4_SNAP_FRAME, MINIRACK_PARTS, SOCKET } from "../../shared/minirack-structure.js";
+import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 
 const COUNT_IDS = DEVICE_IDS;
 // Catalog groups, in the order the devices are listed.
@@ -128,7 +129,7 @@ function TrayPreview({ preview, createPreviewView }) {
   return <div ref={ref} className="ai-preview-content">{fallback && <p className="ai-template-note">The interactive 3D view is unavailable.</p>}</div>;
 }
 
-export function RackWorkspace({ hidden, request, getRevision, createPreviewView }) {
+export function RackWorkspace({ hidden, request, getRevision, getDocument, subscribe, createPreviewView }) {
   // The stack with its undo and redo trail; only stack edits are undone, settings stay as set.
   const [history, setHistory] = useState({ stack: DEFAULT_STACK, past: [], future: [] });
   const stack = history.stack;
@@ -159,6 +160,32 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
   // Read fresh each render: Printer & settings writes it to the same storage key.
   const plan = planRack({ stack, fan, columns, shell, cables, printArea: savedPrintArea(globalThis.localStorage) });
   const clearanceValid = numberValid(clearance, CLEARANCE);
+  // The recipe is what the document keeps of this planner (design/BUILDERS.md): applying the 3D rack
+  // stores it with the parts it made, and opening that document brings these settings back.
+  const recipe = { stack, fan, columns, shell, vents, cables, clearance: Number(clearance), material };
+  const [, setDocumentTick] = useState(0);
+  useEffect(() => subscribe(() => setDocumentTick(tick => tick + 1)), [subscribe]);
+  const doc = getDocument();
+  const saved = recipeStatus(doc).filter(entry => entry.builder === "rack").at(-1) ?? null;
+  const loadedFor = useRef(null);
+  useEffect(() => {
+    if (loadedFor.current === doc.id) return;
+    loadedFor.current = doc.id;
+    const settings = latestRecipe(doc, "rack")?.recipe;
+    if (!settings || !Array.isArray(settings.stack)) return;
+    // A document can come from anywhere: take its recipe only if every shelf is one the planner knows.
+    const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : DEVICES[entry?.id] && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= DEVICES[entry.id].perTray;
+    if (!settings.stack.every(known)) return;
+    setHistory({ stack: settings.stack, past: [], future: [] });
+    if (typeof settings.fan === "boolean") setFan(settings.fan);
+    if (typeof settings.columns === "string") setColumns(settings.columns);
+    if (SHELLS[settings.shell]) setShell(settings.shell);
+    if (VENT_STYLES[settings.vents]) setVents(settings.vents);
+    if (Number.isInteger(settings.cables)) setCables(settings.cables);
+    if (Number.isFinite(settings.clearance)) setClearance(String(settings.clearance));
+    if (MATERIALS[settings.material]) setMaterial(settings.material);
+  });
+  const partCount = status => saved?.parts.filter(part => part.status === status).length ?? 0;
   const rackKey = JSON.stringify([stack, fan, plan.column, shell, vents, cables, Number(clearance), material]);
   const grams = clearanceValid && filament?.rackKey === rackKey ? filament.grams : 0;
   const densityMaterial = material === "petg" ? "PETG" : "PLA";
@@ -319,7 +346,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
       const assembly = rackAssemblyPlan(plan, ids, Number(clearance), { vents });
-      const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets });
+      const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets, recipe: { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       setPreview({ id: "rack", previewId: result.previewId });
       const printed = result.bodies.filter(body => body.volume != null && !/size dummy/.test(body.name));
@@ -385,6 +412,7 @@ export function RackWorkspace({ hidden, request, getRevision, createPreviewView 
       <aside id="rack-sidebar" className="drawer-sidebar" aria-label="Rack settings">
         <div className="drawer-readout">
           <p id="rack-status" className="ai-template-message" role="status" data-error={error || status.error ? "true" : undefined}>{error || status.text}</p>
+          {saved && <p id="rack-recipe" className="ai-template-note">In this document: {partCount("owned")} rack parts from the planner{partCount("detached") ? `, ${partCount("detached")} edited in CAD and kept as they are` : ""}{partCount("deleted") ? `, ${partCount("deleted")} deleted` : ""}.</p>}
           {!error && <dl className="printer-readout">
             <div><dt>Stack</dt><dd>{plan.used}U of {plan.height}U</dd></div>
             <div><dt>Rack (W × D × H)</dt><dd>{plan.size.width} × {plan.size.depth} × {plan.size.height} mm</dd></div>

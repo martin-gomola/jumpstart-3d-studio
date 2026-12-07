@@ -13,6 +13,8 @@ import { componentLinkError } from "../../src/components.js";
 import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
+import { attachRecipe, normalizeRecipe, recipeStatus } from "./plans/builder-recipes.js";
+import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
@@ -185,6 +187,7 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
     planes: (doc.planes || []).map((plane) => ({ id: plane.id, name: plane.name, kind: plane.kind, plane: clone(plane.plane), hidden: !!plane.hidden })),
     bodies: bodies.map((body) => bodyInfo(body, app, includeGeometry, options)),
     joints: (doc.joints || []).filter(joint => !wanted || wanted.has(joint.body) || wanted.has(joint.parent)).map(jointSummary),
+    builderRecipes: recipeStatus(doc).filter((recipe) => !wanted || recipe.parts.some((part) => wanted.has(part.bodyId))),
     drawerLayouts: summarizeDrawerLayouts(doc).filter(layout => !wanted || layout.bodyIds.some(id => wanted.has(id))),
     ...(wanted ? { selection: { bodyIds: [...wanted], totalBodies: doc.bodies.filter((body) => !body.cutPreview).length, returnedBodies: bodies.length } } : {}),
     parametricModels: (doc.mcpModels || []).filter((model) => !wanted || model.bodyIds.some((id) => wanted.has(id))).map(({ bodyState, sketchState, planeState, ...model }) => ({ ...clone(model), editedOutside: mcpModelEdited(doc, { bodyState, sketchState, planeState, ...model }), sourceState: "saved parameter template; native edits are checked before regeneration" })),
@@ -682,8 +685,10 @@ export function initMcp(app) {
     return document;
   }
 
-  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail, viewportSelectionId) {
+  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail, viewportSelectionId, rawRecipe) {
     assertIdle(); checkRevision(expectedRevision);
+    // A builder page sends its recipe with the plan; applying stores it and its parts (design/BUILDERS.md).
+    const recipe = rawRecipe === undefined ? null : normalizeRecipe(rawRecipe, STUDIO_VERSION);
     if (viewportSelectionId) {
       validateViewportModifier(rawPlan, requireViewportSelection(viewportSelectionId, expectedRevision), replaceBodyIds);
     }
@@ -691,7 +696,9 @@ export function initMcp(app) {
     checkRevision(expectedRevision);
     if (viewportSelectionId) requireViewportSelection(viewportSelectionId, expectedRevision);
     const compiled = compileMcpModel(sourceDocument, rawPlan, replaceBodyIds);
-    return previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
+    const result = await previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
+    if (recipe && previews.has(result.previewId)) previews.get(result.previewId).recipe = recipe;
+    return result;
   }
 
   async function previewParameters(p) {
@@ -750,6 +757,7 @@ export function initMcp(app) {
     }
     const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
+    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds);
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);
@@ -861,7 +869,7 @@ export function initMcp(app) {
         const document = newDoc(p.name || "Untitled", p.mode || "beginner");
         return previewCompiled({ document, createdBodyIds: [], affectedBodyIds: [], featureBodyIds: {} }, { name: document.name, mode: document.mode }, false, undefined, { newDocument: { id: document.id, name: document.name, mode: document.mode }, replacesDocument: store.doc.id, requirements: p.requirements });
       }
-      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId);
+      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId, p.recipe);
       case "preview_minirack_part": {
         assertIdle(); checkRevision(p.expectedRevision);
         const part = MINIRACK_PARTS.find(entry => entry.id === p.partId);
