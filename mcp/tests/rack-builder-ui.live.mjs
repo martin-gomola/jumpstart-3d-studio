@@ -146,7 +146,8 @@ try {
   assert.match(await page.locator("#panel-build .group.split").first().textContent(), /^Body color(Black|White|Gray|Red|Orange|Yellow|Green|Blue)$/);
   assert.ok(await page.locator("#panel-build .note", { hasText: /^\d+ filaments?$/ }).count() === 1);
   // Every wall is a list of panels, each with its own height and mount; the back's port panel has its own choice.
-  assert.ok(await page.locator("#panel-build .panel-row").count() >= 1);
+  assert.ok(await page.locator("#panel-build .panel-row").count() >= 3); // left, right and back, each with its mount
+  assert.ok(await page.locator(`#panel-build [aria-label^="back panel"][aria-label$="mount"]`).count() >= 1);
   assert.ok(await page.locator('#panel-build [aria-label="Back port panel"]').isVisible());
   // Desktop: scrolling the Build panel to its last controls leaves the Overview in view.
   await page.locator("#panel-build .group", { hasText: /^Material$/ }).scrollIntoViewIfNeeded();

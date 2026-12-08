@@ -83,18 +83,21 @@ export function shellPanels(run) {
 export const PRINT_SIDE = { "Panel-": "outer flat face down", "Tray-": "floor down" };
 export const printSide = file => Object.entries(PRINT_SIDE).find(([prefix]) => file.startsWith(prefix))?.[1] ?? null;
 // The side walls and the back are lists of printed panels, bottom up, each `{ units, mount }`. A panel
-// spans any whole half U; `screws` hangs it on its four corner screws and the magnets, `magnets` on
-// the magnets alone (no screw holes, no snap frames behind them). Every printed panel is the shell
+// spans any whole half U; `screws` hangs it on its four corner screws alone (no magnet pockets),
+// `magnets` on the magnets alone (no screw holes, no snap frames behind them), `both` on both. Every printed panel is the shell
 // plate: a 1.6 mm field inside a 4 mm rim, so no panel is solid where it carries nothing.
 export const WALL_SIDES = ["left", "right", "back"];
 export const PANEL_UNITS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
-export const MOUNTS = { screws: "Screws", magnets: "Magnets" };
+export const MOUNTS = { screws: "Screws", magnets: "Magnets", both: "Both" };
+const DEFAULT_MOUNT = "both";
 // The back's 1U port panel at the lowest level that needs mains: the hex cable passthrough, or
 // sockets, an IEC C14 inlet (`plain`, or `switched` with fuse and switch) and 0 to 2 RJ45 keystones.
-// It carries leads and plugs, so it always hangs on screws; magnets are for panels that only cover.
+// It carries leads and plugs, so it always hangs on screws (and its magnets); magnets alone are for panels that only cover.
 export const BACK_PORTS = { cables: "Cable passthrough", io: "Sockets" };
 export const IEC = { none: "None", plain: "C14 inlet", switched: "C14, fuse, switch" };
 export const LAN_MAX = 2;
+// The finish of the screws that show: the walls', the cap flanges', the lid's and the fan's heads.
+export const SCREW_FINISH = { silver: { name: "Silver", spec: "stainless A2" }, black: { name: "Black", spec: "black oxide" } };
 export const DEFAULT_BACK = { kind: "cables", cables: 1, iec: "switched", lan: 2 };
 // Blank cover panels the user drops between shelves, so devices need not sit right on top of each other.
 export const BLANK_UNITS = [0.5, 1];
@@ -164,7 +167,7 @@ export function readRackRecipe(input) {
   if (!input.stack.every(known)) return null;
   const pick = (value, ok, fallback) => ok(value) ? value : fallback;
   return {
-    stack: input.stack.map(entry => entry.id === "blank" ? { id: "blank", units: entry.units } : { id: entry.id, devices: entry.devices }),
+    stack: input.stack.map(entry => entry.id === "blank" ? { id: "blank", units: entry.units, ...(Object.hasOwn(MOUNTS, entry.mount) ? { mount: entry.mount } : {}) } : { id: entry.id, devices: entry.devices }),
     fan: pick(input.fan, v => typeof v === "boolean", true),
     // Only the 4U corner column prints on a 25 x 25 cm bed; the 6U needs a joint between two pieces first.
     columns: "4U",
@@ -173,6 +176,7 @@ export function readRackRecipe(input) {
     back: readBack(input.back, input.cables),
     clearance: pick(input.clearance, v => Number.isFinite(v) && v >= 0 && v <= 3, TRAY_FIT),
     material: pick(input.material, v => Object.hasOwn(MATERIALS, v), "petg"),
+    screws: pick(input.screws, v => Object.hasOwn(SCREW_FINISH, v), "silver"),
     colors: Object.fromEntries(Object.entries(RACK_COLORS).map(([key, fallback]) => [key, pick(input.colors?.[key], v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v), fallback)])),
   };
 }
@@ -232,6 +236,21 @@ export function editWall(runs, i, step, mount) {
   }
   return list.map(({ units, mount: m }) => ({ units, mount: m }));
 }
+// A printed panel's mount set from outside the Rack builder (the parts manager): a blank's on its stack
+// entry, a wall panel's in its wall's list. `run` is a plan shell; null when it has no mount of its
+// own to set (the port panel, the cover over a short stack's free top).
+export function setPanelMount(settings, plan, run, mount) {
+  if (!Object.hasOwn(MOUNTS, mount) || run.io) return null;
+  if (run.blank) {
+    if (run.at === undefined) return null;
+    return { ...settings, stack: settings.stack.map((entry, i) => i === run.at ? { ...entry, mount } : entry) };
+  }
+  if (!WALL_SIDES.includes(run.side)) return null;
+  const runs = plan.placements.filter(e => e.side === run.side && e.shell && !e.io).sort((a, b) => a.z - b.z);
+  const i = runs.findIndex(e => Math.abs(e.z - run.z) < 1e-9);
+  const list = i < 0 ? null : editWall(runs, i, "mount", mount);
+  return list && { ...settings, walls: { ...settings.walls, [run.side]: list } };
+}
 // Filament picks for the body, the slide-on corner strips and the lid's second-colour pattern.
 // Strips default to the body grey, so they only stand out when someone picks a colour for them.
 export const RACK_COLORS = { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" };
@@ -239,7 +258,7 @@ export const RACK_COLORS = { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a1
 // `stack` is the user's own order, bottom up: `{ id, devices }` shelves and `{ id: "blank", units }` cover
 // panels. It sets the counts too. Without it the counts stack heaviest first (rackStack).
 // Every level keeps `at`, its index in the stack, so a UI can move or remove it.
-export function planRack({ counts = {}, stack = null, fan = true, columns = "auto", printArea = false, walls = {}, back = DEFAULT_BACK } = {}) {
+export function planRack({ counts = {}, stack = null, fan = true, columns = "auto", printArea = false, walls = {}, back = DEFAULT_BACK, screws: finish = "silver" } = {}) {
   const errors = [], warnings = [];
   const entries = stack ?? [];
   const valid = entries.map((entry, i) => {
@@ -256,7 +275,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   };
   const n = Object.fromEntries(DEVICE_IDS.map(id => [id, count(id)]));
   const levels = (stack ? entries.map((entry, at) => ({ entry, at })).filter((_, i) => valid[i]) : rackStack(n).map((entry, at) => ({ entry, at }))).map(({ entry, at }) => {
-    if (entry.id === "blank") return { id: "blank", at, blank: true, units: entry.units, devices: 0, part: null, generated: null, label: `Blank panel ${entry.units}U` };
+    if (entry.id === "blank") return { id: "blank", at, blank: true, units: entry.units, mount: entry.mount ?? DEFAULT_MOUNT, devices: 0, part: null, generated: null, label: `Blank panel ${entry.units}U` };
     const device = DEVICES[entry.id];
     return { id: entry.id, at, units: device.units, devices: entry.devices, part: device.tray ?? null, generated: device.generated ?? null,
       label: entry.devices > 1 ? `${entry.devices} × ${device.name}` : device.name };
@@ -301,7 +320,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const placements = [], generated = new Map();
   const place = (file, side, z, units) => placements.push({ file, side, z, units });
   for (const level of levels) {
-    if (level.blank) { place(null, "front", level.z, level.units); Object.assign(placements.at(-1), { shell: "solid", blank: true, mount: "screws" }); }
+    if (level.blank) { place(null, "front", level.z, level.units); Object.assign(placements.at(-1), { shell: "solid", blank: true, at: level.at, mount: level.mount }); }
     else if (level.part) place(level.part, "front", level.z, level.units);
     else { generated.set(level.id, (generated.get(level.id) || 0) + 1); place(null, "front", level.z, level.units); placements.at(-1).generated = level.id; }
   }
@@ -312,15 +331,15 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const cableLevel = levels.find(level => level.id === "lrs75" || DEVICES[level.id]?.external);
   const resolvedWalls = {};
   if (column) {
-    if (cableLevel && ports) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { cables: ports, mount: "screws" }); }
-    if (cableLevel && sockets) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { shell: "solid", io: sockets, mount: "screws" }); }
+    if (cableLevel && ports) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { cables: ports, mount: "both" }); }
+    if (cableLevel && sockets) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { shell: "solid", io: sockets, mount: "both" }); }
     const external = levels.filter(level => DEVICES[level.id]?.external).map(level => DEVICES[level.id].name);
     if (cableLevel && !ports && external.length) warnings.push(`No cable passthrough on the back: ${external.join(", ")} need${external.length > 1 ? "" : "s"} its own lead out of the rack.`);
     // Front slots no shelf takes (a short stack's top) get a printed cover panel each.
     const front = placements.filter(entry => entry.side === "front").sort((p, q) => p.z - q.z);
     let top = 0;
     for (const span of [...front, { z: height, units: 0 }]) {
-      if (span.z - top > 1e-9) { place(null, "front", top, span.z - top); Object.assign(placements.at(-1), { shell: "solid", blank: true, mount: "screws" }); }
+      if (span.z - top > 1e-9) { place(null, "front", top, span.z - top); Object.assign(placements.at(-1), { shell: "solid", blank: true, mount: DEFAULT_MOUNT }); }
       top = Math.max(top, span.z + span.units);
     }
     // Each wall's panels fill the spans the port panel leaves; a list that no longer fits (the
@@ -333,7 +352,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
         z = Math.max(z, span.z + span.units);
       }
       const list = walls?.[side];
-      const runs = tileWall(spans, list) ?? spans.map(([from, to]) => ({ z: from, units: to - from, mount: list?.[0]?.mount ?? "screws" }));
+      const runs = tileWall(spans, list) ?? spans.map(([from, to]) => ({ z: from, units: to - from, mount: list?.[0]?.mount ?? DEFAULT_MOUNT }));
       resolvedWalls[side] = runs.map(({ units, mount }) => ({ units, mount }));
       for (const run of runs) {
         place(null, side, run.z, run.units);
@@ -347,7 +366,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   // at its corners when it hangs on screws, none on magnets.
   let screws = column ? CAP_FLANGE_SCREWS : 0;
   if (column) for (const entry of placements) {
-    if (entry.shell || entry.cables) screws += entry.mount === "screws" ? (entry.units > 0.5 ? 4 : 2) : 0;
+    if (entry.shell || entry.cables) screws += entry.mount !== "magnets" ? (entry.units > 0.5 ? 4 : 2) : 0;
     else if (entry.side === "front") screws += 4 * entry.units;
   }
   const bom = new Map(), add = (file, qty = 1) => bom.set(file, (bom.get(file) || 0) + qty);
@@ -361,9 +380,9 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const title = side => side[0].toUpperCase() + side.slice(1);
   const socketName = io => [io.iec !== "none" ? IEC[io.iec] : "", io.lan ? `${io.lan} × LAN` : ""].filter(Boolean).join(", ");
   const shells = placements.filter(entry => entry.shell).map(entry => ({
-    id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units, mount: entry.mount,
+    id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units, mount: entry.mount, ...(entry.at !== undefined ? { at: entry.at } : {}),
     ...(entry.wall ? { wall: entry.wall } : {}), ...(entry.ports ? { ports: entry.ports } : {}), ...(entry.io ? { io: entry.io } : {}), ...(entry.blank ? { blank: true } : {}),
-    name: `${entry.io ? `Back sockets, ${socketName(entry.io)}` : entry.blank ? `Front cover ${entry.units}U` : `${title(entry.side)} panel ${entry.units}U`}${entry.mount === "magnets" ? ", magnets" : ""}`,
+    name: `${entry.io ? `Back sockets, ${socketName(entry.io)}` : entry.blank ? `Front cover ${entry.units}U` : `${title(entry.side)} panel ${entry.units}U`}${entry.mount === "both" ? "" : `, ${MOUNTS[entry.mount].toLowerCase()}`}`,
   }));
   // A printed panel is printed flat, so its whole face has to land on the bed.
   for (const run of shells) {
@@ -375,22 +394,23 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   // stripping. The caps' 16 flange screws too: their 4 mm outer wall carries the same sink (CAP_SINK).
   const cablePanel = placements.find(entry => entry.cables);
   const passthrough = cablePanel ? { id: `passthrough-${cablePanel.z}`, z: cablePanel.z, ports: cablePanel.cables, mount: cablePanel.mount,
-    name: `Cable passthrough, ${cablePanel.cables} × ${CABLE.width} mm hex${cablePanel.mount === "magnets" ? ", magnets" : ""}` } : null;
+    name: `Cable passthrough, ${cablePanel.cables} × ${CABLE.width} mm hex` } : null;
   const socketPanel = placements.find(entry => entry.io);
   // Lengths come from JOINTS: a panel screw needs 9.1 mm to clear its nut, a lid or floor screw
   // only has 9 mm before it bottoms on the column. One length cannot do both.
   // One magnet in the shell and one in the column at every pocket the shell carries.
   // Only the plate pockets that face a column pocket get a magnet.
   const step = column ? columnMagnetStep(column.file) : MAGNET.step;
-  const magnets = 2 * [...shells, ...(cablePanel ? [{ z: cablePanel.z, units: 1 }] : [])].reduce((sum, run) => sum + 2 * magnetLevels(run.z, run.units, step).length, 0);
+  const magnets = 2 * [...shells.filter(run => run.mount !== "screws"), ...(cablePanel ? [{ z: cablePanel.z, units: 1 }] : [])].reduce((sum, run) => sum + 2 * magnetLevels(run.z, run.units, step).length, 0);
+  const shown = (SCREW_FINISH[finish] ?? SCREW_FINISH.silver).spec;
   const hardware = [
-    ...(screws > CAP_FLANGE_SCREWS ? [{ id: "screw-panel", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991), walls, panels and trays, flush`, qty: screws - CAP_FLANGE_SCREWS }] : []),
-    ...(screws ? [{ id: "screw-flange", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991), cap flanges into the columns, flush`, qty: Math.min(screws, CAP_FLANGE_SCREWS) }] : []),
+    ...(screws > CAP_FLANGE_SCREWS ? [{ id: "screw-panel", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), walls, panels and trays, flush`, qty: screws - CAP_FLANGE_SCREWS }] : []),
+    ...(screws ? [{ id: "screw-flange", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), cap flanges into the columns, flush`, qty: Math.min(screws, CAP_FLANGE_SCREWS) }] : []),
     ...(screws ? [{ id: "nut", item: `M3 hex nut (ISO 4032 / DIN 934)`, qty: screws }] : []),
     // The LRS-75 allows 3 mm of screw inside its case; through the 2.6 mm tray floor that is M3 x 5.
     ...(generated.has("lrs75") ? [{ id: "screw-psu", item: "M3 × 5 socket head screw (ISO 4762), supply through its 2.6 mm tray floor, 2.4 mm into the case (the LRS-75 allows 3 mm, so not longer)", qty: 2 * generated.get("lrs75") }] : []),
     // The lid's corner holes are countersunk (LID_SINK), so its head sits flush like the walls'.
-    ...(column ? [{ id: "screw-lid", item: `M3 × ${JOINTS.cap.length} countersunk screw (ISO 10642 / DIN 7991), lid into the caps, flush`, qty: 4 },
+    ...(column ? [{ id: "screw-lid", item: `M3 × ${JOINTS.cap.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), lid into the caps, flush`, qty: 4 },
       { id: "screw-cap", item: `M3 × ${JOINTS.cap.length} socket head screw (ISO 4762), floor into the caps`, qty: 4 }] : []),
     ...(column ? [{ id: "feet", item: FEET.name, qty: 4 },
       { id: "screw-feet", item: `M4 × ${FEET.screw} socket head screw (ISO 4762), rubber feet`, qty: 4 },
@@ -401,7 +421,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     ...(socketPanel?.io.lan ? [{ id: "keystone", item: "RJ45 keystone coupler (Cat 6, snap-in, 14.8 × 16.3 mm cutout), back sockets", qty: socketPanel.io.lan }] : []),
     ...(fan && column ? [{ id: "fan", item: FAN.name, qty: 1 },
       // The lid's 90° countersink (8.1 mm) takes a DIN 7991 head; 2 mm lid + 27 mm fan at its pads + 3.2 mm nut.
-      { id: "screw-fan", item: `M4 × ${JOINTS.fan.length} countersunk screw (DIN 7991), fan through the lid`, qty: 4 },
+      { id: "screw-fan", item: `M4 × ${JOINTS.fan.length} countersunk screw (DIN 7991, ${shown}), fan through the lid`, qty: 4 },
       { id: "nut-fan", item: "M4 hex nut (ISO 4032 / DIN 934), fan screws", qty: 4 }] : []),
   ];
   // Every part on a vertical edge is printed with the bevelled corner, so none comes from the stock list.
@@ -1019,7 +1039,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   // The magnet pockets are blind holes in the inner 4 mm face, one in the middle of every magnet pad.
   // The rim and the pads are one planar face, so a single hole pattern cuts them all and costs no
   // primitive: the assembled rack shows them too.
-  const levels = magnets ? magnetLevels(run.z, run.units) : [];
+  const levels = magnets && run.mount !== "screws" ? magnetLevels(run.z, run.units) : [];
   if (levels.length) operations.push({ id: `${prefix}magnet-pockets`, type: "holePattern", target, face: FACE_IN[angle],
     layout: { type: "points", points: levels.flatMap(level => [-1, 1].map(side => [side * PANEL.spanX / 2, slot(level) - (bottom + top) / 2])), up: "+z" },
     hole: { diameter: MAGNET.hole, depth: MAGNET.depth } });

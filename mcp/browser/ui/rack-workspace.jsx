@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MATERIALS, PRINT, readRackRecipe, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
+import { MATERIALS, MOUNTS, PRINT, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -189,7 +189,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const partGroups = rackPartGroups(plan).map(group => ({ ...group, rows: group.rows.map(row => ({ ...row, id: row.ref, blocked: row.fits && !clearanceValid, open: () => previewPart(row) })) }));
   const shelves = shelvesOf(plan, plan.height ?? 4);
   const overview = !error && rackDrawing({ height: plan.height, shelves, placements: plan.placements,
-    view: { sel: -1, solo: null, show: {}, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan, clearance: perSide } }).flat("front");
+    view: { sel: -1, solo: null, show: {}, vents: settings.vents, fan: settings.fan, clearance: perSide } }).flat("front");
   const colors = settings.colors;
   // The one primary action: put what is shown on the plate. A part on its own, or else the whole rack.
   const partShown = preview && preview.id !== "rack";
@@ -242,6 +242,9 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
                 <CopyPartId row={row} />
                 <button type="button" className="rm-add" aria-label={`Add ${rackPrintName(row.name)} to plate`} title={`Add ${rackPrintName(row.name)} to plate`} disabled={busy || row.blocked} onClick={() => addPart(row)}>
                   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg></button>
+                {row.kind === "shell" && setPanelMount(settings, plan, row.part, "both") && <div className="rm-seg" role="group" aria-label={`${rackPrintName(row.name)} mount`}>
+                  {Object.entries(MOUNTS).map(([id, name]) => <button key={id} type="button" aria-pressed={String(row.part.mount === id)} disabled={busy}
+                    onClick={() => change(() => setSettings(setPanelMount(settings, plan, row.part, id)))}>{name}</button>)}</div>}
               </li>)}
             </ul>
           </div>)}

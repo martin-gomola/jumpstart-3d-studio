@@ -647,7 +647,9 @@
 .ai-setup-panel .rack-manager .rm-warn { color: light-dark(#c93400, #ff9f0a); }
 .ai-setup-panel .rack-manager .rm-group { margin: 6px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--rm-ink-3); }
 .ai-setup-panel .rack-manager .rm-parts, .ai-setup-panel .rack-manager .rm-edited, .ai-setup-panel .rack-manager .rm-tests { list-style: none; margin: 0; padding: 0; display: grid; }
-.ai-setup-panel .rack-manager .rm-part { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--rm-line); }
+.ai-setup-panel .rack-manager .rm-part { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; border-top: 1px solid var(--rm-line); }
+/* A printed panel's mount sits on its own line under the part. */
+.ai-setup-panel .rack-manager .rm-part > .rm-seg { flex: 1 0 100%; margin: -3px 0 9px; }
 .ai-setup-panel .rack-manager .rm-part:first-child { border-top: 0; }
 .ai-setup-panel .rack-manager .rm-part-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 9px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .ai-setup-panel .rack-manager .rm-part-open b { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

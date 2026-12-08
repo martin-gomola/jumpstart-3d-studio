@@ -71,8 +71,8 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["m3-snap-frame", 48], ["corner-strip", 4], ["Structure-Cap-v2", 1], ["Structure-Cap-v2", 1], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["Tray-0.5U-RPi4x2", 2], ["cable-grommet", 2]]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
   // The front's spare 1U gets a printed cover; each side is one 4U panel, the back 3U over the passthrough.
-  assert.deepEqual(plan.shells.map(run => [run.id, run.units, run.mount]), [["shell-front-3", 1, "screws"], ["shell-left-0", 4, "screws"], ["shell-right-0", 4, "screws"], ["shell-back-1", 3, "screws"]]);
-  assert.deepEqual(plan.walls, { left: [{ units: 4, mount: "screws" }], right: [{ units: 4, mount: "screws" }], back: [{ units: 3, mount: "screws" }] });
+  assert.deepEqual(plan.shells.map(run => [run.id, run.units, run.mount]), [["shell-front-3", 1, "both"], ["shell-left-0", 4, "both"], ["shell-right-0", 4, "both"], ["shell-back-1", 3, "both"]]);
+  assert.deepEqual(plan.walls, { left: [{ units: 4, mount: "both" }], right: [{ units: 4, mount: "both" }], back: [{ units: 3, mount: "both" }] });
   assert.deepEqual(plan.trays.map(tray => tray.id), ["lrs75", "flexMini"]);
   // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough: 48 in all.
   // The wall screws are countersunk and sit flush, as are the caps' 16 flange screws.
@@ -1704,14 +1704,14 @@ test("the parts and shopping lists split into table columns", async () => {
   assert.ok(!/print /.test(row("corner-column").detail) && /^lying/.test(row("corner-column").pose));
   assert.ok(parts.every(entry => entry.qty > 0 && entry.name));
   const hardware = hardwareRows(plan), item = id => hardware.find(entry => entry.id === id);
-  assert.deepEqual(item("screw-flange"), { buy: null, id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991", use: "cap flanges into the columns, flush" });
+  assert.deepEqual(item("screw-flange"), { buy: null, id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991, stainless A2", use: "cap flanges into the columns, flush" });
   assert.equal(item("feet").use, "20 × 9 mm");
   assert.equal(hardware.length, plan.hardware.length);
   // The cost table splits the same way and puts the filament first.
   const { costRows } = await import("../shared/minirack.js");
   const cost = costRows(plan, 500).rows;
   assert.deepEqual([cost[0].name, cost[0].qty], ["Filament", 0.5]);
-  assert.deepEqual(["name", "spec", "use"].map(key => cost.find(entry => entry.id === "screw-flange")[key]), ["M3 × 10 countersunk screw", "ISO 10642 / DIN 7991", "cap flanges into the columns, flush"]);
+  assert.deepEqual(["name", "spec", "use"].map(key => cost.find(entry => entry.id === "screw-flange")[key]), ["M3 × 10 countersunk screw", "ISO 10642 / DIN 7991, stainless A2", "cap flanges into the columns, flush"]);
 });
 
 test("the cable grommet prints flat in the accent colour and fits the notch", { timeout: 180000 }, async t => {

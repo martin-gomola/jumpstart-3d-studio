@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BACK_PORTS, CABLE, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -62,7 +62,6 @@ function Builder() {
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(() => new Set(["Frame"]));
   const [tab, setTab] = useState("devices");
-  const [wallSide, setWallSide] = useState("left");
   const [dragging, setDragging] = useState(false);
   const [vh, setVh] = useState(() => innerHeight);
   useEffect(() => { const resize = () => setVh(innerHeight); addEventListener("resize", resize); return () => removeEventListener("resize", resize); }, []);
@@ -196,8 +195,18 @@ function Builder() {
   const backLabels = view.view !== "back" ? [] : plan.placements.filter(e => e.side === "back").map(e => ({ z: (e.z + e.units / 2) * U,
     name: e.cables ? "Cable passthrough" : e.io ? "Sockets" : "Back panel", note: `${units(e.units)} · ${e.cables ? `${e.cables} × 22 mm hex notch · ` : e.io ? `${socketText(e.io)} · ` : ""}${mountText(e.mount)}` }));
   // The chosen wall's panels as planRack laid them, bottom up; the port panel is set apart below.
-  const wallRuns = plan.placements.filter(e => e.side === wallSide && e.shell && !e.io).sort((a, b) => a.z - b.z);
-  const editPanel = (i, step, mount) => { const list = editWall(wallRuns, i, step, mount); if (list) change(old => ({ walls: { ...old.walls, [wallSide]: list } })); };
+  // Each wall's panels as planRack laid them, bottom up, listed top first like the drawing; the port panel is set apart.
+  const wallRows = side => {
+    const runs = plan.placements.filter(e => e.side === side && e.shell && !e.io).sort((a, b) => a.z - b.z);
+    const edit = (i, step, mount) => { const list = editWall(runs, i, step, mount); if (list) change(old => ({ walls: { ...old.walls, [side]: list } })); };
+    return runs.map((run, i) => ({ run, i })).reverse().map(({ run, i }) => <div key={`${side}-${run.z}-${run.units}`} className="row panel-row">
+      <div className="t"><b>{units(run.units)} panel</b><span>{units(run.z)} to {units(run.z + run.units)}</span></div>
+      <div className="step" role="group" aria-label={`${side} panel ${units(run.z)} height`}>
+        <button type="button" aria-label="Half a U lower" disabled={!editWall(runs, i, "shrink")} onClick={() => edit(i, "shrink")}>−</button><output>{units(run.units)}</output>
+        <button type="button" aria-label="Half a U taller" disabled={!editWall(runs, i, "grow")} onClick={() => edit(i, "grow")}>+</button></div>
+      <Seg label={`${side} panel ${units(run.z)} mount`} value={run.mount} options={Object.entries(MOUNTS)} onChange={mount => edit(i, "mount", mount)} />
+    </div>);
+  };
   const back = settings.back, setBack = patch => change(old => ({ back: { ...old.back, ...patch } }));
   const portLevel = plan.placements.some(e => e.cables || e.io) || plan.levels.some(l => l.id === "lrs75" || DEVICES[l.id]?.external);
   // The 5 V bullet graph: 0 to the larger of 110 % of the supply and the worst case.
@@ -219,7 +228,7 @@ function Builder() {
   const material = MATERIALS[settings.material], filaments = new Set(Object.values(colors)).size;
   const tabs = [["devices", "Devices"], ["build", "Build"], ["parts", `Parts (${printed})`]];
 
-  return <div className="page" style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
+  return <div className="page" style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern, ...(settings.screws === "black" ? { "--screw": "#2c2c2e" } : {}) }}>
     <header className="bar">
       <div className="crumb" title="Saved in this browser"><b>Home lab rack</b> Saved</div>
       <div className="seg" role="group" aria-label="View">
@@ -347,16 +356,13 @@ function Builder() {
             {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>
               <svg viewBox="-100 -89 200 178" dangerouslySetInnerHTML={{ __html: ventSwatch(id) }} /><b>{name}</b></button>)}
           </div>
-          <div className="group">Wall panels</div>
-          <Seg label="Wall" value={wallSide} options={[["left", "Left"], ["right", "Right"], ["back", "Back"]]} onChange={setWallSide} />
-          {wallRuns.map((run, i) => ({ run, i })).reverse().map(({ run, i }) => <div key={`${run.z}-${run.units}`} className="row panel-row">
-            <div className="t"><b>{units(run.units)} panel</b><span>{units(run.z)} to {units(run.z + run.units)}</span></div>
-            <div className="step" role="group" aria-label={`Panel ${units(run.z)} height`}>
-              <button type="button" aria-label="Half a U lower" disabled={!editWall(wallRuns, i, "shrink")} onClick={() => editPanel(i, "shrink")}>−</button><output>{units(run.units)}</output>
-              <button type="button" aria-label="Half a U taller" disabled={!editWall(wallRuns, i, "grow")} onClick={() => editPanel(i, "grow")}>+</button></div>
-            <Seg label={`Panel ${units(run.z)} mount`} value={run.mount} options={Object.entries(MOUNTS)} onChange={mount => editPanel(i, "mount", mount)} />
-          </div>)}
-          <p className="note">− hands half a U to the panel above, or starts a new one; + takes it back. Screws: four M3 at the corners and magnets on the U lines. Magnets: no screw holes, the magnets alone hold the panel. The port panel carries the leads, so it always takes screws.</p>
+          <div className="group">Left wall</div>
+          {wallRows("left")}
+          <div className="group">Right wall</div>
+          {wallRows("right")}
+          <div className="group">Back wall</div>
+          {wallRows("back")}
+          <p className="note">− hands half a U to the panel above, or starts a new one; + takes it back. Screws: four M3 at the corners. Magnets: magnets on the U lines, no screw holes. Both: screws and magnets. The port panel carries the leads, so it always takes both.</p>
           <div className="group">Back port panel</div>
           <Seg label="Back port panel" value={back.kind} options={Object.entries(BACK_PORTS)} onChange={kind => setBack({ kind })} />
           {back.kind === "cables" ? <div className="options">
@@ -375,6 +381,9 @@ function Builder() {
             <div className="colors">{Object.entries(FILAMENTS).map(([c, n]) => <button key={c} type="button" style={{ "--c": c }} aria-label={n} title={n} aria-pressed={String(colors[key] === c)} onClick={() => change(old => ({ colors: { ...old.colors, [key]: c } }))} />)}</div>
           </div>)}
           <p className="note">{filaments} {filaments === 1 ? "filament" : "filaments"}</p>
+          <div className="group">Screw color</div>
+          <Seg label="Screw color" value={settings.screws} options={Object.entries(SCREW_FINISH).map(([id, f]) => [id, f.name])} onChange={screws => change({ screws })} />
+          <p className="note">The heads that show: walls, cap flanges, lid and fan. {SCREW_FINISH[settings.screws].spec[0].toUpperCase() + SCREW_FINISH[settings.screws].spec.slice(1)} on the shopping list.</p>
           <div className="group">Material</div>
           <Seg label="Material" value={settings.material} options={Object.entries(MATERIALS).map(([id, m]) => [id, m.name])} onChange={material => change({ material })} />
           <p className="note">{material.name} fit is {material.measured ? "measured" : "estimated"}: {material.slide} mm sliding, {material.seat} mm seated.</p>

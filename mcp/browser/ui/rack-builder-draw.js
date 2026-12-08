@@ -17,7 +17,7 @@ export const units = u => `${u}U`;
 export function shelvesOf(plan, height) {
   const list = plan.levels.map(level => {
     const kind = KIND[level.id] ?? "device";
-    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, name: nameOf(level.id, level.devices),
+    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, mount: level.mount, name: nameOf(level.id, level.devices),
       note: kind === "blank" ? units(level.units) : `${units(level.units)} · ${NOTE[kind]}` };
   });
   const top = plan.levels.reduce((z, level) => Math.max(z, level.z + level.units), 0);
@@ -40,7 +40,7 @@ const hex = (cx, cy, flats, sideways) => {
   return `<polygon points="${pts.map(([a, b]) => `${(cx + a).toFixed(2)},${(cy + b).toFixed(2)}`).join(" ")}" fill="var(--cavity)"/>`;
 };
 // Countersunk M3 head in a 6.7 mm sink.
-const screw = (x, yy) => `<circle cx="${x}" cy="${yy}" r="3.35" fill="var(--print-2)"/><circle cx="${x}" cy="${yy}" r="2.7" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(x, yy, 1.5, true)}`;
+const screw = (x, yy) => `<circle cx="${x}" cy="${yy}" r="3.35" fill="var(--print-2)"/><circle cx="${x}" cy="${yy}" r="2.7" fill="var(--screw, var(--metal))" stroke="var(--edge)" stroke-width=".3"/>${hex(x, yy, 1.5, true)}`;
 
 // Side vents from minirack.js, hexes points sideways. Wall y runs up; the drawing's y runs down, and +x is the rack's front edge.
 const hexes = (fields, cx, cy) => fields.flatMap(field => field.points.map(([x, v]) => hex(cx + x, cy - v, field.width, true))).join("");
@@ -78,7 +78,7 @@ function lidTop(fan) {
   out += `<path d="M ${lidOutline(LID.accentInset)} Z M ${lidOutline(LID.accentInset + LID.accentWidth)} Z" fill="var(--pattern)" fill-rule="evenodd"/>`;
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     out += screw(sx * LID.cornerScrew, sy * LID.cornerScrew);
-    if (fan) out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
+    if (fan) out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--screw, var(--metal))" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
   }
   return out;
 }
@@ -143,13 +143,13 @@ export function rackDrawing({ height, shelves, placements, view }) {
     if (entry.kind === "flex") return flexTray(z0);
     if (entry.kind === "device") return deviceTray(z0, entry);
     // A blank, or the free slot over a short stack: a printed cover panel.
-    return shell(z0, entry.units);
+    return shell(z0, entry.units, () => "", entry.mount);
   }
   // A printed panel, screwed at its top and bottom pads unless it hangs on magnets alone.
-  const shell = (z0, units, inner = () => "", mount = "screws") => {
+  const shell = (z0, units, inner = () => "", mount = "both") => {
     const h = units * U - .05, top = y(z0 + units * U - .025);
     let out = r(-99.8, top, 199.6, h, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner(top, h);
-    if (mount === "screws") for (const z of [...new Set([z0 + PITCH / 2, z0 + units * U - PITCH / 2])]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
+    if (mount !== "magnets") for (const z of [...new Set([z0 + PITCH / 2, z0 + units * U - PITCH / 2])]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
     return out;
   };
   const sidePlacements = side => placements.filter(entry => entry.side === side);
