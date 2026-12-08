@@ -984,6 +984,30 @@ test("the corner fit test: strip slides in the column groove with clearance and 
         assert.ok(leg && leg[1] > -97.1 + 0.05 && leg[1] < -96.8 - 0.05, `lying ${axis} snap seat lead-in fades: ${leg}`);
       }
     }
+    if (body.id === plate.featureBodyIds["lying-column"]) {
+      // The turned trial: the seat a quarter turn about its bore, on narrower feet.
+      const turned = buildModelPlan({ ...doc, id: "turned", assets: plateAssets }, calibrationPlan(plateIds, ["lyingTurned"]));
+      const tb = turned.document.bodies.find(b => b.id === turned.featureBodyIds["turned-column"]);
+      const [tr] = kernel.buildBodies([{ id: "turned", rev: "turned", node: kernel.resolveNode(tb.node, turned.document) }]);
+      assert.equal(tr.ok, true, tr.error);
+      assert.equal(inspectTriangleMesh(tr.mesh).disconnectedComponents, 1, "turned slice is one piece");
+      const tm = { vertices: Float64Array.from(tr.mesh.vertices, (value, i) => value + [-91.8, -91.8, 5][i % 3]), triangles: tr.mesh.triangles };
+      const leg = (axis, x, y, dz) => sampleSolidIntervals(tm, { axis, point: [x, y, 80.725 + dz] }).intervals[0];
+      for (const [axis, at] of [["y", (u, v) => [u, v]], ["x", (u, v) => [v, u]]]) {
+        // Across the leg the mouth now reaches 84.5 (the upright seat stops at 85.1): the same 2.45 mm floor there.
+        const floor = leg(axis, ...at(-84.5, -100), 0);
+        assert.ok(floor && Math.abs(floor[1] - floor[0] - 2.45) < 0.02, `turned ${axis} floor at the leg end side: ${floor}`);
+        // Along the column it is 8.4 mm: 4.6 mm off the row the wall is whole.
+        const wall = leg(axis, ...at(-89.3, -100), 4.6);
+        assert.ok(wall && Math.abs(wall[1] + 96.8) < 0.02, `turned ${axis} wall beside the mouth: ${wall}`);
+      }
+      // The narrow feet still cut a flat on the leg ends' round: the slice stands on the bed, not on a line.
+      const tv = tr.mesh.vertices, m = tb.m;
+      let bottom = Infinity, flat = 0;
+      for (let i = 0; i < tv.length; i += 3) bottom = Math.min(bottom, m[2] * tv[i] + m[6] * tv[i + 1] + m[10] * tv[i + 2] + m[14]);
+      for (let i = 0; i < tv.length; i += 3) if (m[2] * tv[i] + m[6] * tv[i + 1] + m[10] * tv[i + 2] + m[14] - bottom < 0.01) flat++;
+      assert.ok(Math.abs(bottom) < 0.01 && flat >= 8, `turned slice bottom ${bottom}, ${flat} vertices on the bed`);
+    }
     for (let i = 0; i < v.length; i += 3) for (let r = 0; r < 3; r++) {
       const w = m[r] * v[i] + m[4 + r] * v[i + 1] + m[8 + r] * v[i + 2] + m[12 + r];
       lo[r] = Math.min(lo[r], w); hi[r] = Math.max(hi[r], w);
@@ -1765,9 +1789,11 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
 test("every test print fits one plate, the tolerance plate included", () => {
   return import("../shared/minirack.js").then(({ CALIBRATION, calibrationPlan }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
-    // Without the lid's hex scales every test fits one plan, the back connector coupon included.
-    assert.doesNotThrow(() => calibrationPlan(ids, Object.keys(CALIBRATION)));
-    const all = calibrationPlan(ids, Object.keys(CALIBRATION).filter(id => id !== "connector"));
+    // Without the lid's hex scales every test fits one plan, the back connector coupon included;
+    // the turned seat trial prints on its own beside the lying slice.
+    assert.doesNotThrow(() => calibrationPlan(ids, Object.keys(CALIBRATION).filter(id => id !== "lyingTurned")));
+    assert.doesNotThrow(() => calibrationPlan(ids, ["lying", "lyingTurned"]));
+    const all = calibrationPlan(ids);
     assert.ok(all.sketches.length <= 12, `${all.sketches.length} sketches`);
     // The lid set prints the lid's corner top face down with its inlay, both bodies turned together.
     const lid = calibrationPlan(ids, ["lid"]);
