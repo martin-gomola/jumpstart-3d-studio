@@ -22,10 +22,6 @@ export const minirackPartInfo = ({ id, name, qty, printPose }) => ({ id, name: r
 
 export const M3_SNAP_SEAT_FILE = "m3-snap-seat-tool-v1.step";
 // Keep the verified test geometry and flat print pose from the original STL export.
-export const M4_SNAP_FRAME = {
-  id: "m4-snap-frame", name: "M4 snap frame", asset: "m4-snap-frame-v1.stl", optional: true,
-  note: "floorless frame with two snap rails and an M4 nut retainer, print flat",
-};
 export const M3_FIRST_PANEL_ROW = 36.225;
 export const CAP_SINK = { z: 15, at: 89.3, boreCentre: -95.75, boreDepth: 8 };
 export const FOOT_NUT = { flats: 7.2, seat: 3.05, depth: 3.4, baseZ: 0.2, baseDiameter: 10.4, rimDiameter: 11.4 };

@@ -2,9 +2,9 @@
 // each one alone in its print pose. The panel and the MCP tool jumpstart_preview_minirack_part both
 // resolve ids here, against the same plan, so an id always names the part this rack prints (a 6U
 // rack's column, not the 4U catalog one). Plain module: the caller fetches the STEP assets.
-import { STARTER_TRAY, bevelledPlan, chamferedPlan, columnFiles, columnPrintPlan, cornerStripPrintPlan, grommetPlan, m3SnapFramePlan, m4SnapFramePlan,
+import { STARTER_TRAY, bevelledPlan, chamferedPlan, columnFiles, columnPrintPlan, cornerStripPrintPlan, grommetPlan, m3SnapFramePlan,
   minirackPartPlan, notchCoverPlan, panelPlan, passthroughPlan, rackPrintName, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
-import { CAP_FILE, M4_SNAP_FRAME, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
+import { CAP_FILE, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
 
 const structure = part => part.column || part.strip || part.file === CAP_FILE || part.id === "corner-lid" || part.id === "corner-floor";
 const accessories = part => part.frame || part.grommet;
@@ -24,7 +24,7 @@ export function rackPartGroups(plan) {
       ...(plan.passthrough ? [{ ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "print outer face down", kind: "passthrough", part: plan.passthrough }] : []),
       ...plan.corners.filter(part => !structure(part) && !accessories(part)).map(corner),
     ] },
-    { title: "Accessories", rows: [...plan.corners.filter(accessories), M4_SNAP_FRAME].map(corner) },
+    { title: "Accessories", rows: plan.corners.filter(accessories).map(corner) },
   ].filter(group => group.rows.length);
 }
 export const rackPartRows = plan => rackPartGroups(plan).flatMap(group => group.rows);
@@ -36,22 +36,21 @@ export function rackPartFiles(row) {
   if (row.kind === "tray") return [STARTER_TRAY.file, ...trayFacePanels(part.id).map(panel => `${panel.file}.step`)];
   if (row.kind !== "corner") return [];
   if (catalog(part)) return part.column ? columnFiles(part.file) : [`${part.file}.step`];
-  if (part.asset) return [part.asset];
   if (part.grommet || part.panel || part.strip || part.frame) return [];
   return part.column ? columnFiles(part.file) : [`${part.file}.step`];
 }
 // The row's part alone, in its print pose. ids maps each file of rackPartFiles to its asset id;
-// clearance (per side) and vents are the rack's own.
-export function rackPartPlan(row, ids, { clearance, vents }) {
+// clearance (per side), vents and magnet size are the rack's own.
+export function rackPartPlan(row, ids, { clearance, vents, magnet }) {
   const part = row.part;
   const plan = row.kind === "tray" ? trayPlan(part.id, ids, clearance)
     : row.kind === "cover" ? notchCoverPlan(part.device, clearance)
-    : row.kind === "shell" ? shellPlan(part, {}, { vents })
-    : row.kind === "passthrough" ? passthroughPlan(part, {})
-    : catalog(part) ? minirackPartPlan(part, ids)
-    : part.id === M4_SNAP_FRAME.id ? m4SnapFramePlan(ids[part.asset]) : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan()
-    : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents })
-    : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(`${part.file}.step`, ids)
+    : row.kind === "shell" ? shellPlan(part, {}, { vents, magnet })
+    : row.kind === "passthrough" ? passthroughPlan(part, {}, { magnet })
+    : catalog(part) ? minirackPartPlan(part, ids, part.column ? { magnet } : {})
+    : part.frame ? m3SnapFramePlan() : part.grommet ? grommetPlan()
+    : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents, magnet })
+    : part.chamfer ? chamferedPlan(part.file, ids, part.units) : part.column ? columnPrintPlan(`${part.file}.step`, ids, { magnet })
     : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet });
   return { ...plan, name: rackPrintName(row.ref) };
 }

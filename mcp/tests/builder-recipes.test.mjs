@@ -169,7 +169,7 @@ test("rack settings from a page or document are validated before the planner see
   assert.deepEqual(readRackRecipe({ stack: DEFAULT_STACK }).stack, DEFAULT_STACK);
   assert.equal(readRackRecipe({ stack: [], columns: "6U" }).columns, "4U"); // the 6U column has no bed-sized joint yet
   const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], cables: 9, vents: "honeycomb", fan: false });
-  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "4U", vents: "triangle", walls: {}, back: { kind: "cables", cables: 1, iec: "switched", lan: 2 },
+  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "4U", vents: "triangle", magnet: "d4", walls: {}, back: { kind: "cables", cables: 1, iec: "switched", lan: 2 },
     clearance: 0.1, material: "petg", screws: "silver", colors: { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" } });
   // Black screws reach the shopping list's spec; an unknown finish reads silver.
   assert.equal(readRackRecipe({ stack: [], screws: "gold" }).screws, "silver");
@@ -177,8 +177,10 @@ test("rack settings from a page or document are validated before the planner see
   assert.ok(["screw-panel", "screw-flange", "screw-lid", "screw-fan"].every(id => /black oxide/.test(black.find(entry => entry.id === id).item)));
   // An older recipe's passthrough count carries over; a wall list keeps only whole, known panels.
   assert.equal(readRackRecipe({ stack: [], cables: 3 }).back.cables, 3);
-  const walls = readRackRecipe({ stack: [], walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }], right: [{ units: 0.7, mount: "screws" }], back: "x" } }).walls;
-  assert.deepEqual(walls, { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }] });
+  // An older recipe's screws-only panel reads as both: the same plate, its pockets left empty.
+  const walls = readRackRecipe({ stack: [{ id: "blank", units: 1, mount: "screws" }], walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }], right: [{ units: 0.7, mount: "both" }], back: "x" } });
+  assert.deepEqual(walls.walls, { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "both" }] });
+  assert.equal(walls.stack[0].mount, "both");
   // The port panel carries the leads: it always takes screws, whatever a recipe asks.
   assert.deepEqual(readRackRecipe({ stack: [], back: { kind: "io", iec: "plain", lan: 5, mount: "magnets" } }).back, { kind: "io", cables: 1, iec: "plain", lan: 2 });
   assert.equal(planRack({ stack: DEFAULT_STACK, back: { kind: "io", iec: "plain", lan: 1, mount: "magnets" } }).placements.find(entry => entry.io).mount, "both");
@@ -211,38 +213,45 @@ test("with recipe colours, an update gives owned parts the recipe's colour, not 
 
 test("the wall editor grows, shrinks and splits panels without crossing the port panel", async () => {
   const { editWall } = await import("../shared/minirack.js");
-  const wall = [{ z: 0, units: 4, mount: "screws" }];
+  const wall = [{ z: 0, units: 4, mount: "both" }];
   // Shrinking the only panel starts a half-U panel above it; growing it back removes that one.
-  assert.deepEqual(editWall(wall, 0, "shrink"), [{ units: 3.5, mount: "screws" }, { units: 0.5, mount: "screws" }]);
-  assert.deepEqual(editWall([{ z: 0, units: 3.5, mount: "screws" }, { z: 3.5, units: 0.5, mount: "magnets" }], 0, "grow"), [{ units: 4, mount: "screws" }]);
+  assert.deepEqual(editWall(wall, 0, "shrink"), [{ units: 3.5, mount: "both" }, { units: 0.5, mount: "both" }]);
+  assert.deepEqual(editWall([{ z: 0, units: 3.5, mount: "both" }, { z: 3.5, units: 0.5, mount: "magnets" }], 0, "grow"), [{ units: 4, mount: "both" }]);
   // The top panel takes from the one below it.
-  assert.deepEqual(editWall([{ z: 0, units: 2, mount: "screws" }, { z: 2, units: 2, mount: "magnets" }], 1, "grow"), [{ units: 1.5, mount: "screws" }, { units: 2.5, mount: "magnets" }]);
+  assert.deepEqual(editWall([{ z: 0, units: 2, mount: "both" }, { z: 2, units: 2, mount: "magnets" }], 1, "grow"), [{ units: 1.5, mount: "both" }, { units: 2.5, mount: "magnets" }]);
   // A panel alone in its span cannot grow, and nothing goes below half a U.
   assert.equal(editWall(wall, 0, "grow"), null);
-  assert.equal(editWall([{ z: 1, units: 0.5, mount: "screws" }, { z: 1.5, units: 2.5, mount: "screws" }], 0, "shrink"), null);
+  assert.equal(editWall([{ z: 1, units: 0.5, mount: "both" }, { z: 1.5, units: 2.5, mount: "both" }], 0, "shrink"), null);
   // The back's panels either side of the 1U port panel (z 1 to 2) never trade across it.
-  assert.equal(editWall([{ z: 0, units: 1, mount: "screws" }, { z: 2, units: 2, mount: "screws" }], 0, "grow"), null);
+  assert.equal(editWall([{ z: 0, units: 1, mount: "both" }, { z: 2, units: 2, mount: "both" }], 0, "grow"), null);
   assert.deepEqual(editWall(wall, 0, "mount", "magnets"), [{ units: 4, mount: "magnets" }]);
 });
 
-test("the parts manager sets a printed panel's mount: screws, magnets or both", async () => {
+test("the parts manager sets a printed panel's mount: magnets or both", async () => {
   const { setPanelMount, shellPlan } = await import("../shared/minirack.js");
   const settings = readRackRecipe({ stack: DEFAULT_STACK });
   const plan = planRack(settings);
-  // A blank keeps its mount on its own stack entry, so it moves with the shelf.
-  const cover = plan.shells.find(run => run.blank);
-  const covered = setPanelMount(settings, plan, cover, "magnets");
+  // A 1U blank keeps its mount on its own stack entry, so it moves with the shelf.
+  const tall = readRackRecipe({ stack: [...DEFAULT_STACK.filter(e => e.id !== "blank"), { id: "blank", units: 1 }] });
+  const cover = planRack(tall).shells.find(run => run.blank);
+  assert.equal(cover.units, 1);
+  const covered = setPanelMount(tall, planRack(tall), cover, "magnets");
   assert.equal(covered.stack[cover.at].mount, "magnets");
   assert.equal(planRack(covered).shells.find(run => run.id === cover.id).mount, "magnets");
-  // A wall panel's goes into its wall's list; screws alone drop the magnet pockets and their magnets.
+  // A wall panel's goes into its wall's list; magnets alone drop the screw holes, both keeps
+  // screws and pockets. There is no screws-only mount: it would be both with its pockets empty.
   const left = plan.shells.find(run => run.side === "left");
-  const screwed = setPanelMount(settings, plan, left, "screws");
-  assert.deepEqual(screwed.walls.left, [{ units: 4, mount: "screws" }]);
-  const run = planRack(screwed).shells.find(entry => entry.id === left.id);
-  const ops = shellPlan(run, {}, { angle: -90 }).operations;
-  assert.ok(ops.some(op => op.id === "screw-holes") && !ops.some(op => op.id === "magnet-pockets"));
-  const magnets = plan => plan.hardware.find(entry => entry.id === "magnet").qty;
-  assert.equal(magnets(planRack(screwed)), magnets(plan) - 4 * 7);
+  const magnetic = setPanelMount(settings, plan, left, "magnets");
+  assert.deepEqual(magnetic.walls.left, [{ units: 4, mount: "magnets" }]);
+  const ops = mount => shellPlan(planRack(setPanelMount(settings, plan, left, mount)).shells.find(entry => entry.id === left.id), {}, { angle: -90 }).operations.map(op => op.id);
+  assert.ok(!ops("magnets").includes("screw-holes") && ops("magnets").includes("magnet-pockets"));
+  assert.ok(ops("both").includes("screw-holes") && ops("both").includes("magnet-pockets"));
+  assert.equal(setPanelMount(settings, plan, left, "screws"), null);
+  // A half-U panel has no U line inside for a magnet: it hangs on its screw row, with no choice.
+  const half = planRack({ ...settings, stack: [{ id: "blank", units: 0.5, mount: "magnets" }], walls: { left: [{ units: 3.5, mount: "magnets" }, { units: 0.5, mount: "magnets" }] } });
+  const halves = half.shells.filter(run => run.units === 0.5 && !run.io);
+  assert.ok(halves.length >= 2 && halves.every(run => run.mount === "both" && setPanelMount(settings, half, run, "magnets") === null));
+  assert.ok(halves.every(run => shellPlan(run, {}, { angle: run.side === "left" ? -90 : 0 }).operations.some(op => op.id === "screw-holes")));
   // The port panel has no mount of its own to set.
   const io = planRack({ ...settings, back: { kind: "io", iec: "switched", lan: 1 } });
   assert.equal(setPanelMount(settings, io, io.shells.find(entry => entry.io), "magnets"), null);

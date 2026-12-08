@@ -15,45 +15,12 @@ import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
 import { M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
-import { CAPS, CORNER_COLUMN_PART, M4_SNAP_FRAME } from "../shared/minirack-structure.js";
+import { CAPS, CORNER_COLUMN_PART } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const rackAsset = file => readFile(join(root, file === M3_SNAP_SEAT_FILE ? "src/assets/minirack" : "third_party/microlab-2/step", file));
 
-test("the optional M4 snap frame imports the verified flat STL with both rails and the nut retainer", async () => {
-  const { m4SnapFramePlan, partRows } = await import("../shared/minirack.js");
-  const rack = planRack({ counts: { rpi4b: 1 } });
-  assert.ok(M4_SNAP_FRAME.optional);
-  assert.ok(!assemblyFiles(rack).includes(M4_SNAP_FRAME.asset));
-  assert.ok(!partRows(rack).some(part => part.id === M4_SNAP_FRAME.id));
-  const bytes = await readFile(join(root, "src/assets/minirack", M4_SNAP_FRAME.asset));
-  const assetId = createHash("sha256").update(bytes).digest("hex");
-  assert.equal(assetId, "fb9246e4e075ecb590a32bb09fb2c15ce0de7feef4fdd9fab26904cd02951f12");
-  const assets = { [assetId]: { kind: "mesh", name: M4_SNAP_FRAME.asset, data: "" } };
-  const { document } = buildModelPlan({ id: "m4", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, m4SnapFramePlan(assetId));
-  assert.equal(document.bodies.length, 1);
-  assert.equal(document.bodies[0].node.k, 1);
-  const { V: vertices, I: triangles } = parseSTL(Uint8Array.from(bytes).buffer);
-  const mesh = { vertices, triangles };
-  const solid = inspectTriangleMesh(mesh);
-  assert.equal(solid.disconnectedComponents, 1);
-  assert.equal(solid.boundaryEdges + solid.nonManifoldEdges + solid.inconsistentWindingEdges, 0);
-  const print = inspectPrintability(mesh, { minWall: 0.8 });
-  assert.equal(print.bedZ, 0);
-  assert.ok(print.bedContactArea > 0);
-  assert.equal(print.overhangArea + print.thinWallArea, 0);
-  // Both full-length rails project past the walls and the keeper narrows one M4 flat by 0.31 mm.
-  const centre = (solid.bounds.min[0] + solid.bounds.max[0]) / 2;
-  const section = (x, z) => sampleSolidIntervals(mesh, { axis: "y", point: [centre + x, 0, z] }).intervals;
-  for (const x of [-4.6, 0, 4.6]) {
-    assert.ok(section(x, 0.95)[0][0] < -5.3);
-    assert.ok(section(x, 0.95).at(-1)[1] > 5.3);
-  }
-  const opening = z => section(0, z)[1][0] - section(0, z)[0][1];
-  assert.ok(Math.abs(opening(0.45) - 7.05) < 0.01);
-  assert.ok(Math.abs(opening(0.45) - opening(1.8) - 0.31) < 0.01);
-});
 // Stand-in asset ids for the plan-shape tests, which never reach the kernel.
 const FAKE_IDS = Object.fromEntries(["Tray-1U-Template-Starter-2", "Panel-0.5U-Solid", "Panel-1U-Solid", "Panel-2U-Solid"]
   .map((file, index) => [`${file}.step`, String(index).repeat(64)]));
@@ -406,7 +373,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   // The back sockets: the inlet and keystone cutouts go through the 1U plate, which stays one piece.
   {
     const doc = { id: "sockets", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
-    const run = { side: "back", z: 0, units: 1, mount: "screws" };
+    const run = { side: "back", z: 0, units: 1, mount: "both" };
     const volume = io => {
       const compiled = buildModelPlan(doc, shellPlan({ ...run, ...(io ? { io } : {}) }, ids, { angle: 180 }));
       const body = compiled.document.bodies.find(entry => entry.id === compiled.createdBodyIds[0]);
@@ -510,9 +477,9 @@ test("each wall is a list of printed panels, each on screws or magnets, and surv
   const screws = plan => plan.hardware.filter(entry => entry.id === "screw-panel" || entry.id === "screw-flange").reduce((sum, entry) => sum + entry.qty, 0);
   const nuts = plan => plan.hardware.find(entry => entry.id === "nut").qty;
   assert.equal(screws(before), nuts(before));
-  // A split wall: the lower 2U on magnets alone, the upper 2U on screws.
-  const split = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }] } });
-  assert.deepEqual(split.shells.filter(run => run.side === "left").map(run => [run.z, run.units, run.mount, run.wall]), [[0, 2, "magnets", { z: 0, units: 4 }], [2, 2, "screws", { z: 0, units: 4 }]]);
+  // A split wall: the lower 2U on magnets alone, the upper 2U on both.
+  const split = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "both" }] } });
+  assert.deepEqual(split.shells.filter(run => run.side === "left").map(run => [run.z, run.units, run.mount, run.wall]), [[0, 2, "magnets", { z: 0, units: 4 }], [2, 2, "both", { z: 0, units: 4 }]]);
   // The magnet half drops its 4 screws, the screwed half brings 4: the same count as one 4U panel.
   assert.equal(screws(split), screws(before));
   const magnets = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 4, mount: "magnets" }] } });
@@ -591,6 +558,11 @@ test("side panels carry the triangle or the hex circle on their outer face, the 
     assert.ok(column(xs[0]) > column(xs.at(-1)), `${run.name} triangle points front`);
     assert.deepEqual(fields(run, "solid"), [], run.name);
   }
+  // The top U under the lid and its fan stays solid, and no hole stands with fewer than three neighbours.
+  const { VENT, ventFields: wallVents } = await import("../shared/minirack.js");
+  const wallH = 4 * 44.5 - SHELL.gap, tri = wallVents(SHELL.width, wallH, "triangle").flatMap(field => field.points);
+  assert.ok(tri.every(([, y]) => y + HEX.width / 2 <= wallH / 2 - VENT.top + 1e-6), "a hole in the solid top zone");
+  for (const p of tri) assert.ok(tri.filter(q => q !== p && Math.hypot(p[0] - q[0], p[1] - q[1]) < HEX.pitch + 1e-6).length >= 3, `lone hole at ${p}`);
   // A wall split into panels keeps one drawing: the halves' holes are the whole wall's, moved into each panel.
   const left = plan.shells.find(run => run.side === "left");
   const whole = fields(left, "triangle").flatMap(holes);
@@ -994,10 +966,16 @@ test("the corner fit test: strip slides in the column groove with clearance and 
         const floor = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725] }).intervals[0];
         assert.ok(floor && Math.abs((floor[1] - floor[0]) - 2.45) < 0.02, `lying ${axis} snap seat floor: ${floor}`);
       }
-      // The mouth's corner-side edge carries a 0.6 mm 45 degree lead-in: 0.3 mm past it the leg ends 0.3 mm short of its inner face.
+      // The mouth's corner-side edge carries a 0.6 mm 45 degree lead-in: 0.3 mm past it the leg ends 0.3 mm
+      // short of its inner face. It runs the frame's 10.2 mm, so the bridge it makes is no longer than that,
+      // then fades out over the ramps' 0.475 mm (0.1 mm into the fade it is already shallower) with no step.
+      for (const [axis, x, y] of [["y", -93.8, -100], ["x", -100, -93.8]]) for (const [dz, end] of [[0, -97.1], [4.9, -97.1], [5.6, -96.8]]) {
+        const leg = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725 + dz] }).intervals[0];
+        assert.ok(leg && Math.abs(leg[1] - end) < 0.02, `lying ${axis} snap seat lead-in ${dz} mm along: ${leg}`);
+      }
       for (const [axis, x, y] of [["y", -93.8, -100], ["x", -100, -93.8]]) {
-        const leg = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725] }).intervals[0];
-        assert.ok(leg && Math.abs(leg[1] + 97.1) < 0.02, `lying ${axis} snap seat lead-in: ${leg}`);
+        const leg = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725 + 5.2] }).intervals[0];
+        assert.ok(leg && leg[1] > -97.1 + 0.05 && leg[1] < -96.8 - 0.05, `lying ${axis} snap seat lead-in fades: ${leg}`);
       }
     }
     for (let i = 0; i < v.length; i += 3) for (let r = 0; r < 3; r++) {
@@ -1020,11 +998,11 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   for (const strip of strips) assert.ok(strip.hi[2] < 7.5, `${strip.name} stands ${strip.hi[2]} mm tall: not lying on its bevel`);
   // The tighter strip is fatter by the clearance it gives up: 0.1 mm more across between 0.05 and 0.15.
   assert.ok(strips[0].hi[2] - strips[2].hi[2] > 0.05, "the 0.05 strip's key stands taller than the 0.15 one");
-  // The lying slice stands roof up on two level feet, 30 mm long. Its top is the groove's lips, cut level
+  // The lying slice stands roof up on two level feet, 16 mm long round its seats. Its top is the groove's lips, cut level
   // LYING.crest under the roof corner (print-design: no lip narrower than two lines).
   const { LYING, crestHeight } = await import("../shared/minirack.js");
-  const lying = boxes.filter(box => /Col/.test(box.name)).find(box => Math.abs(box.hi[1] - box.lo[1] - COUPON.length) < 0.01 && box.hi[2] < 20);
-  assert.ok(lying, "a 30 mm column slice lying down");
+  const lying = boxes.filter(box => /Col/.test(box.name)).find(box => Math.abs(box.hi[1] - box.lo[1] - LYING.length) < 0.01 && box.hi[2] < 20);
+  assert.ok(lying, "a 16 mm column slice lying down");
   const corner = 203.6 * Math.SQRT1_2 - (178.6 + LYING.foot * Math.SQRT1_2) * Math.SQRT1_2;
   assert.ok(Math.abs(lying.hi[2] - crestHeight()) < 0.01 && Math.abs(corner - LYING.crest - crestHeight()) < 1e-9, `lying slice height ${lying.hi[2]}, expected ${crestHeight()}`);
   // Lid and floor counterbores get a one-layer bridging slot (3.2 x 6, 0.2 mm) where the web starts,
@@ -1174,7 +1152,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
 });
 
 test("printed panels carry magnet pockets beside the screw holes", async () => {
-  const { MAGNET, PLATE, lines, magnetLevels, planRack, panelPlan, shellPlan, passthroughPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
+  const { MAGNET, PLATE, lines, magnetLevels, planRack, readRackRecipe, panelPlan, shellPlan, passthroughPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
   const FRAME_PANEL = 4;
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   const left = plan.shells.find(run => run.side === "left");
@@ -1237,6 +1215,16 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   assert.ok(zs.slice(1).every((z, i) => Math.abs(z - zs[i] - 22.25) < 1e-9));
   // No stock panel inside: the shell is one box, so its inner face is flat.
   assert.ok(!shell.operations.some(op => op.type === "import"));
+  // A Ø6 × 2 rack: wider, deeper pockets in shell and column, wider pads, and the Ø6 magnet on the list.
+  const big = shellPlan(left, ids, { angle: -90, magnet: "d6" });
+  assert.deepEqual(big.operations.find(op => op.id === "magnet-pockets").hole, { diameter: 6.2, depth: 2.1 });
+  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  assert.ok(bigPads.every(([a]) => a >= 81.8 && a <= 89.3 - 6.2 / 2 - lines(6) + 1e-9), `d6 pad edges ${bigPads}`);
+  assert.equal(readRackRecipe({ stack: [], magnet: "d6" }).magnet, "d6");
+  assert.equal(readRackRecipe({ stack: [], magnet: "d9" }).magnet, "d4");
+  assert.match(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 4, mount: "magnets" }] }, magnet: "d6" }).hardware.find(entry => entry.id === "magnet").item, /Ø6 × 2 mm/);
+  const bigColumn = columnPlan(plan.column, ids, { magnet: "d6" });
+  assert.ok(bigColumn.primitives.filter(p => /magnet-pocket/.test(p.id)).every(p => p.parameters.w === 6.2 && p.parameters.h === 3.1));
   assert.equal(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
   // The assembled rack shows every pocket the printed parts carry, on the columns and the shells.
   const assembled = rackAssemblyPlan(plan, ids);

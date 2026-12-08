@@ -908,7 +908,7 @@ export function initMcp(app) {
           const row = rackPlan.errors.length ? null : rackPartRows(rackPlan).find(entry => entry.ref === p.partId);
           if (row) {
             const importAssets = await Promise.all(rackPartFiles(row).map(partAsset));
-            const plan = rackPartPlan(row, Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId])), { clearance: rack.clearance, vents: rack.vents });
+            const plan = rackPartPlan(row, Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId])), { clearance: rack.clearance, vents: rack.vents, magnet: rack.magnet });
             const used = new Set((plan.operations || []).filter(op => op.type === "import").map(op => op.assetId));
             const { sketches, features, primitives, operations } = plan;
             const geometryRevision = await minirackDigest(new TextEncoder().encode(JSON.stringify({ sketches, features, primitives, operations })));

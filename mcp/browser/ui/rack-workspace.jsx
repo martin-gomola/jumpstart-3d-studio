@@ -125,7 +125,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     try {
       const importAssets = await Promise.all(rackPartFiles(row).map(partAsset));
       const ids = Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId]));
-      const plan = rackPartPlan(row, ids, { clearance: perSide, vents: settings.vents });
+      const plan = rackPartPlan(row, ids, { clearance: perSide, vents: settings.vents, magnet: settings.magnet });
       const used = new Set((plan.operations || []).filter(op => op.type === "import").map(op => op.assetId));
       const result = await request("preview_model", { plan, expectedRevision: getRevision(), includeImage: false, importAssets: importAssets.filter(asset => used.has(asset.assetId)), colors: settings.colors });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
@@ -146,7 +146,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
       const ids = Object.fromEntries(files.map((file, i) => [file, importAssets[i].assetId]));
-      const assembly = rackAssemblyPlan(plan, ids, perSide, { vents: settings.vents });
+      const assembly = rackAssemblyPlan(plan, ids, perSide, { vents: settings.vents, magnet: settings.magnet });
       const result = await request("preview_model", { plan: assembly, expectedRevision: getRevision(), includeImage: false, importAssets,
         recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));

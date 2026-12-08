@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -204,7 +204,7 @@ function Builder() {
       <div className="step" role="group" aria-label={`${side} panel ${units(run.z)} height`}>
         <button type="button" aria-label="Half a U lower" disabled={!editWall(runs, i, "shrink")} onClick={() => edit(i, "shrink")}>−</button><output>{units(run.units)}</output>
         <button type="button" aria-label="Half a U taller" disabled={!editWall(runs, i, "grow")} onClick={() => edit(i, "grow")}>+</button></div>
-      <Seg label={`${side} panel ${units(run.z)} mount`} value={run.mount} options={Object.entries(MOUNTS)} onChange={mount => edit(i, "mount", mount)} />
+      {run.units > 0.5 && <Seg label={`${side} panel ${units(run.z)} mount`} value={run.mount} options={Object.entries(MOUNTS)} onChange={mount => edit(i, "mount", mount)} />}
     </div>);
   };
   const back = settings.back, setBack = patch => change(old => ({ back: { ...old.back, ...patch } }));
@@ -356,6 +356,8 @@ function Builder() {
             {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>
               <svg viewBox="-100 -89 200 178" dangerouslySetInnerHTML={{ __html: ventSwatch(id) }} /><b>{name}</b></button>)}
           </div>
+          <div className="group">Magnets</div>
+          <Seg label="Magnet size" value={settings.magnet} options={Object.entries(MAGNETS).map(([id, m]) => [id, `${m.name} mm`])} onChange={magnet => change({ magnet })} />
           <div className="group">Left wall</div>
           {wallRows("left")}
           <div className="group">Right wall</div>
