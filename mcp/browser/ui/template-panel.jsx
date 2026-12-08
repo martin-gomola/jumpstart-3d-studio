@@ -96,7 +96,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
     {desktopContext && createPortal(<WorkflowHeader className="ai-generator-header--desktop" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={!wideHeader} />, desktopContext)}
     <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
     <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
-    <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} createPreviewView={createPreviewView} />
+    <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} getDocument={binServices.getDocument} subscribe={binServices.subscribe} createPreviewView={createPreviewView} />
     <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
   </section>;
 }

@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini Rack, design mockup</title>
+<style>
+  /* Follows the system theme; the toolbar button overrides it via color-scheme. */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f5f5f7, #000); --surface: light-dark(#fff, #1c1c1e); --ink: light-dark(#1d1d1f, #f5f5f7);
+    --ink-2: light-dark(#6e6e73, #a1a1a6); --ink-3: light-dark(#86868b, #8d8d92);
+    --line: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.1)); --fill: light-dark(rgba(118,118,128,.12), rgba(118,118,128,.24));
+    --blue: light-dark(#0071e3, #0a84ff); --green: light-dark(#34c759, #30d158); --orange: light-dark(#ff9f0a, #ff9f0a);
+    --seg-on: light-dark(#fff, #636366); --bar-bg: light-dark(rgba(245,245,247,.8), rgba(22,22,23,.8));
+    --chip-ink: light-dark(#248a3d, #30d158);
+    --stage-a: light-dark(#fff, #2c2c2e); --stage-b: light-dark(#ececf0, #111113);
+    --rail: light-dark(#d8d8dd, #3a3a3c); --rail-mid: light-dark(#f2f2f5, #545458);
+    --lid-a: light-dark(#fafafa, #6c6c70); --lid-b: light-dark(#dcdce1, #48484a);
+    --floor-a: light-dark(#dcdce1, #48484a); --floor-b: light-dark(#c9c9cf, #3a3a3c);
+    --blank-a: light-dark(#e9e9ed, #5a5a5e); --blank-b: light-dark(#dedee3, #4a4a4e);
+    --net-a: light-dark(#f4f4f6, #e5e5ea); --net-b: light-dark(#e2e2e7, #d1d1d6);
+    --print: light-dark(#a4acb5, #7f8790); --print-2: light-dark(#929ba5, #6c747d); --edge: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.5));
+    --cavity: light-dark(#2a2e33, #0b0d0f); --metal: light-dark(#d9dde2, #c2c7cd); --device: light-dark(#ededf0, #dcdce1);
+    --pcb: #22a35a; --port: #eef0f2; --flex: #fafafc; --psu: #c9ced4; --fan: #d4b88c;
+    --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px light-dark(rgba(0,0,0,.06), rgba(0,0,0,.5));
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; display: grid; grid-template-rows: auto 1fr; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+
+  /* Toolbar */
+  .bar { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+    height: 52px; padding: 0 20px; background: var(--bar-bg); backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--line); }
+  .crumb { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
+  .crumb b { font-size: 15px; color: var(--ink); font-weight: 600; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 9px; background: var(--fill); }
+  .seg button { padding: 5px 14px; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .seg button[aria-pressed="true"] { background: var(--seg-on); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .btn { height: 30px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 500; background: var(--fill); }
+  .btn.primary { background: var(--blue); color: #fff; }
+  .icon-btn { width: 30px; height: 30px; border-radius: 999px; display: grid; place-items: center; color: var(--ink-2); }
+  .icon-btn:hover { background: var(--fill); }
+
+  /* Layout */
+  main { display: grid; grid-template-columns: minmax(0,1fr) 400px; align-items: start; gap: 24px; padding: 24px; max-width: 1440px; width: 100%; margin: 0 auto; }
+  .stage { position: relative; border-radius: 20px; background: radial-gradient(120% 80% at 50% 0%, var(--stage-a) 0%, var(--stage-b) 100%);
+    box-shadow: var(--shadow); display: grid; place-items: center; padding: 72px 24px 72px; position: sticky; top: 76px; height: calc(100vh - 100px); min-height: 640px; overflow: clip; }   /* a turned 3D rack never widens the page */
+  .stage-head { position: absolute; top: 18px; left: 22px; right: 22px; display: flex; justify-content: space-between; align-items: center; }
+  .stage-head h1 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; }
+  .stage-head p { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+  .chip { font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 999px; background: rgba(52,199,89,.14); color: var(--chip-ink); }
+
+  /* Rack: an SVG in millimetres, drawn from the Microlab 2 geometry by the script below */
+  .rack { position: relative; width: 420px; transform: translateX(-70px); }
+  .rack svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .rack .lbl { position: absolute; left: calc(100% + 16px); transform: translateY(-50%); white-space: nowrap; font-size: 13px; color: var(--ink-2); }
+  .rack .lbl b { display: block; color: var(--ink); font-weight: 500; }
+  .rack .lbl.sel b { color: var(--blue); }
+  .rack .lbl.free b { color: var(--ink-3); font-weight: 400; }
+  .rack .hit { fill: transparent; cursor: pointer; transition: fill .15s; }
+  .rack .hit:hover { fill: rgba(0,113,227,.10); }
+  .rack .hit.free { stroke: var(--blue); stroke-width: .6; stroke-dasharray: 3 2; stroke-opacity: .55; }
+  .rack .lbl { cursor: pointer; }
+  .inspect-sub { font-size: 12px; color: var(--ink-3); margin-top: 3px; }
+  .inspect-actions { display: flex; justify-content: space-between; margin-top: 14px; }
+  .inspect-actions > div { display: flex; gap: 8px; }
+  .act { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; background: var(--fill); color: var(--ink); }
+  .act:hover:not(:disabled) { filter: brightness(.94); }
+  .act:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .act[aria-pressed="true"] { background: var(--blue); color: #fff; }
+  .act:disabled { opacity: .35; cursor: default; }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .row .btn { height: 28px; padding: 0 12px; }
+  .row .need { font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+  .rack .u { position: absolute; right: calc(100% + 14px); transform: translateY(-50%); font: 500 11px ui-monospace, "SF Mono", monospace; color: var(--ink-3); }
+  .rack .cap { position: absolute; left: 0; right: 0; top: calc(100% + 14px); text-align: center; font-size: 12px; color: var(--ink-3); }
+  /* 3D: five faces of the same drawings on a CSS cube, --s pixels per millimetre */
+  .rack.is3d { transform: none; width: auto; }
+  .box3d { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; }
+  .box3d i { position: absolute; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.28); }
+  .box3d svg { display: block; width: 100%; height: 100%; }
+  /* Devices: a dark outline on every face so they stand off the grey printed trays. */
+  .box3d.dev i { box-shadow: inset 0 0 0 1px rgba(0,0,0,.6); }
+  .view-tools { display: flex; justify-content: center; gap: 6px; margin-bottom: 8px; }
+  .tool { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px 0 8px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    background: var(--surface); color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .tool[aria-pressed="false"] { background: transparent; color: var(--ink-3); }
+  .tool[aria-pressed="false"] svg .lit { fill: none; }
+  .tool svg { width: 18px; height: 18px; }
+  .scene.solo { height: calc(70px * var(--s)); margin-top: calc(40px * var(--s)); margin-bottom: calc(60px * var(--s)); }
+  .stat b span { display: inline; font-size: inherit; color: inherit; }
+  .solo-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; color: var(--ink-2); }
+  .solo-bar b { color: var(--ink); font-weight: 500; }
+  .scene { width: calc(212px * var(--s)); height: calc(236.3px * var(--s)); margin: 60px auto 30px; perspective: 1600px; cursor: grab; touch-action: none; user-select: none; position: relative; }
+  .scene:active { cursor: grabbing; }
+  .rack.is3d .cap { position: static; margin-top: calc(36px * var(--s)); }
+  .scene::after { content: ""; position: absolute; left: -10%; right: -10%; bottom: calc(-40px * var(--s)); height: calc(60px * var(--s)); background: radial-gradient(closest-side, rgba(0,0,0,.28), transparent); transform: translateZ(-200px); pointer-events: none; }
+  .cube { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transform: rotateX(var(--rx)) rotateY(var(--ry)); }
+  .face { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }   /* both sides: a shown wall stays visible when you look at it from inside */
+  .face svg { display: block; width: 100%; height: 100%; }
+  .face.f { transform: translateZ(calc(106px * var(--s))); }
+  .face.l { transform: rotateY(-90deg) translateZ(calc(106px * var(--s))); filter: brightness(.86); }
+  .face.r { transform: rotateY(90deg) translateZ(calc(106px * var(--s))); filter: brightness(.86); }
+  .face.r svg { transform: scaleX(-1); }
+  .face.b { transform: rotateY(180deg) translateZ(calc(106px * var(--s))); filter: brightness(.8); }
+  .face.t { height: calc(212px * var(--s)); top: calc(12.15px * var(--s)); transform: rotateX(90deg) translateZ(calc(118.15px * var(--s))); filter: brightness(1.08); }
+
+  .hint { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+  .hint kbd { font: 500 11px ui-monospace, monospace; padding: 1px 6px; border-radius: 5px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
+
+  /* Inspector */
+  aside { display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .card h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: baseline; }
+  .card h2 small { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border-radius: 10px; overflow: hidden; margin-top: 14px; }
+  .stat { background: var(--surface); padding: 10px 12px; }
+  .stat span { display: block; font-size: 11px; color: var(--ink-3); }
+  .stat b { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .stat b em { font-style: normal; font-size: 12px; font-weight: 400; color: var(--ink-3); }
+  .meter { margin-top: 16px; }
+  .meter-row { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-bottom: 6px; }
+  .track { position: relative; height: 8px; border-radius: 999px; background: var(--fill); overflow: hidden; }
+  .track i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; }
+  .legend { display: flex; gap: 14px; margin-top: 8px; font-size: 11px; color: var(--ink-3); }
+  .legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+
+  .group { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 16px 0 6px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
+  .group + .row { border-top: 0; }
+  .swatch { width: 28px; height: 20px; border-radius: 4px; flex: none; box-shadow: inset 0 0 0 1px var(--line); }
+  .row .t { flex: 1; min-width: 0; }
+  .row .t b { display: block; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .t span { font-size: 11px; color: var(--ink-3); }
+  .row.off .t b, .row.off .swatch { opacity: .45; }
+  .step { display: inline-flex; align-items: center; border-radius: 8px; background: var(--fill); }
+  .step button { width: 28px; height: 26px; font-size: 16px; color: var(--ink-2); }
+  .step button:disabled { opacity: .3; }
+  .step output { min-width: 18px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .switch { width: 42px; height: 25px; border-radius: 999px; background: var(--green); position: relative; flex: none; }
+  .switch[aria-checked="false"] { background: var(--fill); }
+  .switch[aria-checked="false"]::after { right: auto; left: 2px; }
+  .note.warn { color: light-dark(#c93400, #ff9f0a); }
+  .switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 21px; height: 21px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+
+  .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .opt { padding: 12px 8px 10px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line); text-align: center; font-size: 12px; color: var(--ink-2); }
+  .opt b { display: block; font-size: 13px; color: var(--ink); font-weight: 500; margin-top: 6px; }
+  .opt[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--blue); background: rgba(0,113,227,.04); }
+  .holes { display: flex; justify-content: center; gap: 4px; height: 18px; align-items: center; }
+  .holes i { width: 14px; height: 12px; clip-path: polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); background: var(--ink-3); }
+  .opt[aria-pressed="true"] .holes i { background: var(--blue); }
+  .opt svg { display: block; width: 100%; height: 52px; }
+  .opt:disabled { opacity: .4; cursor: default; }
+  .colors { display: flex; flex-wrap: wrap; gap: 8px; }
+  .colors button { width: 26px; height: 26px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px var(--edge); }
+  .colors button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 2px var(--surface), 0 0 0 4px var(--blue); }
+  .note { font-size: 12px; color: var(--ink-3); margin-top: 10px; line-height: 1.45; }
+
+  details { border-top: 1px solid var(--line); }
+  details:first-of-type { margin-top: 10px; }
+  summary { list-style: none; display: flex; justify-content: space-between; padding: 11px 0; font-size: 13px; font-weight: 500; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary span { color: var(--ink-3); font-weight: 400; }
+  summary::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(-45deg); margin: 4px 2px 0 10px; transition: transform .2s; }
+  details[open] summary::after { transform: rotate(45deg); }
+  summary { gap: 0; } summary span { margin-left: auto; }
+  .bom { list-style: none; padding: 0 0 10px; font-size: 12px; }
+  .bom li { display: flex; gap: 10px; padding: 5px 0; color: var(--ink-2); }
+  .bom li b { width: 26px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .bom li i { width: 10px; height: 10px; border-radius: 50%; align-self: center; flex: none; background: var(--c); box-shadow: inset 0 0 0 1px var(--edge); }
+  .bom li em { margin-left: auto; font-style: normal; color: var(--ink-3); }
+  .footer { display: flex; gap: 8px; }
+  .footer .btn { flex: 1; height: 38px; font-size: 14px; }
+
+  /* Tablet: one column, rack scrolls with the page */
+  @media (max-width: 1080px) {
+    main { grid-template-columns: minmax(0,1fr); }
+    .stage { position: relative; top: 0; height: auto; min-height: 0; padding: 88px 24px 72px; }
+  }
+
+  /* Phone */
+  @media (max-width: 640px) {
+    .bar { grid-template-columns: 1fr auto; height: auto; padding: 8px 16px 10px; row-gap: 8px; }
+    .bar .seg { grid-column: 1 / -1; grid-row: 2; display: flex; }
+    .bar .seg button { flex: 1; }
+    .actions .icon-btn:not(.theme), .actions .btn:not(.primary) { display: none; }
+    main { padding: 12px; gap: 12px; }
+    .stage { border-radius: 18px; padding: 84px 12px 32px; }
+    .stage-head { top: 16px; left: 16px; right: 16px; align-items: flex-start; gap: 8px; }
+    .stage-head h1 { font-size: 20px; }
+    .stage-head p { font-size: 12px; }
+    .rack { width: calc(100% - 124px); transform: none; margin-right: auto; }
+    .rack .u { display: none; }
+    .rack.is3d { --s: .95; margin: 0 auto; }
+    .rack .lbl { left: calc(100% + 12px); width: 112px; font-size: 0; }
+    .rack .lbl b { font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+    .chip { white-space: nowrap; }
+    .hint { display: none; }
+    .card { padding: 16px; }
+    .step button { width: 36px; height: 32px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="crumb"><b>Home lab rack</b> Saved</div>
+  <div class="seg" role="group" aria-label="View">
+    <button data-k="view" data-v="front">Front</button><button data-k="view" data-v="left">Left</button><button data-k="view" data-v="right">Right</button><button data-k="view" data-v="back">Back</button><button data-k="view" data-v="3d">3D</button>
+  </div>
+  <div class="actions">
+    <button class="icon-btn" aria-label="Undo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 3 2 6l3 3M2 6h7.5a4 4 0 0 1 0 8H7"/></svg></button>
+    <button class="icon-btn" aria-label="Redo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="m11 3 3 3-3 3m3-3H6.5a4 4 0 0 0 0 8H9"/></svg></button>
+    <button class="icon-btn theme" aria-label="Switch light or dark" onclick="const r=document.documentElement.style,dark=r.colorScheme?r.colorScheme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.colorScheme=dark?'light':'dark'"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg></button>
+    <button class="btn">Share</button>
+    <button class="btn primary">Export parts</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage">
+    <div class="stage-head">
+      <div>
+        <h1>Microlab 2</h1>
+        <p>4U · 212 × 212 × 236 mm · 172 mm opening · 9 mm feet</p>
+      </div>
+      <span class="chip">Everything fits</span>
+    </div>
+
+    <div class="rack" id="rack" aria-label="Rack front view"></div>
+
+    <div class="hint"><span><kbd>Click</kbd> a shelf or an empty slot</span><span><kbd>Delete</kbd> removes the selected shelf</span></div>
+  </section>
+
+  <aside>
+    <div class="card" id="inspector" aria-live="polite"></div>
+    <div class="card">
+      <h2>Overview <small>Updated just now</small></h2>
+      <div class="stats">
+        <div class="stat"><span>Used</span><b><span id="used">3.5</span><em> / 4U</em></b></div>
+        <div class="stat"><span>Supply</span><b><span id="supply">70</span><em> W</em></b></div>
+        <div class="stat"><span>Outlets</span><b id="outlets">1</b></div>
+      </div>
+      <div class="meter">
+        <div class="meter-row"><span>5 V load</span><span id="load">34 W busy · 66 W worst</span></div>
+        <div class="track"><i id="bar-worst" style="background:rgba(255,159,10,.35)"></i><i id="bar-busy" style="background:var(--orange)"></i></div>
+        <div class="legend"><span style="--c:var(--orange)">Busy</span><span style="--c:rgba(255,159,10,.35)">Worst case</span><span id="headroom" style="--c:var(--fill)">Headroom 4 W</span></div>
+        <p class="note" id="power-warning"></p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Devices <small>Tap + to add</small></h2>
+
+      <div class="group">Power</div>
+      <div class="row"><span class="swatch" style="background:#2c2c2e"></span><div class="t"><b>Mean Well LRS-75-5</b><span>1U · 5 V, 14 A · max 1</span></div>
+        <div class="step" data-count="psu"><button data-step="-1" aria-label="One fewer">−</button><output></output><button data-step="1" aria-label="One more">+</button></div></div>
+
+      <div class="group">Compute</div>
+      <div class="row"><span class="swatch" style="background:#2f6f4f"></span><div class="t"><b>Raspberry Pi 4 Model B</b><span>0.5U for 2 · 7.6 W busy</span></div>
+        <div class="step" data-count="pi"><button data-step="-1" aria-label="One fewer">−</button><output></output><button data-step="1" aria-label="One more">+</button></div></div>
+      <div class="row off"><span class="swatch" style="background:#d1d1d6"></span><div class="t"><b>Mac Mini M4</b><span>2U · mains powered · not in this mockup yet</span></div>
+        <div class="step"><button disabled>−</button><output>0</output><button disabled>+</button></div></div>
+      <div class="row off"><span class="swatch" style="background:#1c1c1e"></span><div class="t"><b>Zotac ZBOX CI325 nano</b><span>2U · DC adapter · not in this mockup yet</span></div>
+        <div class="step"><button disabled>−</button><output>0</output><button disabled>+</button></div></div>
+
+      <div class="group">Network</div>
+      <div class="row"><span class="swatch" style="background:#f4f4f6"></span><div class="t"><b>UniFi Flex Mini</b><span>1U · 2.5 W · max 2</span></div>
+        <div class="step" data-count="flex"><button data-step="-1" aria-label="One fewer">−</button><output></output><button data-step="1" aria-label="One more">+</button></div></div>
+
+      <div class="group">Panels and cooling</div>
+      <div class="row"><span class="swatch" style="background:#e4e4e9"></span><div class="t"><b>Blank panel</b><span>+ adds 0.5U; pick 1U from an empty slot</span></div>
+        <div class="step" data-count="blank"><button data-step="-1" aria-label="One fewer">−</button><output></output><button data-step="1" aria-label="One more">+</button></div></div>
+      <div class="row"><span class="swatch" style="background:#8e8e93"></span><div class="t"><b>Noctua NF-A12x25 5V PWM</b><span>120 mm lid fan · 1.5 W</span></div>
+        <button class="switch" role="switch" aria-checked="true" aria-label="Lid fan" data-toggle="fan"></button></div>
+    </div>
+
+    <div class="card">
+      <h2>Build</h2>
+      <div class="group">Rack height</div>
+      <div class="seg" style="display:flex"><button aria-pressed="true" style="flex:1">Smallest fit</button><button style="flex:1">4U</button><button style="flex:1">6U</button></div>
+
+      <div class="group">Cable passthrough</div>
+      <div class="options" style="margin-top:0">
+        <button class="opt" data-k="cables" data-v="1"><div class="holes"><i></i></div><b>1 cable</b></button>
+        <button class="opt" data-k="cables" data-v="2"><div class="holes"><i></i><i></i></div><b>2 cables</b></button>
+        <button class="opt" data-k="cables" data-v="3"><div class="holes"><i></i><i></i><i></i></div><b>3 cables</b></button>
+      </div>
+
+      <div class="group">Side panels</div>
+      <div class="seg" style="display:flex"><button data-k="shell" data-v="mono" style="flex:1">One-piece</button><button data-k="shell" data-v="classic" style="flex:1">Stock panels</button></div>
+      <div class="options" id="patterns">
+        <button class="opt" data-k="vents" data-v="camo"><svg viewBox="-100 -89 200 178"></svg><b>Hex camo</b></button>
+        <button class="opt" data-k="vents" data-v="honeycomb"><svg viewBox="-100 -89 200 178"></svg><b>Honeycomb</b></button>
+        <button class="opt" data-k="vents" data-v="rosette"><svg viewBox="-100 -89 200 178"></svg><b>Rosette</b></button>
+      </div>
+      <div class="group">Side panel mounting</div>
+      <div class="seg" style="display:flex"><button data-k="mount" data-v="screws" style="flex:1">Screws and magnets</button><button data-k="mount" data-v="magnets" style="flex:1">Magnets only</button></div>
+      <p class="note" id="mount-note"></p>
+
+      <div class="group">Body color</div>
+      <div class="colors" data-color="body"></div>
+      <div class="group">Corner strips</div>
+      <div class="colors" data-color="strip"></div>
+      <div class="group">Lid pattern, second color</div>
+      <div class="colors" data-color="pattern"></div>
+      <p class="note" id="color-note"></p>
+
+      <div class="group">Material</div>
+      <div class="seg" style="display:flex"><button aria-pressed="true" style="flex:1">PETG</button><button style="flex:1">PLA</button><button style="flex:1">PLA+</button></div>
+      <p class="note">PETG fit is measured: 0.06 mm sliding, 0.05 mm seated.</p>
+    </div>
+
+    <div class="card">
+      <h2>Parts to print <small id="parts-total"></small></h2>
+      <div id="bom"></div>
+      <div class="group">Filament by color</div>
+      <ul class="bom" id="grams"></ul>
+      <p class="note">Estimated PETG grams per part, before the slicer's own figure.</p>
+      <div class="footer" style="margin-top:14px">
+        <button class="btn">Test prints</button>
+        <button class="btn primary">Send to slicer</button>
+      </div>
+    </div>
+  </aside>
+</main>
+
+<script>
+// Draws the rack in millimetres. Numbers come from the Microlab 2 parts as mcp/shared/minirack.js
+// measures them (copied, not imported: this mockup stays standalone). Mockup only: the controls
+// switch the drawing, nothing is saved.
+const U = 44.5, PITCH = 22.25, HOLE_X = 89.3, FIRST = 11.15;          // slot pitch, screw grid
+const CAP = 24.8, GAP = 0.35, PLATE = 4, SLOTS = 4 * U;                // caps, lid and floor plates
+const TOP = PLATE + CAP + GAP, BOTTOM = TOP + SLOTS;                    // y of the slot field, from the lid top
+const HEIGHT = BOTTOM + GAP + CAP + PLATE, FEET = 9, VB = [-108, -3, 216, HEIGHT + FEET + 6];
+const y = z => BOTTOM - z;                                              // slot z (mm above slot 0) to drawing y
+
+// Bottom up, as the planner stacks it.
+const STACK = [
+  { kind: "psu", z: 0, units: 1, name: "Mean Well LRS-75-5", note: "1U · closed face" },
+  { kind: "flex", z: 1, units: 1, name: "UniFi Flex Mini", note: "1U · window and vent cover" },
+  { kind: "pi", z: 2, units: 0.5, name: "2 × Raspberry Pi 4", note: "0.5U stock tray" },
+  { kind: "blank", z: 2.5, units: 0.5, name: "Blank panel", note: "0.5U" },
+  { kind: "pi", z: 3, units: 0.5, name: "2 × Raspberry Pi 4", note: "0.5U stock tray" },
+  { kind: "free", z: 3.5, units: 0.5, name: "0.5U free", note: "drop a device here" },
+];
+// What an empty slot can take. Only shelves this mockup can draw; 2U devices (Mac Mini, ZBOX) come with the real planner.
+const FILL = [
+  { kind: "pi", units: .5, name: "2 × Raspberry Pi 4", note: "0.5U stock tray", swatch: "#2f6f4f" },
+  { kind: "blank", units: .5, name: "Blank panel", note: "0.5U", swatch: "#e4e4e9" },
+  { kind: "blank", units: 1, name: "Blank panel", note: "1U", swatch: "#e4e4e9" },
+  { kind: "flex", units: 1, name: "UniFi Flex Mini", note: "1U · window and vent cover", swatch: "#f4f4f6", limit: 2 },
+  { kind: "psu", units: 1, name: "Mean Well LRS-75-5", note: "1U · closed face", swatch: "#2c2c2e", limit: 1 },
+];
+const free = units => ({ kind: "free", units, name: `${units}U free`, note: "click to fill" });
+// Lays the stack out bottom up again: neighbouring empty slots merge and the rack always adds up to 4U.
+function restack() {
+  const merged = [];
+  for (const entry of STACK) {
+    const last = merged.at(-1);
+    if (entry.kind === "free" && last?.kind === "free") merged[merged.length - 1] = free(last.units + entry.units);
+    else merged.push(entry);
+  }
+  const used = merged.reduce((sum, entry) => sum + entry.units, 0);
+  if (used < 4) merged.push(free(4 - used));
+  let z = 0;
+  STACK.splice(0, STACK.length, ...merged.map(entry => { const placed = { ...entry, z }; z += entry.units; return placed; }));
+}
+// Selects whatever now covers height z (in U), after the stack was laid out again.
+const selectAt = z => { state.sel = Math.max(0, STACK.findIndex(e => e.z <= z && z < e.z + e.units)); };
+function fillSlot(at, item) {
+  const slot = STACK[at];
+  STACK.splice(at, 1, { ...item }, ...(slot.units > item.units ? [free(slot.units - item.units)] : []));
+  restack(); selectAt(slot.z);
+}
+function removeShelf(at) { const z = STACK[at].z; STACK[at] = free(STACK[at].units); restack(); selectAt(z); }
+function moveShelf(at, step) {
+  const to = at + step;
+  if (to < 0 || to >= STACK.length) return;
+  [STACK[at], STACK[to]] = [STACK[to], STACK[at]];
+  restack(); state.sel = to;
+}
+// The Devices card reads its counts from the stack, and its + and − change the stack.
+const FOR_KIND = { psu: FILL[4], flex: FILL[3], blank: FILL[1], pi: FILL[0] };
+const piName = n => `${n} × Raspberry Pi 4`;
+const deviceCount = kind => STACK.filter(e => e.kind === kind).reduce((n, e) => n + (kind === "pi" ? e.devices ?? 2 : 1), 0);
+const halfTray = () => STACK.find(e => e.kind === "pi" && (e.devices ?? 2) < 2);
+// Why + cannot add one more, or "" when it can.
+function addBlocked(kind) {
+  if (kind === "pi" && halfTray()) return "";
+  const item = FOR_KIND[kind];
+  if (item.limit && deviceCount(kind) >= item.limit) return `Max ${item.limit}`;
+  return STACK.some(e => e.kind === "free" && e.units >= item.units) ? "" : `No empty ${item.units}U slot`;
+}
+function stepDevice(kind, step) {
+  if (step > 0) {
+    if (addBlocked(kind)) return;
+    const half = kind === "pi" && halfTray();
+    if (half) { half.devices = 2; half.name = piName(2); state.sel = STACK.indexOf(half); return; }
+    const item = FOR_KIND[kind], at = STACK.findIndex(e => e.kind === "free" && e.units >= item.units);
+    fillSlot(at, kind === "pi" ? { ...item, devices: 1, name: piName(1) } : item);   // the lowest slot that fits
+    return;
+  }
+  const at = STACK.map(e => e.kind).lastIndexOf(kind);                                // the topmost one goes
+  if (at < 0) return;
+  if (kind === "pi" && (STACK[at].devices ?? 2) > 1) { STACK[at].devices = 1; STACK[at].name = piName(1); state.sel = at; return; }
+  removeShelf(at);
+}
+const svg16 = d => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  up: svg16('<path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/>'), down: svg16('<path d="M8 3v10M3.5 8.5 8 13l4.5-4.5"/>'),
+  bin: svg16('<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5"/>'),
+  plus: svg16('<path d="M8 3v10M3 8h10"/>'),
+  cube: svg16('<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6"/>'),
+};
+// A round pictogram button; its name is the tooltip and the accessible label.
+const ib = (act, label, icon, extra = "") => `<button class="act" data-act="${act}" aria-label="${label}" title="${label}" ${extra}>${icon}</button>`;
+function inspector() {
+  const entry = STACK[state.sel], el = document.getElementById("inspector");
+  if (!entry) { el.innerHTML = `<h2>Nothing selected</h2><p class="inspect-sub">Click a shelf or an empty slot in the rack.</p>`; return; }
+  const where = `${entry.z}U to ${entry.z + entry.units}U from the floor`;
+  if (entry.kind !== "free") {
+    // The note is left out when it only repeats the height the title already shows.
+    const note = entry.note === `${entry.units}U` ? "" : `${entry.note} · `, solo = state.solo === state.sel && state.view === "3d";
+    el.innerHTML = `<h2>${entry.name} <small>${entry.units}U</small></h2><p class="inspect-sub">${note}${where}</p>
+      <div class="inspect-actions"><div>${ib("solo", solo ? "Show whole rack" : "View on its own in 3D", ICON.cube, `aria-pressed="${solo}"`)}${ib("remove", "Remove", ICON.bin)}</div>
+      <div>${ib("up", "Move up", ICON.up, state.sel === STACK.length - 1 ? "disabled" : "")}${ib("down", "Move down", ICON.down, state.sel === 0 ? "disabled" : "")}</div></div>`;
+    return;
+  }
+  const count = kind => STACK.filter(e => e.kind === kind).length;
+  el.innerHTML = `<h2>Empty slot <small>${entry.units}U</small></h2><p class="inspect-sub">${where} · fill it with</p>`
+    + FILL.map((item, i) => {
+      const tooTall = item.units > entry.units, full = item.limit && count(item.kind) >= item.limit;
+      const action = tooTall ? `<span class="need">Needs ${item.units}U</span>` : full ? `<span class="need">Max ${item.limit}</span>` : ib("fill", `Add ${item.name} ${item.units}U`, ICON.plus, `data-item="${i}"`);
+      return `<div class="row${tooTall || full ? " off" : ""}"><span class="swatch" style="background:${item.swatch}"></span><div class="t"><b>${item.name}</b><span>${item.note}</span></div>${action}</div>`;
+    }).join("");
+}
+// Power, as planRack sums it (minirack.js): busy and worst-case watts on the 5 V rail, the LRS-75-5 as the supply.
+const WATTS = { pi: { peak: 7.6, max: 15.3 }, flex: { peak: 2.5, max: 3 }, fan: { peak: 1.5, max: 2 } }, SUPPLY_W = 70;
+function power() {
+  const rail = key => deviceCount("pi") * WATTS.pi[key] + deviceCount("flex") * WATTS.flex[key] + (state.fan ? WATTS.fan[key] : 0);
+  const supply = deviceCount("psu") ? SUPPLY_W : 0;
+  return { peak: rail("peak"), max: rail("max"), supply, outlets: supply ? 1 : 0 };
+}
+// The planner's first power warning, worded the same way.
+function powerWarning({ peak, max, supply }) {
+  if (!supply) return peak ? "No supply in the rack: every 5 V device needs its own adapter." : "";
+  if (peak > supply * .8) return `Busy load ${peak.toFixed(0)} W exceeds 80 % of the ${supply} W supply. Use a larger supply.`;
+  if (max > supply) return `At full USB load the devices could draw ${max.toFixed(0)} W, over the ${supply} W rating. Avoid bus-powered USB drives on the Pis.`;
+  if (max > supply * .9) return `Worst case ${max.toFixed(0)} W is ${Math.round(max / supply * 100)} % of the ${supply} W rating. Keep bus-powered USB drives off the Pis.`;
+  return "";
+}
+function overview() {
+  const p = power(), pct = w => `${Math.min(100, p.supply ? w / p.supply * 100 : 0).toFixed(1)}%`, warning = powerWarning(p);
+  document.getElementById("supply").textContent = p.supply;
+  document.getElementById("outlets").textContent = p.outlets;
+  document.getElementById("load").textContent = `${p.peak.toFixed(0)} W busy · ${p.max.toFixed(0)} W worst`;
+  document.getElementById("bar-busy").style.width = pct(p.peak);
+  document.getElementById("bar-worst").style.width = pct(p.max);
+  document.getElementById("headroom").textContent = !p.supply ? "No supply" : p.max <= p.supply ? `Headroom ${(p.supply - p.max).toFixed(0)} W` : `Over by ${(p.max - p.supply).toFixed(0)} W`;
+  const note = document.getElementById("power-warning");
+  note.textContent = warning; note.hidden = !warning; note.classList.toggle("warn", !!warning);
+  document.querySelector('[data-toggle="fan"]').setAttribute("aria-checked", String(state.fan));
+}
+const state = { view: "front", sel: 4, fan: true, solo: null, show: { left: true, right: true, back: true, lid: true }, shell: "mono", vents: "camo", mount: "screws", cables: "1", rx: -20, ry: 32, body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" };
+// Filament swatches: body, slide-on corner strips and the lid's second-color pattern each pick one.
+const FILAMENTS = { "#1d1d1f": "Black", "#f2f2f2": "White", "#8e959d": "Gray", "#c12e1f": "Red", "#ff6a13": "Orange", "#f4c430": "Yellow", "#2f8f4e": "Green", "#0a5bd8": "Blue" };
+
+const r = (x, yy, w, h, fill, extra = "") => `<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;
+const hex = (cx, cy, flats, sideways) => {
+  const R = flats / Math.sqrt(3), pts = sideways
+    ? [[R, 0], [R / 2, flats / 2], [-R / 2, flats / 2], [-R, 0], [-R / 2, -flats / 2], [R / 2, -flats / 2]]
+    : [[0, R], [flats / 2, R / 2], [flats / 2, -R / 2], [0, -R], [-flats / 2, -R / 2], [-flats / 2, R / 2]];
+  return `<polygon points="${pts.map(([a, b]) => `${(cx + a).toFixed(2)},${(cy + b).toFixed(2)}`).join(" ")}" fill="var(--cavity)"/>`;
+};
+// Countersunk M3 head in a 6.7 mm sink.
+const screw = (x, yy) => `<circle cx="${x}" cy="${yy}" r="3.35" fill="var(--print-2)"/><circle cx="${x}" cy="${yy}" r="2.7" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(x, yy, 1.5, true)}`;
+const screwRows = (z0, units) => Array.from({ length: Math.round(units / 0.5) }, (_, k) => [-HOLE_X, HOLE_X].map(x => screw(x, y(z0 + FIRST + k * PITCH))).join("")).join("");
+// A stock panel face: 199.8 wide, 0.05 short of its slots so neighbours butt.
+const panel = (z0, units, inner = "") => r(-100, y(z0 + units * U - 0.05), 199.8, units * U - 0.05, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner + screwRows(z0, units);
+
+function piTray(z0, devices = 2) {
+  // Cut-outs of Tray-0.5U-RPi4x2.step, measured on its front face: two USB stacks open to the top, then the RJ45.
+  const top = y(z0 + PITCH - 0.05);
+  let out = "";
+  for (const [a, b] of [[-72.65, -57.45], [-54.45, -39.6], [19.15, 34.35], [37.35, 52.2]]) {
+    out += r(a, top, b - a, y(z0 + 5.95) - top, "var(--cavity)");
+    if (a < 0 || devices > 1) for (const k of [0, 1]) out += r(a + 1.05, y(z0 + 6.6 + (k + 1) * 6.9), b - a - 2.1, 5.9, "var(--metal)", 'rx=".4"') + r(a + 2.6, y(z0 + 6.6 + (k + 1) * 6.9) + 3.4, b - a - 5.2, 1.6, "var(--cavity)");
+  }
+  for (const [a, b] of [[-36.6, -19.9], [55.2, 71.9]]) {
+    out += r(a, y(z0 + 19.66), b - a, 14.21, "var(--cavity)", 'rx=".5"');
+    if (a < 0 || devices > 1) out += r(a + 1, y(z0 + 18.6), b - a - 2, 12.4, "var(--metal)", 'rx=".5"') + r(a + 3, y(z0 + 15.6), b - a - 6, 8, "var(--cavity)", 'rx=".4"');
+  }
+  return panel(z0, 0.5, out);
+}
+function flexTray(z0) {
+  // Generated tray: the device window (107.16 + 2 × 0.6 clearance + 0.4) runs out of the top edge,
+  // and a clip-in notch cover closes it from 0.5 mm above the device to the top.
+  const w = 108.76, coverBottom = 2.6 + 21.17 + 0.5, topZ = U - 0.05;
+  let out = r(-w / 2, y(z0 + coverBottom), w, coverBottom - 2.4, "var(--cavity)");
+  out += r(-53.58, y(z0 + 2.6 + 21.17), 107.16, 21.17, "var(--device)", 'rx="2.2"');
+  for (let i = 0; i < 5; i++) { const x = -44 + i * 15.6; out += r(x, y(z0 + 19.5), 13, 11.5, "var(--metal)", 'rx=".6"') + r(x + 2.2, y(z0 + 16.2), 8.6, 6.5, "var(--cavity)", 'rx=".4"'); }
+  out += `<circle cx="42" cy="${y(z0 + 13.5)}" r="1" fill="var(--green)"/>`;
+  const cw = w - 0.4;
+  out += r(-cw / 2, y(z0 + topZ), cw, topZ - coverBottom, "var(--print)", 'stroke="var(--edge)" stroke-width=".35"');
+  for (let row = 0; row < 2; row++) for (let x = -cw / 2 + 5.4 + (row ? 2.8 : 0); x < cw / 2 - 5; x += 5.6) out += hex(x, y(z0 + coverBottom + 6.6 + row * 4.85 + 2.4), 4.5, false);
+  return panel(z0, 1, out);
+}
+function shellFront(entry) {
+  const z0 = entry.z * U;
+  if (entry.kind === "free") return "";
+  if (entry.kind === "pi") return piTray(z0, entry.devices ?? 2);
+  if (entry.kind === "flex") return flexTray(z0);
+  return panel(z0, entry.units);
+}
+
+// Side vents, ported from minirack.js ventFields: honeycomb, rosette, and hex camo with its shark head.
+const VENT = { width: 10, pitch: 14, margin: 24, corner: 2 };
+function honeycomb(W, H) {
+  const row = VENT.pitch * Math.sqrt(3) / 2, reach = VENT.width / Math.sqrt(3), room = s => s - 2 * (VENT.margin + reach);
+  const cols = Math.floor(room(W) / VENT.pitch) + 1; let rows = Math.floor(room(H) / row) + 1; if (rows % 2 === 0) rows--;
+  const corner = Math.min(VENT.corner, (rows - 1) / 2), pts = [];
+  for (let j = 0; j < rows; j++) { const n = j % 2 ? cols - 1 : cols, drop = Math.max(0, corner - Math.min(j, rows - 1 - j));
+    for (let i = drop; i < n - drop; i++) pts.push([(i - (n - 1) / 2) * VENT.pitch, (j - (rows - 1) / 2) * row, VENT.width]); }
+  return pts;
+}
+function rosette(W, H) {
+  const pitch = 8.5, row = pitch * Math.sqrt(3) / 2, reach = 6 / Math.sqrt(3), radius = Math.min(W, H) / 2 - VENT.margin / 2, wedge = Math.PI / 4, pts = [];
+  for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) {
+    const x = (i + (j % 2 ? 0.5 : 0)) * pitch, yy = j * row, d = Math.hypot(x, yy);
+    if (d < 2 * pitch || d + reach > radius) continue;
+    const a = (Math.atan2(yy, x) + 2 * Math.PI) % (2 * Math.PI), k = Math.floor(a / wedge), off = a - k * wedge;
+    if (k % 2 || d * Math.sin(Math.min(off, wedge - off)) < reach + 1) continue;
+    pts.push([x, yy, 6]);
+  }
+  return pts;
+}
+const SHARK = [[-1, .5], [-.3, .75], [.4, .62], [.85, .42], [1, .25], [.8, .12], [.3, .02], [-.05, -.08], [.3, -.22], [.75, -.45], [.82, -.58], [.45, -.78], [-.3, -.82], [-1, -.7]];
+const MOUTH = [[1.05, .25], [-.05, -.08], [.86, -.58]];
+function dist(poly, [px, py]) {
+  let inside = false, d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i];
+    if ((ay > py) !== (by > py) && px < ax + (py - ay) / (by - ay) * (bx - ax)) inside = !inside;
+    const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    d = Math.min(d, Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)));
+  }
+  return inside ? -d : d;
+}
+function camo(W, H) {
+  const sizes = [2.5, 4.5, 6.5, 8], row = 10 * Math.sqrt(3) / 2, winW = W - 2 * VENT.margin, winH = H - 2 * VENT.margin;
+  const s = .85 * Math.min(winW / 2, winH / 1.6), sc = p => p.map(([a, b]) => [a * s, b * s]), head = sc(SHARK), mouth = sc(MOUTH);
+  const eye = [.42 * s, .32 * s], g = Math.round(-.3 * s / row), gills = [g, g - 2, g - 4].map(i => i * row), shark = winH >= 80, pts = [];
+  const field = (x, yy) => (Math.sin(x / 23 + 1.3) + Math.sin(yy / 17 - .4) + Math.sin((x + yy) / 31 + 2.1) + Math.sin((x - 1.7 * yy) / 41)) / 8 + .5;
+  for (let i = -15; i <= 15; i++) for (let j = -15; j <= 15; j++) {
+    const x = i * row, yy = (j + (i % 2 ? .5 : 0)) * 10;
+    if (Math.abs(x) > winW / 2 || Math.abs(yy) > winH / 2) continue;
+    const n = field(x, yy); let k = n > .6 ? 2 : n > .45 ? 1 : 0;
+    if (shark) {
+      const d = dist(head, [x, yy]);
+      if (Math.hypot(x - eye[0], yy - eye[1]) < .16 * s || (gills.some(q => Math.abs(x - q) < 1) && Math.abs(yy) < .38 * s)) k = 0;
+      else if (dist(mouth, [x, yy]) < 0) k = d < 7 ? 1 : 0;
+      else k = d < -4 ? 4 : d < 2 ? 3 : k;
+    }
+    if (k) pts.push([x, yy, sizes[k - 1], true]);
+  }
+  return pts;
+}
+const PATTERNS = { camo, honeycomb, rosette };
+// Wall y runs up; the drawing's y runs down, and +x is the rack's front edge.
+const vents = (style, W, H, cx, cy) => PATTERNS[style](W, H).map(([x, v, f, side]) => hex(cx + x, cy - v, f, side)).join("");
+
+function sideWall() {
+  if (state.shell === "classic") return panel(0, 2) + panel(2 * U, 2);   // Panel-2U-Solid twice, screws every half U
+  const h = SLOTS - 0.05, top = y(SLOTS - 0.025);
+  let out = r(-99.8, top, 199.6, h, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"');
+  out += vents(state.vents, 199.6, SLOTS - 0.7, 0, top + h / 2);
+  // A one-piece shell is screwed at its top and bottom pads only; the magnets sit inside, on the U lines.
+  if (state.mount === "screws") for (const z of [PITCH / 2, SLOTS - PITCH / 2]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
+  return out;
+}
+
+// The back, as planRack lays it out: the 1U cable panel at the lowest level that needs mains, a shell
+// over the rest with "bubbles" vents (minirack.js bubbleFields), and one 22 mm corner-up hex notch per
+// cable on the seam between them, half in each part, both halves lined with a grommet in the accent colour.
+const CABLE = { width: 22, pitch: 32, grommet: { flange: 2.5, web: 1.74, fit: -0.05 } };
+const BUBBLES = { streams: 16, sizes: [2.5, 3.5, 4.5, 5.5, 6.5], gap: 2, wobble: 2, rise: .8, start: 14 };
+function bubbles(W, H) {
+  const b = BUBBLES, corner = s => s * 2 / Math.sqrt(3), hash = n => (Math.sin(n * 12.9898) * 43758.5453) % 1;
+  const ax = W / 2 - VENT.margin, az = H / 2 - VENT.margin, holes = [], pitch = 2 * ax / b.streams;
+  for (let i = 0; i < b.streams; i++) {
+    const base = -ax + pitch * (i + .5), phase = 6.3 * Math.abs(hash(i + 1));
+    let v = -az + b.start * Math.abs(hash(i + 7)), k = 0;
+    for (;;) {
+      const t = Math.max(0, (v + az) / (2 * az)), size = b.sizes[Math.min(b.sizes.length - 1, Math.floor(t * b.sizes.length))];
+      const x = base + b.wobble * Math.sin(.9 * k + phase);
+      if (v + size / 2 > az) break;
+      if (Math.abs(x) + size / Math.sqrt(3) <= ax && v - size / 2 >= -az && holes.every(([hx, hy, hs]) => Math.hypot(x - hx, v - hy) >= corner(size) / 2 + corner(hs) / 2 + b.gap)) holes.push([x, v, size]);
+      v += corner(size) + b.gap + b.rise * (1 + Math.abs(hash(31 * i + k)));
+      k++;
+    }
+  }
+  return holes;
+}
+function backWall() {
+  const shell = (z0, units, inner = "") => {
+    const h = units * U - .05, top = y(z0 + units * U - .025);
+    let out = r(-99.8, top, 199.6, h, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner;
+    if (state.mount === "screws") for (const z of [z0 + PITCH / 2, z0 + units * U - PITCH / 2]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
+    return out;
+  };
+  const upper = state.shell === "classic" ? panel(U, 2) + panel(3 * U, 1)
+    : shell(U, 3, bubbles(199.6, 3 * U - .7).map(([x, v, f]) => hex(x, y(U + 1.5 * U) - v, f, false)).join(""));
+  const ports = Number(state.cables), g = CABLE.grommet, outer = CABLE.width - 2 * g.fit;
+  let notches = "";
+  for (let i = 0; i < ports; i++) {
+    const x = (i - (ports - 1) / 2) * CABLE.pitch;
+    notches += hex(x, y(U), outer + 2 * g.flange, false).replace("var(--cavity)", "var(--pattern)") + hex(x, y(U), outer - 2 * g.web, false);
+  }
+  return shell(0, 1) + upper + notches;
+}
+
+function frame(body, feet = true) {
+  const cap = yy => r(-106, yy, 212, CAP, "var(--print)", 'rx="1.2" stroke="var(--edge)" stroke-width=".35"') + screw(-HOLE_X, yy + CAP / 2) + screw(HOLE_X, yy + CAP / 2);
+  return [
+    ...(feet ? [-86, 86] : []).map(x => r(x - 10, HEIGHT - .5, 20, FEET + .5, "#2c2c2e", 'rx="2"')),
+    r(-100, TOP, 200, SLOTS, "var(--cavity)"),                                       // the rack interior
+    ...[-1, 1].map(s => r(s > 0 ? 81.8 : -101.8, TOP, 20, SLOTS, "var(--print-2)")), // corner columns
+    ...[-1, 1].map(s => r(s > 0 ? 100.2 : -106, TOP, 5.8, SLOTS, "var(--strip)", 'stroke="var(--edge)" stroke-width=".35"')), // slide-on corner strips
+    cap(TOP - GAP - CAP), cap(BOTTOM + GAP),
+    `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, `<path d="M -106 ${HEIGHT - PLATE} V ${HEIGHT - 1} L -105 ${HEIGHT} H 105 L 106 ${HEIGHT - 1} V ${HEIGHT - PLATE} Z" fill="var(--print-2)"/>`,   // the lid and the floor, their outer edges chamfered 1 mm (minirack.js LID_EDGE)
+    body,
+  ].join("");
+}
+
+// The lid seen from above: the 120 mm fan grille (hexes inside a circle) and a screw over each corner column.
+// Lid-v1 (rack part corner-lid), ported from minirack.js: bevelledPlan, lidGrillePoints, accentInlay.
+const LID = { bevel: 4.9, accentInset: 1.3, accentWidth: 1.74, grilleReach: 59.5, grilleFill: 61.5, grilleHex: 8, grillePitch: 10,
+  cornerScrew: 89.55, sink: 6.7, fan: { pitch: 105, sink: 8.1 }, wire: [99.5, 3.2] };
+// The bevelled square `inset` in from the edge: 45 degree corners, legs of LID.bevel.
+function lidOutline(inset) {
+  const h = 106 - inset, c = 212 - LID.bevel - inset * Math.SQRT2, k = c - h;
+  return [[k, h], [h, k], [h, -k], [k, -h], [-k, -h], [-h, -k], [-h, k], [-k, h]].map(p => p.map(v => v.toFixed(2)).join(",")).join(" ");
+}
+// The fan grille: the camo grid at its biggest hex (8 mm on 10 mm, points sideways), through holes.
+function grillePoints() {
+  const row = LID.grillePitch * Math.sqrt(3) / 2, room = LID.grilleReach - LID.grilleHex / Math.sqrt(3), pts = [];
+  for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
+    const x = i * row, v = (j + (i % 2 ? .5 : 0)) * LID.grillePitch;
+    if (Math.hypot(x, v) <= room) pts.push([x, v]);
+  }
+  return pts;
+}
+function lidTop() {
+  const holes = grillePoints().map(([x, v]) => hex(x, v, LID.grilleHex, true)).join("");
+  // Seen through the grille: the 120 mm fan under the lid, its hub and seven blades.
+  const blades = Array.from({ length: 7 }, (_, k) => `<path d="M 0 -20 C 24 -26 46 -18 57 -4 C 40 -12 22 -10 8 -2 Z" fill="#4a4a4e" transform="rotate(${k * 360 / 7})"/>`).join("");
+  let out = `<defs><clipPath id="lid-grille">${holes}</clipPath></defs>`
+    + `<polygon points="${lidOutline(0)}" fill="var(--print)" stroke="var(--edge)" stroke-width=".4"/>`
+    + `<g clip-path="url(#lid-grille)"><rect x="-62" y="-62" width="124" height="124" fill="var(--cavity)"/>${blades}<circle r="20" fill="#3a3a3c"/></g>`;
+  // The accent inlay: the ring along the bevelled outline.
+  out += `<path d="M ${lidOutline(LID.accentInset)} Z M ${lidOutline(LID.accentInset + LID.accentWidth)} Z" fill="var(--pattern)" fill-rule="evenodd"/>`;
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    out += screw(sx * LID.cornerScrew, sy * LID.cornerScrew);
+    out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
+    out += `<circle cx="${sx * LID.wire[0]}" cy="${sy * LID.wire[0]}" r="${LID.wire[1] / 2}" fill="var(--cavity)"/>`;
+  }
+  return out;
+}
+const face = (cls, viewBox, inner) => `<div class="face ${cls}"><svg viewBox="${viewBox}" preserveAspectRatio="none">${inner}</svg></div>`;
+// ---- Parts list, following planRack (minirack.js): front gaps and blanks become stock solid panels,
+// the other walls one shell per open run (or stock panels), screws, snap frames and magnets counted the same way.
+const STOCK = [[2, "Panel-2U-Solid"], [1, "Panel-1U-Solid"], [.5, "Panel-0.5U-Solid"]];
+function fillPanels(from, to, add) { for (const [size, file] of STOCK) while (to - from >= size - 1e-9) { add(file, from, size); from += size; } }
+const magnetLevels = (z, units) => { const levels = []; for (let k = Math.floor(z / .5 + 1e-9) + 1; k * .5 < z + units - 1e-9; k++) levels.push(k * .5); return levels; };
+function parts() {
+  const mono = state.shell === "mono", ports = Number(state.cables), placed = [], generated = { psu: 0, flex: 0 };
+  for (const e of STACK) {
+    if (e.kind === "free" || e.kind === "blank") fillPanels(e.z, e.z + e.units, (file, z, units) => placed.push({ file, side: "front", z, units }));
+    else if (e.kind === "pi") placed.push({ file: "Tray-0.5U-RPi4x2", side: "front", z: e.z, units: .5 });
+    else { generated[e.kind]++; placed.push({ side: "front", z: e.z, units: e.units }); }
+  }
+  const psu = STACK.find(e => e.kind === "psu");
+  if (psu) placed.push({ side: "back", z: psu.z, units: 1, cables: ports });
+  const runs = [];
+  for (const side of ["front", "left", "right", "back"]) {
+    let z = 0;
+    for (const span of [...placed.filter(e => e.side === side).sort((a, b) => a.z - b.z), { z: 4, units: 0 }]) {
+      if (span.z - z > 1e-9) runs.push({ side, z, units: span.z - z });
+      z = Math.max(z, span.z + span.units);
+    }
+  }
+  const monoSide = side => mono && side !== "front";
+  for (const run of runs) {
+    if (monoSide(run.side)) placed.push({ ...run, shell: true, ports: run.side === "back" && psu && Math.abs(run.z - psu.z - 1) < 1e-9 ? ports : 0 });
+    else fillPanels(run.z, run.z + run.units, (file, z, units) => placed.push({ file, side: run.side, z, units }));
+  }
+  let screws = 16;
+  for (const side of ["front", "left", "right", "back"]) screws += monoSide(side) ? 4 * runs.filter(r => r.side === side).length : 16;
+  if (psu && mono) screws += 4;
+  const panels2U = placed.filter(e => e.file === "Panel-2U-Solid");
+  screws -= 4 * panels2U.length;
+  const stock = {};
+  for (const e of placed) if (e.file && e.file !== "Panel-2U-Solid") stock[e.file] = (stock[e.file] || 0) + 1;
+  const shells = placed.filter(e => e.shell), cable = placed.find(e => e.cables);
+  const magnets = 2 * [...shells, ...panels2U, ...(cable ? [cable] : [])].reduce((n, run) => n + 2 * magnetLevels(run.z, run.units).length, 0);
+  const grommets = cable ? ports * (shells.some(e => e.ports) ? 2 : 1) : 0;
+  // g: estimated grams per piece; color: which filament pick prints it; inlay: grams of the lid's second color.
+  const row = (qty, name, note, g = 0, color = "body", inlay = 0) => qty ? [{ qty, name, note, g, color, inlay }] : [];
+  return [
+    { group: "Frame", rows: [...row(4, "Corner column 4U", "lying on both edge flats, groove up", 38), ...row(screws, "M3 snap frame", "flat", .3),
+      ...row(4, "Corner strip 4U", "bevel face down", 9, "strip"), ...row(1, "Bottom cap", "wide face down", 45), ...row(1, "Top cap", "wide face down", 45),
+      ...row(1, state.fan ? "Lid, 120 mm fan grille" : "Lid, slots", "top face down, accent inlay", 64, "body", 6), ...row(1, "Floor", "top face down", 60)] },
+    { group: "Trays and panels", rows: [...row(stock["Tray-0.5U-RPi4x2"], "Tray 0.5U RPi4x2", "floor down", 28),
+      ...row(generated.psu, "Mean Well LRS-75-5 tray", "floor down", 55), ...row(generated.flex, "UniFi Flex Mini tray", "floor down", 50),
+      ...row(generated.flex, "UniFi Flex Mini notch cover", "back face down", 4),
+      ...row(stock["Panel-1U-Solid"], "Panel 1U Solid", "outer face down", 22), ...row(stock["Panel-0.5U-Solid"], "Panel 0.5U Solid", "outer face down", 11)] },
+    { group: "Walls", rows: [...shells.map(e => ({ qty: 1, name: `${e.side[0].toUpperCase() + e.side.slice(1)} shell ${e.units}U`, note: "skin side down", g: 30 * e.units, color: "body", inlay: 0 })),
+      ...row(panels2U.length, "Panel 2U, screws or magnets", "outer face down", 44), ...row(cable ? 1 : 0, `Cable passthrough, ${ports} × 22 mm hex`, "outer face down", 40),
+      ...row(grommets, "Cable grommet", "flat, accent colour", 2, "pattern")] },
+    { group: "Hardware", hardware: true, rows: [...row(screws - 16, "M3 × 10 countersunk", "walls, panels and trays"), ...row(16, "M3 × 10 countersunk", "cap flanges"),
+      ...row(screws, "M3 hex nut", "in the column traps"), ...row(2 * generated.psu, "M3 × 5 socket head", "supply through its tray floor"),
+      ...row(4, "M3 × 8 countersunk", "lid into the caps"), ...row(4, "M3 × 8 socket head", "floor into the caps"),
+      ...row(4, "M4 rubber foot", "Adam Hall 4903"), ...row(4, "M4 × 20 socket head", "rubber feet"), ...row(4, "M4 hex nut", "rubber feet"),
+      ...row(magnets, "Ø4.05 × 1.68 mm magnet", "shells, 2U panels, cable panel"),
+      ...row(state.fan ? 1 : 0, "Noctua NF-A12x25 5V PWM", "120 mm"), ...row(state.fan ? 4 : 0, "M4 × 35 countersunk", "fan through the lid"), ...row(state.fan ? 4 : 0, "M4 hex nut", "fan screws")] },
+  ];
+}
+function partsList() {
+  const groups = parts(), box = document.getElementById("bom");
+  const open = new Set([...box.querySelectorAll("details[open]")].map(d => d.dataset.group));
+  if (!box.children.length) open.add("Frame");
+  const printed = groups.filter(g => !g.hardware).reduce((n, g) => n + g.rows.reduce((m, r) => m + r.qty, 0), 0);
+  const use = {}, add = (k, g) => { if (!g) return; const u = use[state[k]] ??= { g: 0, parts: new Set() }; u.g += g; u.parts.add({ body: "body", strip: "strips", pattern: "accent" }[k]); };
+  for (const g of groups) if (!g.hardware) for (const r of g.rows) { add(r.color, r.qty * r.g); add("pattern", r.qty * r.inlay); }
+  const total = Object.values(use).reduce((n, u) => n + u.g, 0);
+  document.getElementById("parts-total").textContent = `${printed} printed parts · ${(total / 1000).toFixed(2)} kg`;
+  document.getElementById("grams").innerHTML = Object.entries(use).sort((a, b) => b[1].g - a[1].g)
+    .map(([c, u]) => `<li><i style="--c:${c}"></i>${FILAMENTS[c]}<em>${[...u.parts].join(", ")} · ${Math.round(u.g)} g</em></li>`).join("");
+  box.innerHTML = groups.map(g => `<details data-group="${g.group}"${open.has(g.group) ? " open" : ""}><summary>${g.group} <span>${g.rows.reduce((n, r) => n + r.qty, 0)}</span></summary>
+    <ul class="bom">${g.rows.map(r => `<li><b>${r.qty}</b>${r.name}<em>${r.note}</em></li>`).join("")}</ul></details>`).join("");
+}
+
+// ---- 3D interior: CSS boxes placed in rack millimetres (minirack.js frame: Z 0 under the bottom cap,
+// floor -4..0, slots from 25.15, front face at Y = -106). The walls can be hidden to look inside.
+const SLOT_BASE = 25.15, TOP_Z = 232.3, RACK_H = 236.3;
+function box(x, yc, z, w, d, h, fill, s, dev = false) {
+  const W = w * s, D = d * s, Hh = h * s, mix = (k, to = "black") => `color-mix(in srgb, ${fill} ${k}%, ${to})`;
+  const f = (ww, hh, t, c) => `<i style="width:${ww.toFixed(1)}px;height:${hh.toFixed(1)}px;left:${(-ww / 2).toFixed(1)}px;top:${(-hh / 2).toFixed(1)}px;transform:${t};background:${c}"></i>`;
+  const cy = (TOP_Z - (z + h / 2) - RACK_H / 2) * s;
+  return `<div class="box3d${dev ? " dev" : ""}" style="transform:translate3d(${(x * s).toFixed(1)}px,${cy.toFixed(1)}px,${(-yc * s).toFixed(1)}px)">`
+    + f(W, Hh, `translateZ(${D / 2}px)`, fill) + f(W, Hh, `rotateY(180deg) translateZ(${D / 2}px)`, mix(78))
+    + f(D, Hh, `rotateY(90deg) translateZ(${W / 2}px)`, mix(86)) + f(D, Hh, `rotateY(-90deg) translateZ(${W / 2}px)`, mix(86))
+    + f(W, D, `rotateX(90deg) translateZ(${Hh / 2}px)`, mix(88, "white")) + f(W, D, `rotateX(-90deg) translateZ(${Hh / 2}px)`, mix(70)) + `</div>`;
+}
+// What sits behind one shelf's face: its tray floor and the device on it (datasheet sizes from minirack.js DEVICES).
+function shelfInside(e, s) {
+  const base = SLOT_BASE + e.z * U, front = -106 + 4;   // the face plate is 4 mm
+  if (e.kind === "pi") {
+    let out = box(0, -106 + 91.1 / 2, base, 199.8, 91.1, 2.6, "var(--print-2)", s);
+    // Two Pi 4 boards, USB and Ethernet edge to the face, on their 2.5 mm standoffs.
+    for (const x of [-46, 45.5].slice(0, e.devices ?? 2))
+      out += box(x, front + 85.6 / 2, base + 5, 56.5, 85.6, 1.6, "var(--pcb)", s, true) + box(x, front + 11, base + 6.6, 53, 21, 15.6, "var(--port)", s, true);
+    return out;
+  }
+  if (e.kind === "flex" || e.kind === "psu") {
+    const [w, d, h, fill] = e.kind === "flex" ? [107.16, 70.15, 21.17, "var(--flex)"] : [99, 97, 30, "var(--psu)"];
+    return box(0, -106 + 104 / 2, base, 199.8, 104, 2.6, "var(--print-2)", s) + box(0, front + .6 + d / 2, base + 2.6, w, d, h, fill, s, true);
+  }
+  return "";
+}
+function interior(s) {
+  let out = box(0, 0, -4, 212, 212, 4, "var(--print-2)", s);                                           // floor
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) out += box(sx * 91.875, sy * 91.875, 5, 20.15, 20.15, 218.2, "var(--print)", s);   // corner columns
+  for (const e of STACK) out += shelfInside(e, s);
+  // The fan is screwed to the lid, so hiding the lid takes it along and opens the top shelf to view.
+  if (state.fan && state.show.lid) out += box(0, 0, 203.3, 120, 120, 25, "var(--fan)", s, true);
+  // A hidden wall takes its cap bands with it, so the caps stay readable as bars.
+  const bars = { left: [-104, 0, 4, 212], right: [104, 0, 4, 212], back: [0, 104, 212, 4] };
+  for (const [side, [x, yc, w, d]] of Object.entries(bars)) if (!state.show[side])
+    out += box(x, yc, 0, w, d, 24.75, "var(--print)", s) + box(x, yc, 203.55, w, d, 24.75, "var(--print)", s);
+  return out;
+}
+// The selected shelf on its own: its face plate (drawn to scale) and what sits behind it, centred.
+function soloScene(e, s) {
+  const plateTop = y((e.z + e.units) * U), h = e.units * U, cyShelf = (TOP_Z - (SLOT_BASE + (e.z + e.units / 2) * U) - RACK_H / 2) * s;
+  const plate = `<div class="box3d" style="transform:translate3d(0px,${cyShelf.toFixed(1)}px,${(106 * s).toFixed(1)}px)"><i style="width:${(212 * s).toFixed(1)}px;height:${(h * s).toFixed(1)}px;left:${(-106 * s).toFixed(1)}px;top:${(-h * s / 2).toFixed(1)}px;box-shadow:none;background:none">`
+    + `<svg viewBox="-106 ${plateTop.toFixed(2)} 212 ${h.toFixed(2)}">${shellFront(e)}</svg></i></div>`;
+  return `<div class="box3d" style="transform:translateY(${(-cyShelf).toFixed(1)}px)">${plate}${shelfInside(e, s)}</div>`;
+}
+const PICTO = {
+  left: '<path class="lit" d="M3 7 10 11v8l-7-4z" fill="currentColor"/>', right: '<path class="lit" d="M10 11l7-4v8l-7 4z" fill="currentColor"/>',
+  back: '<path class="lit" d="M3 7 10 3l7 4v1.5L10 4.6 3 8.5z" fill="currentColor"/><path d="M10 3v8" stroke="currentColor" stroke-dasharray="1.5 1.5"/>',
+  lid: '<path class="lit" d="M3 7 10 3l7 4-7 4z" fill="currentColor"/>',
+};
+const pictogram = k => `<svg viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M3 7 10 3l7 4v8l-7 4-7-4z M3 7l7 4 7-4 M10 11v8"/>${PICTO[k]}</svg>`;
+
+function cube() {
+  const tall = `-106 0 212 ${HEIGHT}`, sel = STACK[state.sel]?.kind === "free" ? null : STACK[state.sel];
+  const outline = sel ? r(-101.5, y((sel.z + sel.units) * U) - 1, 203, sel.units * U + 1.9, "none", 'rx="2" stroke="var(--blue)" stroke-width="1.4"') : "";
+  const s = scale3d(), shown = state.show, solo = STACK[state.solo];
+  const body = solo ? soloScene(solo, s)
+    : face("f", tall, frame(STACK.map(shellFront).join("") + outline, false))
+      + (shown.left ? face("l", tall, frame(sideWall(), false)) : "") + (shown.right ? face("r", tall, frame(sideWall(), false)) : "")
+      + (shown.back ? face("b", tall, frame(backWall(), false)) : "") + (shown.lid ? face("t", "-106 -106 212 212", lidTop()) : "") + interior(s);
+  return `<div class="scene${solo ? " solo" : ""}" style="--rx:${state.rx}deg;--ry:${state.ry}deg"><div class="cube">${body}</div></div>`;
+}
+
+function render() {
+  if (state.view === "3d") return render3d();
+  const front = state.view === "front", pct = v => `${((v - VB[1]) / VB[3] * 100).toFixed(2)}%`;
+  // Front, both sides (the right one is the left mirrored, as printed) and the back, all to scale.
+  let body = front ? STACK.map(shellFront).join("") : state.view === "back" ? backWall() : state.view === "right" ? `<g transform="scale(-1 1)">${sideWall()}</g>` : sideWall();
+  const sel = STACK[state.sel];
+  // A transparent hit area per shelf: click to select it (an empty slot shows a dashed outline).
+  if (front) body += STACK.map((e, i) => r(-100, y((e.z + e.units) * U), 200, e.units * U, "transparent", `class="hit${e.kind === "free" ? " free" : ""}" data-slot="${i}"`)).join("");
+  if (front && sel) body += r(-101.5, y((sel.z + sel.units) * U) - 1, 203, sel.units * U + 1.9, "none", 'rx="2" stroke="var(--blue)" stroke-width="1.4"');
+  const backLabels = state.view !== "back" ? "" : [[U / 2, "Cable passthrough", `1U · ${state.cables} × 22 mm hex notch`], [2.5 * U, "Back shell", state.shell === "classic" ? "2U + 1U stock panels" : "3U one-piece · bubbles vents"]]
+    .map(([z, name, note]) => `<div class="lbl" style="top:${pct(y(z))};cursor:default"><b>${name}</b>${note}</div>`).join("");
+  const labels = backLabels + (front ? STACK.map((e, i) => `<div class="lbl${i === state.sel ? " sel" : ""}${e.kind === "free" ? " free" : ""}" data-slot="${i}" style="top:${pct(y((e.z + e.units / 2) * U))}"><b>${e.name}</b>${e.note}</div>`).join("") : "");
+  const units = [1, 2, 3, 4].map(n => `<span class="u" style="top:${pct(y((n - .5) * U))}">${n}U</span>`).join("");
+  const wall = state.shell === "classic" ? "stock solid panels" : { camo: "hex camo", honeycomb: "honeycomb", rosette: "rosette" }[state.vents];
+  const caption = { front: "Front · drawn to scale", left: `Left side · ${wall} · front edge on the right`, right: `Right side · ${wall} · front edge on the left`,
+    back: `Back · ${state.cables} × 22 mm cable notch on the seam · bubbles vents` }[state.view];
+  const rack = document.getElementById("rack");
+  rack.classList.remove("is3d");
+  rack.innerHTML = `<svg viewBox="${VB.join(" ")}" role="img">${frame(body)}</svg>${units}${labels}<div class="cap">${caption}</div>`;
+  controls();
+}
+// Pixels per millimetre in 3D; a single shelf is shown larger, less so on a phone so it stays on screen.
+const scale3d = () => { const phone = matchMedia("(max-width: 640px)").matches; return STACK[state.solo] ? (phone ? 1.15 : 2.45) : (phone ? .95 : 1.45); };
+function render3d() {
+  const rack = document.getElementById("rack"), solo = STACK[state.solo];
+  rack.classList.add("is3d");
+  rack.style.setProperty("--s", scale3d());
+  const tools = solo
+    ? `<div class="solo-bar"><span><b>${solo.name}</b> on its own</span><button class="btn" data-act="unsolo">Show whole rack</button></div>`
+    : `<div class="view-tools" role="group" aria-label="Walls">${["left", "right", "back", "lid"].map(k => `<button class="tool" data-show="${k}" aria-pressed="${state.show[k]}" title="${state.show[k] ? "Hide" : "Show"} the ${k === "lid" ? "lid" : k + " wall"}">${pictogram(k)}${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>`;
+  rack.innerHTML = `${tools}${cube()}<div class="cap">Drag to turn · ${solo ? "face plate, tray and device to scale" : "hide walls to see the trays inside"}</div>`;
+  controls();
+}
+function controls() {
+  inspector();
+  partsList();
+  overview();
+  for (const el of document.querySelectorAll("[data-count]")) {
+    const kind = el.dataset.count, n = deviceCount(kind), blocked = addBlocked(kind);
+    el.querySelector("output").textContent = n;
+    el.querySelector('[data-step="-1"]').disabled = n === 0;
+    const plus = el.querySelector('[data-step="1"]');
+    plus.disabled = !!blocked; plus.title = blocked || "Add one in the lowest empty slot that fits";
+    el.closest(".row").classList.toggle("off", n === 0);
+  }
+  document.getElementById("used").textContent = STACK.filter(e => e.kind !== "free").reduce((sum, e) => sum + e.units, 0);
+  const root = document.documentElement.style;
+  root.setProperty("--print", state.body); root.setProperty("--print-2", `color-mix(in srgb, ${state.body} 86%, black)`);
+  root.setProperty("--strip", state.strip); root.setProperty("--pattern", state.pattern);
+  document.getElementById("color-note").textContent = `${FILAMENTS[state.body]} body, ${FILAMENTS[state.strip]} strips, ${FILAMENTS[state.pattern]} lid pattern: ${new Set([state.body, state.strip, state.pattern]).size} filaments.`;
+  for (const b of document.querySelectorAll("[data-k]")) b.setAttribute("aria-pressed", String(state[b.dataset.k] === b.dataset.v));
+  for (const b of document.querySelectorAll("#patterns .opt")) b.disabled = state.shell === "classic";
+  document.getElementById("mount-note").textContent = state.mount === "screws"
+    ? "Four M3 screws per side at the top and bottom pads, magnets on every U line."
+    : "No screw heads on the sides: 4 × 1.7 mm magnets per side on the U lines hold each wall.";
+}
+for (const el of document.querySelectorAll("[data-color]"))
+  el.innerHTML = Object.entries(FILAMENTS).map(([c, n]) => `<button data-k="${el.dataset.color}" data-v="${c}" style="--c:${c}" aria-label="${n}" title="${n}"></button>`).join("");
+for (const b of document.querySelectorAll("#patterns .opt")) {
+  const svg = b.querySelector("svg");
+  svg.innerHTML = r(-99.8, -88.6, 199.6, 177.3, "var(--print)", 'rx="3"') + vents(b.dataset.v, 199.6, 177.3, 0, 0);
+}
+// Drag turns the 3D rack; only the cube's transform changes, nothing is redrawn.
+let drag = null;
+document.addEventListener("pointerdown", e => { const sc = e.target.closest(".scene"); if (sc) { drag = { x: e.clientX, y: e.clientY, rx: state.rx, ry: state.ry, sc }; sc.setPointerCapture(e.pointerId); } });
+document.addEventListener("pointermove", e => {
+  if (!drag) return;
+  state.ry = drag.ry + (e.clientX - drag.x) * .4;   // turns all the way round; tilt stays clamped
+  state.rx = Math.max(-60, Math.min(-5, drag.rx - (e.clientY - drag.y) * .3));
+  drag.sc.style.setProperty("--ry", `${state.ry}deg`); drag.sc.style.setProperty("--rx", `${state.rx}deg`);
+});
+document.addEventListener("pointerup", () => { drag = null; });
+document.addEventListener("keydown", e => {
+  if ((e.key === "Delete" || e.key === "Backspace") && STACK[state.sel] && STACK[state.sel].kind !== "free" && !e.target.closest("input, textarea")) { removeShelf(state.sel); render(); }
+});
+document.addEventListener("click", e => {
+  const slot = e.target.closest("[data-slot]"), act = e.target.closest("[data-act]"), stepper = e.target.closest("[data-step]");
+  const wallToggle = e.target.closest("[data-show]");
+  if (wallToggle) { state.show[wallToggle.dataset.show] = !state.show[wallToggle.dataset.show]; render(); return; }
+  const toggle = e.target.closest("[data-toggle]");
+  if (toggle) { state[toggle.dataset.toggle] = !state[toggle.dataset.toggle]; render(); return; }
+  if (stepper && !stepper.disabled) { stepDevice(stepper.closest("[data-count]").dataset.count, Number(stepper.dataset.step)); render(); return; }
+  if (slot) { state.sel = Number(slot.dataset.slot); if (state.solo != null) state.solo = STACK[state.sel].kind === "free" ? null : state.sel; render(); return; }
+  if (act && !act.disabled) {
+    if (act.dataset.act === "fill") fillSlot(state.sel, FILL[Number(act.dataset.item)]);
+    if (act.dataset.act === "remove") { removeShelf(state.sel); state.solo = null; }
+    if (act.dataset.act === "solo") { const on = !(state.solo === state.sel && state.view === "3d"); state.solo = on ? state.sel : null; state.view = "3d"; if (on) { state.rx = -16; state.ry = 28; } }
+    if (act.dataset.act === "unsolo") state.solo = null;
+    // After a stack edit the single-shelf view follows the selection, and leaves when that is an empty slot.
+    else if (state.solo != null && act.dataset.act !== "solo") state.solo = STACK[state.sel]?.kind === "free" ? null : state.sel;
+    if (act.dataset.act === "up") moveShelf(state.sel, 1);
+    if (act.dataset.act === "down") moveShelf(state.sel, -1);
+    render(); return;
+  }
+  const b = e.target.closest("[data-k]");
+  if (!b || b.disabled) return;
+  state[b.dataset.k] = b.dataset.v;   // the view stays where the user put it
+  render();
+});
+render();
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@ import { store, newDoc, IDENTITY } from "./store.js";
 import { el, uid, debounce, makeZip, fmt } from "./util.js";
 import { ICON } from "./icons.js";
 import { initRecovery } from "./recovery.js";
+import { createSaveGuard } from "./save-guard.js";
 import { selectExportBodies } from "./bodyRoles.js";
 import { packMesh, unpackMesh } from "./meshpack.js";
 import { openSlicerHandoff } from "./slicer-handoff.jsx";
@@ -88,7 +89,13 @@ export function initProjects(app) {
       return c.toDataURL("image/jpeg", 0.72);
     } catch (e) { return null; }
   }
+  // Two tabs on one design: a save over a copy another tab saved since is refused (save-guard.js).
+  const guard = createSaveGuard();
+  let staleNoticeShown = false;
+  // The index holds each design's save stamp, so the check never parses the whole stored design.
+  const isStale = (doc) => { const entry = localIndex().find((p) => p.id === doc.id); return guard.stale(doc.id, entry && { _updated: entry.updated }); };
   function saveLocal(doc, thumb) {
+    if (isStale(doc)) return null;
     const updated = Date.now();
     const docKey = LS_DOC + doc.id, previousDoc = ls.get(docKey), previousIndex = ls.get(LS_INDEX);
     const okDoc = ls.set(docKey, JSON.stringify({ ...doc, _updated: updated }));
@@ -101,6 +108,7 @@ export function initProjects(app) {
       return null;
     }
     ls.set(LS_PREF + ".last", doc.id);
+    guard.adopt(doc.id, updated);
     return updated;
   }
   async function saveRemote(doc, thumb, updated) {
@@ -116,6 +124,13 @@ export function initProjects(app) {
   let saveFailureShown = false;
   async function saveNow() {
     const doc = store.doc;
+    if (isStale(doc)) {
+      // Saving here would overwrite the newer copy, in this browser and in the account.
+      dirty = true;
+      setState("Not saved: this design was saved in another tab. Reload to get it.");
+      if (!staleNoticeShown) { staleNoticeShown = true; app.toast("This design was saved in another tab, so this tab stopped saving. Reload to get the newer version; changes made here are offered back from recovery.", "err"); }
+      return false;
+    }
     const thumb = thumbnail();
     const updated = saveLocal(doc, thumb);
     const localSaved = updated !== null;
@@ -264,6 +279,7 @@ export function initProjects(app) {
   async function open(id) {
     const d = await loadDoc(id);
     if (!d) { app.toast("That design couldn't be found.", "err"); return false; }
+    guard.adopt(d.id, d._updated);
     delete d._updated;
     app.select([]);
     if (app.command) app.command.cancel();
@@ -678,6 +694,13 @@ export function initProjects(app) {
   $("file-import").onchange = (e) => { const f = e.target.files[0]; if (f) importJSON(f); e.target.value = ""; };
   $("btn-projects").onclick = () => { showFileMenu(false); openModal(); };
   window.addEventListener("beforeunload", () => { if (dirty) saveNow(); });
+  // Another tab saved this design: say so now, before more work goes into an older copy.
+  window.addEventListener("storage", (event) => {
+    // The design is written before the index that holds its stamp, so the index event is the one that tells.
+    if ((event.key !== LS_INDEX && event.key !== LS_DOC + store.doc.id) || !isStale(store.doc)) return;
+    setState("This design was saved in another tab. Reload to get it.");
+    if (!staleNoticeShown) { staleNoticeShown = true; app.toast("This design was just saved in another tab. Reload this tab before editing here, or its changes cannot be saved.", "err"); }
+  });
 
   return {
     // a finished render (PNG) goes through the same save path as models
@@ -687,7 +710,7 @@ export function initProjects(app) {
       const capP = capabilities();
       const last = ls.get(LS_PREF + ".last");
       let doc = last ? readJSON(LS_DOC + last, null) : null;
-      if (doc) { delete doc._updated; store.load(doc); setState("Saved in this browser"); }
+      if (doc) { guard.adopt(doc.id, doc._updated); delete doc._updated; store.load(doc); setState("Saved in this browser"); }
       else {
         // wait briefly for account storage so returning users get their last design
         await Promise.race([capP, new Promise((r) => setTimeout(r, 2500))]);
@@ -723,6 +746,7 @@ export function initProjects(app) {
     saveLocalMcp({ versioned = false } = {}) {
       const doc = store.doc;
       const savedDoc = versioned ? { ...doc, ver: verOf() + 1 } : doc;
+      if (isStale(savedDoc)) throw new Error("This design was saved in another tab after this one loaded it; reload the editor before saving");
       const updated = saveLocal(savedDoc, thumbnail());
       if (!updated) throw new Error("Browser-local project storage failed; no save was confirmed");
       const saved = readJSON(LS_DOC + doc.id, null);
@@ -748,6 +772,8 @@ export function initProjects(app) {
       if (app.mode !== store.doc.mode) app.setMode(store.doc.mode || "beginner", true);
       return { reopened: true, documentId, storage: "browser-local", unchanged, undoPreserved: true, serializationVerified: true };
     },
+    // Opens a stored design by id (a builder hand-off made for it); false when it is not found.
+    openDesign: open,
     saveVersion,
     versionName,
     version: () => verOf(),

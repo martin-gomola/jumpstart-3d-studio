@@ -13,6 +13,10 @@ import { componentLinkError } from "../../src/components.js";
 import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
+import { attachRecipe, BUILDERS, latestRecipe, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
+import { rackPartFiles, rackPartPlan, rackPartRows } from "./plans/rack-parts.js";
+import { finishHandoff, offerRecipe, readHandoff } from "./builder-handoff.js";
+import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
 import { selectGeometry } from "../shared/geometry.js";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
@@ -32,8 +36,9 @@ import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
-import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
-import { columnFiles, minirackPartPlan, PRINT } from "../shared/minirack.js";
+import { MINIRACK_PARTS, minirackPartInfo, rackPrintName } from "../shared/minirack-structure.js";
+import { savedPrintArea } from "../shared/print-area.js";
+import { columnFiles, minirackPartPlan, planRack, PRINT, rackBodyColor, readRackRecipe } from "../shared/minirack.js";
 import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
@@ -185,6 +190,7 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
     planes: (doc.planes || []).map((plane) => ({ id: plane.id, name: plane.name, kind: plane.kind, plane: clone(plane.plane), hidden: !!plane.hidden })),
     bodies: bodies.map((body) => bodyInfo(body, app, includeGeometry, options)),
     joints: (doc.joints || []).filter(joint => !wanted || wanted.has(joint.body) || wanted.has(joint.parent)).map(jointSummary),
+    builderRecipes: recipeStatus(doc).filter((recipe) => !wanted || recipe.parts.some((part) => wanted.has(part.bodyId))),
     drawerLayouts: summarizeDrawerLayouts(doc).filter(layout => !wanted || layout.bodyIds.some(id => wanted.has(id))),
     ...(wanted ? { selection: { bodyIds: [...wanted], totalBodies: doc.bodies.filter((body) => !body.cutPreview).length, returnedBodies: bodies.length } } : {}),
     parametricModels: (doc.mcpModels || []).filter((model) => !wanted || model.bodyIds.some((id) => wanted.has(id))).map(({ bodyState, sketchState, planeState, ...model }) => ({ ...clone(model), editedOutside: mcpModelEdited(doc, { bodyState, sketchState, planeState, ...model }), sourceState: "saved parameter template; native edits are checked before regeneration" })),
@@ -426,7 +432,15 @@ export function initMcp(app) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
+      // Text selected in the side panel copies as text: the editor's own Cmd/Ctrl+C copies bodies
+      // and would otherwise take the keystroke, since a mouse selection leaves the focus elsewhere.
+      if ((event.metaKey || event.ctrlKey) && /^[cx]$/i.test(event.key) && selectedInPanel()) event.stopImmediatePropagation();
     }, true);
+  }
+
+  function selectedInPanel() {
+    const selection = getSelection(), panel = document.getElementById("ai-setup-panel");
+    return !!panel && !!selection && !selection.isCollapsed && panel.contains(selection.anchorNode) && panel.contains(selection.focusNode);
   }
 
   async function post(path, payload, signal) {
@@ -682,16 +696,35 @@ export function initMcp(app) {
     return document;
   }
 
-  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail, viewportSelectionId) {
+  // rawColors: a rack part previewed alone (panel or MCP) takes the rack's filament colours, as in the rack.
+  async function previewModel(rawPlan, includeImage = true, replaceBodyIds = [], section, expectedRevision, importAssets = [], requirements, detail, viewportSelectionId, rawRecipe, rawColors) {
     assertIdle(); checkRevision(expectedRevision);
+    // A builder page sends its recipe with the plan; applying stores it and its parts (design/BUILDERS.md).
+    const recipe = rawRecipe === undefined ? null : normalizeRecipe(rawRecipe, STUDIO_VERSION);
     if (viewportSelectionId) {
       validateViewportModifier(rawPlan, requireViewportSelection(viewportSelectionId, expectedRevision), replaceBodyIds);
     }
     const sourceDocument = await prepareImportDocument(rawPlan, importAssets);
     checkRevision(expectedRevision);
     if (viewportSelectionId) requireViewportSelection(viewportSelectionId, expectedRevision);
-    const compiled = compileMcpModel(sourceDocument, rawPlan, replaceBodyIds);
-    return previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
+    // A recipe already in the document is rebuilt: owned parts are replaced in place, parts edited in
+    // CAD stay unless listed in reset.
+    const rebuild = recipe && (sourceDocument.builderRecipes || []).some((entry) => entry.id === recipe.id)
+      ? prepareRebuild(sourceDocument, recipe.id, rawRecipe.reset ?? []) : null;
+    if (rebuild && replaceBodyIds.length) throw new Error("A recipe rebuild chooses its own bodies; leave replaceBodyIds empty");
+    const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds);
+    // A rack recipe carries the filament colours: its generated parts take them (rackBodyColor, read
+    // from the generated names), on every update too, so CAD shows the colours chosen in the builder.
+    const colors = recipe?.builder === "rack" ? readRackRecipe(recipe.recipe)?.colors : rawColors ? readRackRecipe({ stack: [], colors: rawColors })?.colors : null;
+    if (colors) for (const body of compiled.document.bodies) if (compiled.createdBodyIds.includes(body.id)) {
+      const color = rackBodyColor(body.name, colors);
+      if (color) body.color = color;
+    }
+    const kept = rebuild ? mergeRebuild(compiled, rebuild, colors ? { keepColor: false } : {}) : [];
+    const result = await previewCompiled(compiled, compiled.plan, includeImage, section, { requirements, detail, ...(viewportSelectionId ? { viewportSelectionId } : {}) });
+    if (recipe && previews.has(result.previewId)) Object.assign(previews.get(result.previewId), { recipe, keptParts: kept, partKeys: compiled.partKeys ?? null });
+    if (rebuild) result.rebuild = { kept: kept.length, removed: kept.filter((part) => part.removed).length };
+    return result;
   }
 
   async function previewParameters(p) {
@@ -750,6 +783,7 @@ export function initMcp(app) {
     }
     const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
+    if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts, preview.partKeys);
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);
@@ -861,11 +895,32 @@ export function initMcp(app) {
         const document = newDoc(p.name || "Untitled", p.mode || "beginner");
         return previewCompiled({ document, createdBodyIds: [], affectedBodyIds: [], featureBodyIds: {} }, { name: document.name, mode: document.mode }, false, undefined, { newDocument: { id: document.id, name: document.name, mode: document.mode }, replacesDocument: store.doc.id, requirements: p.requirements });
       }
-      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId);
+      case "preview_model": return previewModel(p.plan, p.includeImage !== false, p.replaceBodyIds || [], p.section, p.expectedRevision, p.importAssets || [], p.requirements, p.detail, p.viewportSelectionId, p.recipe, p.colors);
       case "preview_minirack_part": {
         assertIdle(); checkRevision(p.expectedRevision);
+        // An id the Mini rack panel copies names a part of this design's rack: resolve it against
+        // that rack first (rack-parts.js), so a 6U rack's column, its trays, shells and lid come out
+        // as this rack prints them. Without a rack, or for an id it has not, the catalog answers.
+        const stored = latestRecipe(store.doc, "rack"), rack = stored && readRackRecipe(stored.recipe);
+        if (rack) {
+          PRINT.material = rack.material;
+          const rackPlan = planRack({ ...rack, printArea: savedPrintArea(globalThis.localStorage) });
+          const row = rackPlan.errors.length ? null : rackPartRows(rackPlan).find(entry => entry.ref === p.partId);
+          if (row) {
+            const importAssets = await Promise.all(rackPartFiles(row).map(partAsset));
+            const plan = rackPartPlan(row, Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId])), { clearance: rack.clearance, vents: rack.vents, magnet: rack.magnet });
+            const used = new Set((plan.operations || []).filter(op => op.type === "import").map(op => op.assetId));
+            const { sketches, features, primitives, operations } = plan;
+            const geometryRevision = await minirackDigest(new TextEncoder().encode(JSON.stringify({ sketches, features, primitives, operations })));
+            const preview = await previewModel(plan, p.includeImage !== false, [], p.section, p.expectedRevision, importAssets.filter(asset => used.has(asset.assetId)), p.requirements, p.detail, undefined, undefined, rack.colors);
+            return { ...preview, part: { id: row.ref, name: rackPrintName(row.name), qty: row.qty, note: row.note, source: "this design's rack", recipeId: stored.id, material: rack.material, geometryRevision } };
+          }
+        }
         const part = MINIRACK_PARTS.find(entry => entry.id === p.partId);
-        if (!part) throw new Error(`Unknown MiniRack part: ${p.partId}`);
+        if (!part) {
+          const known = rack ? rackPartRows(planRack({ ...rack, printArea: savedPrintArea(globalThis.localStorage) })).map(entry => entry.ref) : MINIRACK_PARTS.map(entry => entry.id);
+          throw new Error(`Unknown rack part ${p.partId}. ${rack ? "This design's rack has" : "The catalog has"}: ${known.join(", ")}`);
+        }
         const importAssets = await Promise.all((part.column ? columnFiles(part.file) : [`${part.file}.step`]).map(partAsset));
         const material = PRINT.material;
         const plan = minirackPartPlan(part, Object.fromEntries(importAssets.map(asset => [asset.name, asset.assetId])));
@@ -986,7 +1041,12 @@ export function initMcp(app) {
     commandQueue = result.catch(() => {});
     return result;
   };
-  const localRequest = (action, params) => enqueue({ action, params });
+  // The Maker workspace (rack, bins, drawers) builds CAD parts, which Architect mode refuses; its own
+  // previews and applies switch the editor to Advanced first, as the user would.
+  const localRequest = (action, params) => {
+    if (app.mode === "arch" && (action.startsWith("preview_") || action === "apply_model")) app.setMode("advanced");
+    return enqueue({ action, params });
+  };
   const createPreviewView = (previewId, baseplateId, cameraState, existing) => {
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired. Generate it again.");
@@ -1009,6 +1069,29 @@ export function initMcp(app) {
   const templates = initTemplatePanel({ request: localRequest, subscribe: listener => store.on(listener), createPreviewView,
     getDocument: () => store.doc, getRevision: currentRevision });
   const openWorkspace = view => { templates?.show(view); workspace.open(); };
+  // Arriving from a builder page (/rack): read its hand-off, open the design it was made for (when that
+  // is not the one open), and give the settings to that builder's panel. The record and the id in the
+  // address stay until the panel takes them (finishHandoff), so a reload in between reads them again.
+  // Nothing is applied until the user previews and adds.
+  {
+    const address = new URL(location.href), builder = address.searchParams.get("builder"), handoffId = address.searchParams.get("handoff");
+    if (builder && handoffId) {
+      void (async () => {
+        const handoff = await readHandoff(handoffId);
+        if (!handoff || handoff.builder !== builder || !BUILDERS.includes(builder)) {
+          app.toast("That Rack builder hand-off has expired; open the builder again.");
+          if (handoff === null) await finishHandoff(handoffId);
+          return;
+        }
+        if (handoff.documentId && handoff.documentId !== store.doc.id) {
+          const opened = await app.projects.openDesign(handoff.documentId).catch(() => false);
+          if (!opened) handoff.missing = true;
+        }
+        offerRecipe(handoff);
+        openWorkspace(builder);
+      })().catch((error) => app.toast(`The builder hand-off could not be read: ${error.message}`));
+    }
+  }
   const parameterHost = document.createElement("div");
   parameterHost.id = "model-params-root";
   document.getElementById("viewport").append(parameterHost);

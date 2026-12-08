@@ -9,57 +9,24 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventFields, ventPoints } from "../shared/minirack.js";
+import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
-import { M3_SNAP_SEAT_FILE } from "../shared/minirack.js";
-import { CAPS, CORNER_COLUMN_PART, M4_SNAP_FRAME } from "../shared/minirack-structure.js";
+import { M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
+import { CAPS, CORNER_COLUMN_PART } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const rackAsset = file => readFile(join(root, file === M3_SNAP_SEAT_FILE ? "src/assets/minirack" : "third_party/microlab-2/step", file));
 
-test("the optional M4 snap frame imports the verified flat STL with both rails and the nut retainer", async () => {
-  const { m4SnapFramePlan, partRows } = await import("../shared/minirack.js");
-  const rack = planRack({ counts: { rpi4b: 1 } });
-  assert.ok(M4_SNAP_FRAME.optional);
-  assert.ok(!assemblyFiles(rack).includes(M4_SNAP_FRAME.asset));
-  assert.ok(!partRows(rack).some(part => part.id === M4_SNAP_FRAME.id));
-  const bytes = await readFile(join(root, "src/assets/minirack", M4_SNAP_FRAME.asset));
-  const assetId = createHash("sha256").update(bytes).digest("hex");
-  assert.equal(assetId, "fb9246e4e075ecb590a32bb09fb2c15ce0de7feef4fdd9fab26904cd02951f12");
-  const assets = { [assetId]: { kind: "mesh", name: M4_SNAP_FRAME.asset, data: "" } };
-  const { document } = buildModelPlan({ id: "m4", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, m4SnapFramePlan(assetId));
-  assert.equal(document.bodies.length, 1);
-  assert.equal(document.bodies[0].node.k, 1);
-  const { V: vertices, I: triangles } = parseSTL(Uint8Array.from(bytes).buffer);
-  const mesh = { vertices, triangles };
-  const solid = inspectTriangleMesh(mesh);
-  assert.equal(solid.disconnectedComponents, 1);
-  assert.equal(solid.boundaryEdges + solid.nonManifoldEdges + solid.inconsistentWindingEdges, 0);
-  const print = inspectPrintability(mesh, { minWall: 0.8 });
-  assert.equal(print.bedZ, 0);
-  assert.ok(print.bedContactArea > 0);
-  assert.equal(print.overhangArea + print.thinWallArea, 0);
-  // Both full-length rails project past the walls and the keeper narrows one M4 flat by 0.31 mm.
-  const centre = (solid.bounds.min[0] + solid.bounds.max[0]) / 2;
-  const section = (x, z) => sampleSolidIntervals(mesh, { axis: "y", point: [centre + x, 0, z] }).intervals;
-  for (const x of [-4.6, 0, 4.6]) {
-    assert.ok(section(x, 0.95)[0][0] < -5.3);
-    assert.ok(section(x, 0.95).at(-1)[1] > 5.3);
-  }
-  const opening = z => section(0, z)[1][0] - section(0, z)[0][1];
-  assert.ok(Math.abs(opening(0.45) - 7.05) < 0.01);
-  assert.ok(Math.abs(opening(0.45) - opening(1.8) - 0.31) < 0.01);
-});
 // Stand-in asset ids for the plan-shape tests, which never reach the kernel.
 const FAKE_IDS = Object.fromEntries(["Tray-1U-Template-Starter-2", "Panel-0.5U-Solid", "Panel-1U-Solid", "Panel-2U-Solid"]
   .map((file, index) => [`${file}.step`, String(index).repeat(64)]));
 
 test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power warning", () => {
-  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, fan: true, shell: "classic" });
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, fan: true });
   assert.deepEqual(plan.errors, []);
   assert.equal(plan.used, 3);
   assert.equal(plan.column, "Structure-Col-4U");
@@ -67,24 +34,21 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   // Every stock wall part is printed chamfered, so it moves from the download list to the generated parts.
   assert.deepEqual(plan.parts, []);
   const qty = Object.fromEntries(plan.corners.filter(part => part.chamfer).map(part => [`${part.file}.step`, part.qty]));
-  assert.equal(qty["Tray-0.5U-RPi4x2.step"], 2);
-  assert.equal(qty["Structure-Col-4U.step"], undefined);
-  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["m3-snap-frame", 60], ["corner-strip", 4], ["Structure-Cap-v2", 1], ["Structure-Cap-v2", 1], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["panel-2u", 5], ...plan.corners.filter(part => part.chamfer).map(part => [part.file, part.qty]), ["cable-grommet", 1]]);
+  assert.deepEqual(qty, { "Tray-0.5U-RPi4x2.step": 2 }); // every panel is printed, only the Pi trays are stock
+  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["m3-snap-frame", 48], ["corner-strip", 4], ["Structure-Cap-v2", 1], ["Structure-Cap-v2", 1], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["Tray-0.5U-RPi4x2", 2], ["cable-grommet", 2]]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
-  assert.equal(qty["Top-Panel-Fan-120.step"], undefined);
-  assert.equal(qty["Panel-1U-Solid.step"], 2); // the cable panel is generated, so it is not a stock part
-  // Front 1U spare, two 4U sides, 3U back above the passthrough.
-  assert.equal(qty["Panel-2U-Solid.step"], undefined); // generated: solid plate, 4 corner screws, magnets
-  assert.equal(qty["Panel-1U-Solid.step"], 2);
+  // The front's spare 1U gets a printed cover; each side is one 4U panel, the back 3U over the passthrough.
+  assert.deepEqual(plan.shells.map(run => [run.id, run.units, run.mount]), [["shell-front-3", 1, "both"], ["shell-left-0", 4, "both"], ["shell-right-0", 4, "both"], ["shell-back-1", 3, "both"]]);
+  assert.deepEqual(plan.walls, { left: [{ units: 4, mount: "both" }], right: [{ units: 4, mount: "both" }], back: [{ units: 3, mount: "both" }] });
   assert.deepEqual(plan.trays.map(tray => tray.id), ["lrs75", "flexMini"]);
-  // 4 per U on every side, but a 2U panel takes 4 corner screws, not 8: 60 in all. The wall screws
-  // are countersunk and sit flush; only the caps' 16 flange screws keep socket heads.
+  // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough: 48 in all.
+  // The wall screws are countersunk and sit flush, as are the caps' 16 flange screws.
   const item = id => plan.hardware.find(entry => entry.id === id);
-  assert.equal(item("screw-panel").qty, 60 - 16);
+  assert.equal(item("screw-panel").qty, 48 - 16);
   assert.match(item("screw-panel").item, /countersunk.*ISO 10642/);
   assert.equal(item("screw-flange").qty, 16);
   assert.match(item("screw-flange").item, /countersunk/);
-  assert.equal(item("nut").qty, 60); // one nut per screw
+  assert.equal(item("nut").qty, 48); // one nut per screw
   assert.match(item("nut").item, /hex nut/);
   assert.ok(plan.power.max > 60 && plan.power.max < plan.power.supply);
   assert.ok(plan.warnings.some(text => /% of the 70 W/.test(text)));
@@ -136,12 +100,13 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   const assetId = createHash("sha256").update(bytes).digest("hex");
   kernel.setAsset(assetId, "step", new Uint8Array(bytes));
   const ids = {};
-  for (const file of assemblyFiles(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" }))) {
+  // The Mac Mini tray below needs the 2U face plate, which this rack does not use.
+  for (const file of [...assemblyFiles(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } })), "Panel-2U-Solid.step"]) {
     const part = await rackAsset(file);
     ids[file] = createHash("sha256").update(part).digest("hex");
     kernel.setAsset(ids[file], "step", new Uint8Array(part));
   }
-  const rack = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" });
+  const rack = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   const assets = Object.fromEntries(Object.entries(ids).map(([file, id]) => [id, { kind: "step", name: file, data: "" }]));
   const assembly = buildModelPlan({ id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, rackAssemblyPlan(rack, ids));
   const world = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }, boxes = {};
@@ -168,6 +133,19 @@ test("generated trays build as one connected solid on the Microlab starter tray"
         assert.ok(fromEdge > ACCENT.inset - 0.01 && fromEdge < ACCENT.inset + ACCENT.width + 0.01 && p[2] > lidTop - ACCENT.depth - 0.01, `inlay ${fromEdge} mm in from the edge at ${p[2]}`);
       }
     }
+    // The lid in the rack is the lid built alone (one source of truth): its top face stops the chamfer
+    // short of every edge, the straight sides and the 45 degree corner faces alike.
+    if (/^Top-Panel-Fan-120$/.test(body.name)) {
+      const { LID_EDGE } = await import("../shared/minirack.js");
+      let topDiagonal = 0, topSide = 0;
+      for (let i = 0; i < v.length; i += 3) {
+        const p = [0, 1, 2].map(k => m[k] * v[i] + m[4 + k] * v[i + 1] + m[8 + k] * v[i + 2] + m[12 + k]);
+        if (p[2] < lidTop - 0.01) continue;
+        topDiagonal = Math.max(topDiagonal, Math.abs(p[0]) + Math.abs(p[1])); topSide = Math.max(topSide, Math.abs(p[0]), Math.abs(p[1]));
+      }
+      assert.ok(topSide < 106 - LID_EDGE.chamfer + 0.05, `rack lid top reaches ${topSide} of 106 at its sides`);
+      assert.ok(topDiagonal < 212 - CORNER.bevel - LID_EDGE.chamfer * Math.SQRT2 + 0.05, `rack lid top reaches ${topDiagonal} at its corner faces`);
+    }
     // Every vertical edge is one 45 degree bevel: nothing, cap or lid included, sits outside it.
     assert.ok(diagonal < 212 - CORNER.bevel + 0.05, `${body.name} pokes past the corner bevel: ${diagonal}`);
     // Every wall plate between the caps has 45 degree corners, not the stock R 2 rounding.
@@ -179,7 +157,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
   assert.equal(above, 0, "nothing stands above the lid");
   assert.ok(assembly.document.bodies.some(body => body.name === "Lid inlay, accent colour"));
-  assert.equal(assembly.document.bodies.length, 27); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the lid inlay, 4 trays, the switch's notch cover, 8 side panels, the cable grommet
+  assert.equal(assembly.document.bodies.length, 24); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the lid inlay, 4 trays, the switch's notch cover, the front cover, both sides, the back and the cable panel, the cable grommet
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4)) < 0.2, `height ${world.max[2]}`);
@@ -195,9 +173,9 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok([0, 1].every(k => Math.abs(strip.lo[k] + 106) < 0.1 || Math.abs(strip.hi[k] - 106) < 0.1), JSON.stringify(strip));
     assert.ok(Math.abs(strip.lo[2] - 24.8) < 0.1 && Math.abs(strip.hi[2] - (25.15 + 4 * 44.5 + 0.35)) < 0.1, JSON.stringify(strip));
   }
-  for (const panel of boxes["Panel-2U-Solid"]) assert.ok(panel.lo[2] >= 25 && panel.hi[2] <= 203.6, JSON.stringify(panel));
   // The Mac Mini is deeper than the starter floor, so its tray grows backwards and must still be one solid.
-  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 134.02]]) {
+  // The Mac Mini needs a floor extension, so its depth follows the fit: the device plus 2 × TRAY_FIT and the walls.
+  for (const [id, depth] of [["flexMini", 104], ["lrs75", 104], ["macMiniM4", 132.82 + 2 * TRAY_FIT]]) {
     const doc = { id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: { ...assets, [assetId]: { kind: "step", name: STARTER_TRAY.file, data: "" } } };
     const compiled = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }));
     assert.equal(compiled.createdBodyIds.length, 1, id);
@@ -213,7 +191,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(Math.abs(size[2] - DEVICES[id].units * 44.5) < 0.6, `${id} tray height: ${size}`);
     // The stop fillets add material at the wall roots and no overhang: floor down, the tray hangs
     // exactly as much as it does without them.
-    const plain = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }, 0.6, { gussets: false }));
+    const plain = buildModelPlan(doc, trayPlan(id, { ...ids, [STARTER_TRAY.file]: assetId }, undefined, { gussets: false }));
     const bare = plain.document.bodies.find(entry => entry.id === plain.createdBodyIds[0]);
     const [without] = kernel.buildBodies([{ id: `${id}-plain`, rev: `${id}-plain`, node: kernel.resolveNode(bare.node, plain.document) }]);
     const volume = m => Math.abs(inspectTriangleMesh(m).signedVolume);
@@ -223,13 +201,16 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(volume(result.mesh) - volume(without.mesh) > fillets * 0.9, `${id} fillets add ${volume(result.mesh) - volume(without.mesh)} mm³`);
     const overhang = m => inspectPrintability(m).overhangArea;
     assert.ok(overhang(result.mesh) <= overhang(without.mesh) + 0.5, `${id} fillets overhang ${overhang(result.mesh)} vs ${overhang(without.mesh)} mm²`);
-    // print-design, wall roots: the inner face of each stop has its gusset too, inside the clearance.
-    // 0.1 mm over the floor it reaches gi - 0.1 into the device's space, and 0.1 under gi it is gone.
+    // print-design, wall roots: the inner face of each stop has its gusset too, inside the clearance,
+    // when the fit leaves room for one (INNER_GUSSET). 0.1 mm over the floor it reaches gi - 0.1 into
+    // the device's space, and 0.1 over gi it is gone. At the default 0.1 mm per side there is no room:
+    // the inner face stands square from the floor up, the waiver the plan documents.
     const placed = { vertices: result.mesh.vertices, triangles: result.mesh.triangles, matrix: body.m };
-    const half = DEVICES[id].size[0] / 2 + 0.6, gi = innerGusset(0.6), floor = STARTER_TRAY.floorTop;
-    const frontStop = STARTER_TRAY.front + TRAY_WALL + 0.6 + 6;
+    const half = DEVICES[id].size[0] / 2 + TRAY_FIT, gi = innerGusset(TRAY_FIT), floor = STARTER_TRAY.floorTop;
+    const frontStop = STARTER_TRAY.front + TRAY_WALL + TRAY_FIT + 6;
     const edgeAt = z => sampleSolidIntervals(placed, { axis: "x", point: [0, frontStop, z] }).intervals.find(([a, b]) => a < -half && b > -half - 1)?.[1];
-    assert.ok(gi === 0.5 && Math.abs(edgeAt(floor + 0.1) - (-half + gi - 0.1)) < 0.02, `${id} inner gusset edge ${edgeAt(floor + 0.1)} for face ${-half}`);
+    if (gi) assert.ok(Math.abs(edgeAt(floor + 0.1) - (-half + gi - 0.1)) < 0.02, `${id} inner gusset edge ${edgeAt(floor + 0.1)} for face ${-half}`);
+    else assert.ok(Math.abs(edgeAt(floor + 0.1) + half) < 0.02, `${id} square inner face at the floor ${edgeAt(floor + 0.1)} for face ${-half}`);
     assert.ok(Math.abs(edgeAt(floor + gi + 0.1) + half) < 0.02, `${id} stop face above the gusset ${edgeAt(floor + gi + 0.1)}`);
     // The front lips are cut away by the face window above the floor, so they need no gusset. A
     // closed face (the supply) has no window: there the plate itself stands in front of them.
@@ -275,9 +256,9 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
   await sunk("flexMini tray", trayPlan("flexMini", { ...ids, [STARTER_TRAY.file]: assetId }), { ...assets, [assetId]: { kind: "step", name: STARTER_TRAY.file, data: "" } }, grid(1, 11.125));
 
-  // Each mono shell is one solid plate.
-  const mono = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" });
-  assert.deepEqual(mono.shells.map(run => run.name), ["Left shell 4U", "Right shell 4U", "Back shell 3U"]);
+  // Each printed panel is one solid plate.
+  const mono = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
+  assert.deepEqual(mono.shells.map(run => run.name), ["Front cover 1U", "Left panel 4U", "Right panel 4U", "Back panel 3U"]);
   for (const run of mono.shells) {
     const doc = { id: "shell", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
     const compiled = buildModelPlan(doc, shellPlan(run, ids));
@@ -316,71 +297,101 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     }
   }
 
-  // The vents land on the real shell face as one HUD window: across the full width, up the
-  // height, corners stepped in. Resolved here with the browser's own pattern builder.
+  // The triangle lands on the real panel face whole: every hole of the wall's field, none dropped,
+  // the field as wide and as tall as the points say. Resolved here with the browser's own pattern builder.
+  const { ventFields: wallVents, floorGrillePoints, bevelledPlan } = await import("../shared/minirack.js");
+  const leftRun = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells.find(run => run.side === "left");
   for (const angle of [0, -90, 180]) {
-    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
     const doc = { id: "vents", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
-    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle, vents: "honeycomb" }));
+    const compiled = buildModelPlan(doc, shellPlan(leftRun, ids, { angle, vents: "triangle" }));
     const pattern = compiled.pendingHolePatterns.find(entry => /vents/.test(entry.id ?? entry.operationId));
     const body = compiled.document.bodies.find(entry => entry.id === pattern.bodyId);
     const [result] = kernel.buildBodies([{ id: `vents-${angle}`, rev: `vents-${angle}`, node: kernel.resolveNode(body.node, compiled.document) }]);
     assert.equal(result.ok, true, result.error);
     const generated = buildHolePattern(body, result.mesh, pattern);
-    const points = ventPoints(199.6, run.units * 44.5 - 0.7);
+    const points = wallVents(199.6, 4 * 44.5 - 0.7, "triangle")[0].points;
     assert.equal(generated.holes, points.length, `angle ${angle}`);
     assert.equal(generated.dropped, 0, `angle ${angle}`);
     // Hex centres in world space: sketch x is U, sketch y is n x U.
     const { o, x, n } = generated.sketch.plane, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
     const local = generated.tool.profiles.map(({ pt }) => [0, 1, 2].map(k => o[k] + x[k] * pt[0] + y[k] * pt[1]));
     const m = body.m, world = local.map(p => [0, 1, 2].map(r => m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]));
-    const span = k => Math.max(...world.map(p => p[k])) - Math.min(...world.map(p => p[k]));
+    const span = k => Math.max(...world.map(p => p[k])) - Math.min(...world.map(p => p[k])), extent = k => Math.max(...points.map(p => p[k])) - Math.min(...points.map(p => p[k]));
     const across = angle === 0 || angle === 180 ? 0 : 1;
-    assert.ok(Math.abs(span(across) - 140) < 0.1, `angle ${angle} width span ${span(across)}`);
-    const up = points.map(p => p[1]);
-    assert.ok(Math.abs(span(2) - (Math.max(...up) - Math.min(...up))) < 0.1, `angle ${angle} height span ${span(2)}`);
+    assert.ok(Math.abs(span(across) - extent(0)) < 0.1, `angle ${angle} width span ${span(across)}`);
+    assert.ok(Math.abs(span(2) - extent(1)) < 0.1, `angle ${angle} height span ${span(2)}`);
     assert.ok(span(1 - across) < 0.1, `angle ${angle}: holes leave the face plane`);
   }
-  // Every wall as printed (camo heads, the back's bubbles, the inner recess): every hole lands whole
-  // on the real face, none dropped, and the plate stays one piece.
-  for (const run of planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells) {
-    const angle = { left: -90, right: 90, back: 180 }[run.side];
-    const doc = { id: "camo", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
-    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle }));
-    const camo = compiled.pendingHolePatterns.filter(pattern => /vents/.test(pattern.id ?? pattern.operationId ?? "vents"));
-    assert.ok(camo.length >= 3);
-    const body = compiled.document.bodies.find(entry => entry.id === camo[0].bodyId);
+  // Every panel as printed (vents, the inner recess, the corner screws): every hole lands whole on the
+  // real face, none dropped, and the plate stays one piece. Both vent styles.
+  for (const vents of ["triangle", "circle"]) for (const run of planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells) {
+    const angle = { front: 0, left: -90, right: 90, back: 180 }[run.side];
+    const doc = { id: "walls", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle, vents }));
+    const body = compiled.document.bodies.find(entry => entry.id === compiled.pendingHolePatterns[0].bodyId);
     const [result] = kernel.buildBodies([{ id: run.id, rev: run.id, node: kernel.resolveNode(body.node, compiled.document) }]);
     assert.equal(result.ok, true, result.error);
     assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, run.name);
     for (const pattern of compiled.pendingHolePatterns) {
       const generated = buildHolePattern(body, result.mesh, pattern);
-      assert.equal(generated.dropped, 0, `${run.name} dropped holes`);
+      assert.equal(generated.dropped, 0, `${run.name} ${vents} dropped holes`);
       assert.ok(generated.holes > 0);
     }
   }
-  // Both shark heads face the rack front (-y): the mouth takes big hexes off the snout end, so the
-  // 8 mm holes sit, on average, behind the middle of the wall in world space.
+  // Both triangles point at the rack front (-y): their base stands at the back, so the holes sit, on
+  // average, behind the middle of the wall in world space.
   for (const [side, angle] of [["left", -90], ["right", 90]]) {
-    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells.find(entry => entry.side === side);
-    const doc = { id: `head-${side}`, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
-    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle }));
-    const big = compiled.pendingHolePatterns.find(pattern => pattern.shape?.width === 8 || pattern.width === 8 || pattern.hole?.width === 8) ?? compiled.pendingHolePatterns[3];
-    const body = compiled.document.bodies.find(entry => entry.id === big.bodyId);
-    const [result] = kernel.buildBodies([{ id: `head-${side}`, rev: `head-${side}`, node: kernel.resolveNode(body.node, compiled.document) }]);
-    const generated = buildHolePattern(body, result.mesh, big);
+    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells.find(entry => entry.side === side);
+    const doc = { id: `point-${side}`, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle, vents: "triangle" }));
+    const field = compiled.pendingHolePatterns.find(pattern => /vents/.test(pattern.id ?? pattern.operationId));
+    const body = compiled.document.bodies.find(entry => entry.id === field.bodyId);
+    const [result] = kernel.buildBodies([{ id: `point-${side}`, rev: `point-${side}`, node: kernel.resolveNode(body.node, compiled.document) }]);
+    const generated = buildHolePattern(body, result.mesh, field);
     const { o, x, n } = generated.sketch.plane, y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]];
     const m = body.m, worldY = generated.tool.profiles.map(({ pt }) => {
       const p = [0, 1, 2].map(k => o[k] + x[k] * pt[0] + y[k] * pt[1]);
       return m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
     });
-    assert.ok(worldY.reduce((sum, v) => sum + v, 0) / worldY.length > 1, `${side} head faces front`);
+    assert.ok(worldY.reduce((sum, v) => sum + v, 0) / worldY.length > 10, `${side} triangle points front`);
+  }
+  // The floor's grille: the slots filled, every hex of the field lands whole on the plate, the floor
+  // stays one piece.
+  {
+    const doc = { id: "floor", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    const compiled = buildModelPlan(doc, bevelledPlan("Top-Panel-Slots", ids, { feet: true }));
+    const grille = compiled.pendingHolePatterns.filter(pattern => /floor-grille/.test(pattern.id ?? pattern.operationId));
+    assert.equal(grille.length, Math.ceil(floorGrillePoints().length / 200));
+    const body = compiled.document.bodies.find(entry => entry.id === grille[0].bodyId);
+    const [result] = kernel.buildBodies([{ id: "floor", rev: "floor", node: kernel.resolveNode(body.node, compiled.document) }]);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, "floor");
+    let holes = 0;
+    for (const pattern of grille) { const generated = buildHolePattern(body, result.mesh, pattern); assert.equal(generated.dropped, 0, "floor grille dropped holes"); holes += generated.holes; }
+    assert.equal(holes, floorGrillePoints().length);
+  }
+  // The back sockets: the inlet and keystone cutouts go through the 1U plate, which stays one piece.
+  {
+    const doc = { id: "sockets", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
+    const run = { side: "back", z: 0, units: 1, mount: "both" };
+    const volume = io => {
+      const compiled = buildModelPlan(doc, shellPlan({ ...run, ...(io ? { io } : {}) }, ids, { angle: 180 }));
+      const body = compiled.document.bodies.find(entry => entry.id === compiled.createdBodyIds[0]);
+      const [result] = kernel.buildBodies([{ id: "sockets", rev: Math.random().toString(), node: kernel.resolveNode(body.node, compiled.document) }]);
+      assert.equal(result.ok, true, result.error);
+      const mesh = inspectTriangleMesh(result.mesh);
+      assert.equal(mesh.disconnectedComponents, 1, "sockets panel");
+      return Math.abs(mesh.signedVolume);
+    };
+    // 47 × 27.5 and two 14.8 × 16.3 openings through the 1.6 mm field, a little more for the reliefs.
+    const removed = volume(null) - volume({ iec: "switched", lan: 2 });
+    assert.ok(removed > (47 * 27.5 + 2 * 14.8 * 16.3) * 1.6 && removed < (47 * 27.5 + 2 * 14.8 * 16.3) * 1.6 * 1.25, `sockets removed ${removed} mm3`);
   }
 
   // The skin covers the stock panel holes, so a shell gets its four corner screw holes cut again,
   // right where the panel holes and the column nuts are.
   for (const angle of [0, -90, 180]) {
-    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
+    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells[0];
     const doc = { id: "screws", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
     const compiled = buildModelPlan(doc, shellPlan(run, ids, { angle }));
     const pattern = compiled.pendingHolePatterns.find(entry => entry.id.endsWith("screw-holes"));
@@ -404,7 +415,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
 
   // The reveal takes material off the show face's edges only: same outside size, less volume.
   {
-    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells[0];
+    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells[0];
     for (const angle of [0, -90]) {
       const full = shellPlan(run, ids, { angle });
       const plain = { ...full, primitives: full.primitives.filter(p => !/reveal|groove/.test(p.id)),
@@ -455,35 +466,41 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
 });
 
-test("one-piece sides survive a new device; the front and back stay modular", () => {
-  const before = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" });
-  const after = planRack({ counts: { rpi4b: 6, flexMini: 1, lrs75: 1 }, shell: "mono" });
-  // Adding two Pis must not force a side shell reprint: the walls are full height either way.
-  assert.deepEqual(before.shells.map(run => run.name), after.shells.map(run => run.name));
-  // Only the front is re-cut from stock panels; nothing mounts to the other three walls.
-  assert.ok(!after.shells.some(run => run.side === "front"));
-  assert.ok(after.shells.some(run => run.side === "back"));
-  assert.ok(after.corners.some(part => part.chamfer && /Panel-\d/.test(part.file)));
-  // The supply sits at the bottom, so the passthrough never moves and the back shell survives.
-  assert.deepEqual(before.shells.find(run => run.side === "back"), after.shells.find(run => run.side === "back"));
-  // Fewer screws than the stock build, but the back keeps its own.
-  const classic = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" });
+test("each wall is a list of printed panels, each on screws or magnets, and survives a new device", () => {
+  const before = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
+  const after = planRack({ counts: { rpi4b: 6, flexMini: 1, lrs75: 1 } });
+  // Adding two Pis must not force a side or back reprint: the walls are full height either way.
+  const walls = plan => plan.shells.filter(run => run.side !== "front");
+  assert.deepEqual(walls(before), walls(after));
+  // No stock panel anywhere: the front's spare slot is a printed cover too.
+  assert.ok(!after.corners.some(part => part.chamfer && /Panel-\d/.test(part.file)));
   const screws = plan => plan.hardware.filter(entry => entry.id === "screw-panel" || entry.id === "screw-flange").reduce((sum, entry) => sum + entry.qty, 0);
   const nuts = plan => plan.hardware.find(entry => entry.id === "nut").qty;
   assert.equal(screws(before), nuts(before));
-  assert.ok(screws(before) < screws(classic) && screws(before) > 4 * before.height);
+  // A split wall: the lower 2U on magnets alone, the upper 2U on both.
+  const split = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "both" }] } });
+  assert.deepEqual(split.shells.filter(run => run.side === "left").map(run => [run.z, run.units, run.mount, run.wall]), [[0, 2, "magnets", { z: 0, units: 4 }], [2, 2, "both", { z: 0, units: 4 }]]);
+  // The magnet half drops its 4 screws, the screwed half brings 4: the same count as one 4U panel.
+  assert.equal(screws(split), screws(before));
+  const magnets = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 4, mount: "magnets" }] } });
+  assert.equal(screws(magnets), screws(before) - 4);
+  assert.equal(magnets.corners.find(part => part.frame).qty, before.corners.find(part => part.frame).qty - 4);
+  const magnetPanel = shellPlan(split.shells.find(run => run.side === "left" && run.mount === "magnets"), {}, { angle: -90 });
+  assert.ok(!magnetPanel.operations.some(op => op.id === "screw-holes"));
+  assert.ok(magnetPanel.operations.some(op => op.id === "magnet-pockets"));
+  // A list that does not fill the wall falls back to one panel per open span, keeping its mount.
+  const loose = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { right: [{ units: 1, mount: "magnets" }] } });
+  assert.deepEqual(loose.walls.right, [{ units: 4, mount: "magnets" }]);
 });
 
-test("a one-piece side shell is refused when it does not fit the saved printer", () => {
+test("a printed side panel is refused when it does not fit the saved printer", () => {
   const counts = { rpi4b: 4, flexMini: 1, lrs75: 1 };
   const a1mini = { name: "A1 mini", width: 180, depth: 180, height: 180, edgeMargin: 2 };
   const p1s = { name: "P1S", width: 256, depth: 256, height: 256, edgeMargin: 2 };
-  assert.deepEqual(planRack({ counts, shell: "mono", printArea: p1s }).errors, []);
-  assert.match(planRack({ counts, shell: "mono", printArea: a1mini }).errors[0], /exceeds the usable printer area/);
+  assert.deepEqual(planRack({ counts, printArea: p1s }).errors, []);
+  assert.match(planRack({ counts, printArea: a1mini }).errors[0], /exceeds the usable printer area/);
   // A 6U wall is 267 mm tall: too long for a 256 mm bed even though a 4U one fits.
-  assert.match(planRack({ counts, shell: "mono", columns: "6U", printArea: p1s }).errors[0], /Left shell 6U/);
-  // Stock panels are small, so the classic build stays printable on the same machine.
-  assert.deepEqual(planRack({ counts, printArea: a1mini, shell: "classic" }).errors, []);
+  assert.match(planRack({ counts, columns: "6U", printArea: p1s }).errors[0], /Left panel 6U/);
 });
 
 test("every generated tray closes its slot with a face plate and a port window", () => {
@@ -510,43 +527,54 @@ test("every generated tray closes its slot with a face plate and a port window",
   }
 });
 
-test("side shells get a hex vent field on their outer face, within the pattern limit", () => {
-  const ids = { "Panel-0.5U-Solid.step": "0".repeat(64), "Panel-1U-Solid.step": "1".repeat(64), "Panel-2U-Solid.step": "2".repeat(64) };
-  // Which way the outer face points once each wall is turned into place.
-  const outward = { left: "-x", right: "+x", back: "+y" };
-  for (const columns of ["4U", "6U"]) {
-    const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono", columns });
-    for (const run of plan.shells) {
-      const angle = { left: -90, right: 90, back: 180 }[run.side];
-      // The plain honeycomb on every wall, the back's bubbles aside (checked below).
-      const vents = shellPlan({ ...run, ports: 0 }, ids, { angle, vents: "honeycomb" }).operations.find(op => op.type === "holePattern" && /vents/.test(op.id));
-      assert.ok(vents, `${run.name} vents`);
-      assert.equal(vents.shape, "hex");
-      // Pointing at the inner face would vent into the rack and leave the show side blank.
-      assert.equal(vents.face, outward[run.side], run.name);
-      const points = vents.layout.points;
-      assert.ok(points.length <= 200, `${run.name} ${points.length} holes`);
-      assert.equal(vents.layout.up, "+z", run.name);
-      // Whole hexes only: the builder rejects centres closer than the hex's circumscribed diameter.
-      const gap = Math.min(...points.flatMap((p, i) => points.slice(i + 1).map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))));
-      assert.ok(gap > vents.width * 2 / Math.sqrt(3), `${run.name} pitch ${gap} vs hex ${vents.width}`);
-      // A window with stepped corners: the outer rows are shorter than the middle row.
-      const row = b => points.filter(p => Math.abs(p[1] - b) < 1e-6).length, bs = points.map(p => p[1]);
-      assert.ok(row(Math.max(...bs)) < row(0) || row(Math.max(...bs)) < row(7), run.name);
-      assert.ok(!shellPlan(run, ids, { angle }).primitives.some(part => part.id.includes("chamfer")), run.name);
-      // Hex camo, the default: one pattern per size, each a valid whole-hex pattern on the outer face,
-      // all on one grid so no two holes of any size overlap.
-      const camo = shellPlan(run, ids, { angle }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id));
-      assert.ok(camo.length >= 3, `${run.name} camo sizes ${camo.length}`);
-      for (const field of camo) {
-        assert.equal(field.face, outward[run.side]);
-        assert.ok(field.layout.points.length <= 200);
+test("side panels carry the triangle or the hex circle on their outer face, the back and covers stay solid", async () => {
+  const { HEX, VENT_STYLES } = await import("../shared/minirack.js");
+  assert.deepEqual(Object.keys(VENT_STYLES), ["triangle", "circle", "solid"]);
+  const outward = { left: "-x", right: "+x" };
+  const holes = op => op.layout.points;
+  const fields = (run, vents) => shellPlan(run, {}, { angle: { front: 0, left: -90, right: 90, back: 180 }[run.side], vents }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id));
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
+  for (const run of plan.shells) {
+    if (run.side === "back" || run.blank) { assert.deepEqual(fields(run, "triangle"), [], run.name); continue; }
+    for (const style of ["triangle", "circle"]) {
+      const vents = fields(run, style);
+      assert.ok(vents.length, `${run.name} ${style}`);
+      for (const field of vents) {
+        assert.equal(field.shape, "hex");
+        assert.equal(field.width, HEX.width);
+        // Pointing at the inner face would vent into the rack and leave the show side blank.
+        assert.equal(field.face, outward[run.side], run.name);
+        assert.equal(field.layout.up, "+z");
+        assert.ok(holes(field).length <= 200, `${run.name} ${holes(field).length} holes`);
       }
-      const all = camo.flatMap(field => field.layout.points.map(p => [...p, field.width]));
-      for (const [i, p] of all.entries()) for (const q of all.slice(i + 1))
-        assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) >= (p[2] + q[2]) / 2 + 1.9, `${run.name} web`);
+      // One grid, whole hexes: every pair of centres a pitch apart or more, so every web is 2 mm.
+      const all = vents.flatMap(holes);
+      const gap = Math.min(...all.flatMap((p, i) => all.slice(i + 1).map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+      assert.ok(gap > HEX.pitch - 1e-6, `${run.name} pitch ${gap}`);
     }
+    // The triangle's point faces the rack front on both walls: its widest column sits at the back.
+    const tri = fields(run, "triangle").flatMap(holes), across = run.side === "right" ? -1 : 1;
+    const column = x => tri.filter(p => Math.abs(p[0] * across - x) < 1e-6).length, xs = [...new Set(tri.map(p => p[0] * across))].sort((a, b) => a - b);
+    assert.ok(column(xs[0]) > column(xs.at(-1)), `${run.name} triangle points front`);
+    assert.deepEqual(fields(run, "solid"), [], run.name);
   }
+  // The top U under the lid and its fan stays solid, and no hole stands with fewer than three neighbours.
+  const { VENT, ventFields: wallVents } = await import("../shared/minirack.js");
+  const wallH = 4 * 44.5 - SHELL.gap, tri = wallVents(SHELL.width, wallH, "triangle").flatMap(field => field.points);
+  assert.ok(tri.every(([, y]) => y + HEX.width / 2 <= wallH / 2 - VENT.top + 1e-6), "a hole in the solid top zone");
+  for (const p of tri) assert.ok(tri.filter(q => q !== p && Math.hypot(p[0] - q[0], p[1] - q[1]) < HEX.pitch + 1e-6).length >= 3, `lone hole at ${p}`);
+  // Every column is symmetric about one hex row line, so each arrow of the shark is symmetric.
+  for (const u of [2, 3, 4]) {
+    const cols = Map.groupBy(wallVents(SHELL.width, u * 44.5 - SHELL.gap, "triangle").flatMap(field => field.points), ([x]) => x.toFixed(3));
+    const centres = new Set([...cols.values()].map(col => { const ys = col.map(([, y]) => y); return ((Math.min(...ys) + Math.max(...ys)) / 2).toFixed(3); }));
+    assert.equal(centres.size, 1, `${u}U columns centred on ${[...centres]}`);
+  }
+  // A wall split into panels keeps one drawing: the halves' holes are the whole wall's, moved into each panel.
+  const left = plan.shells.find(run => run.side === "left");
+  const whole = fields(left, "triangle").flatMap(holes);
+  const halves = [0, 2].flatMap(z => fields({ ...left, z, units: 2 }, "triangle").flatMap(holes).map(([x, y]) => [x, y + (z + 1 - 2) * 44.5]));
+  assert.ok(halves.length > 0 && halves.length < whole.length);
+  for (const [x, y] of halves) assert.ok(whole.some(([a, b]) => Math.abs(a - x) < 1e-6 && Math.abs(b - y) < 1e-6), `${x}, ${y} is off the wall's grid`);
 });
 
 test("solid panels mount recess inward, so the outer wall is a smooth printable face", () => {
@@ -561,16 +589,16 @@ test("solid panels mount recess inward, so the outer wall is a smooth printable 
     assert.ok(faces.every(op => op.rotation?.[2] === PANEL.flip), `${id} face plate turned inward`);
   }
   for (const [side, angle] of [["left", -90], ["right", 90], ["back", 180]]) {
-    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono" }).shells.find(entry => entry.side === side);
+    const run = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } }).shells.find(entry => entry.side === side);
     const panels = shellPlan(run, ids, { angle }).operations.filter(op => op.type === "import");
     assert.ok(panels.every(op => op.rotation[2] === angle + PANEL.flip), `${side} shell panels turned inward`);
   }
   // The wall screws are M3 countersunk; the only M4 countersunk ones are the fan's, through the
   // lid's DIN 7991 countersinks.
-  const hardware = planRack({ counts: { rpi4b: 4, lrs75: 1 }, shell: "mono", fan: false }).hardware;
+  const hardware = planRack({ counts: { rpi4b: 4, lrs75: 1 }, fan: false }).hardware;
   // The rubber feet are M4 too; nothing else is without the fan.
   assert.ok(!hardware.some(entry => /M4.*countersunk/i.test(entry.item) || (/M4/.test(entry.item) && !/feet/.test(entry.id))));
-  const fanned = planRack({ counts: { rpi4b: 4, lrs75: 1 }, shell: "mono", fan: true }).hardware;
+  const fanned = planRack({ counts: { rpi4b: 4, lrs75: 1 }, fan: true }).hardware;
   assert.match(fanned.find(entry => entry.id === "screw-fan").item, /M4 × 35 countersunk/);
   assert.equal(fanned.find(entry => entry.id === "screw-fan").qty, 4);
   assert.equal(fanned.find(entry => entry.id === "nut-fan").qty, 4);
@@ -580,12 +608,14 @@ test("the cable panel is the shell plate, 1U, with a chosen number of hex openin
   const counts = { rpi4b: 4, flexMini: 1, lrs75: 1 };
   const ids = { "Panel-1U-Solid.step": "1".repeat(64) };
   // One opening unless asked otherwise, and the stock magnetic passthrough is gone for good.
-  const plan = planRack({ counts, shell: "mono" });
+  const plan = planRack({ counts });
   assert.equal(plan.passthrough.ports, 1);
   assert.ok(!plan.parts.some(part => /Mag-Passthrough/.test(part.file)));
   assert.ok(!plan.hardware.some(entry => /passthrough/i.test(entry.item)));
-  assert.match(planRack({ counts, cables: 0 }).errors[0], /1 to 3/);
-  assert.match(planRack({ counts, cables: 4 }).errors[0], /1 to 3/);
+  assert.equal(planRack({ counts, back: { kind: "cables", cables: 3 } }).passthrough.ports, 3);
+  // A count it cannot make falls back to one; on magnets the panel loses its screw holes.
+  assert.equal(planRack({ counts, back: { kind: "cables", cables: 4 } }).passthrough.ports, 1);
+  assert.ok(!passthroughPlan({ z: 0, ports: 1, mount: "magnets" }, ids).operations.some(op => op.id === "screw-holes"));
   for (const ports of [1, 2, 3]) {
     const built = passthroughPlan({ z: 0, ports }, ids);
     // The recess stops a 6-line lip short of every notch, so the lead bears on the full 4 mm plate.
@@ -629,23 +659,24 @@ test("a blank panel stays where it was put between shelves and prints as a front
     ["2 × Raspberry Pi 4 Model B", 2], ["Blank panel 0.5U", 2.5], ["Raspberry Pi 4 Model B", 3]]);
   assert.equal(plan.used, 3.5);
   assert.equal(plan.column, "Structure-Col-4U");
-  // The blank is its own stock solid panel in its slot, chamfered like the rest of the front.
-  const blankPanels = plan.placements.filter(entry => entry.side === "front" && entry.z < 3 && entry.file?.startsWith("Panel-"));
-  assert.deepEqual(blankPanels.map(entry => [entry.file, entry.z]), [["Panel-0.5U-Solid", 2.5]]);
-  // The front closes all 4U with shelves and panels, and the blank is on the parts list.
+  // The blank is a printed cover in its slot: the shell plate, a 1.6 mm field in its rim, no vents.
+  const covers = plan.shells.filter(run => run.blank);
+  assert.deepEqual(covers.map(run => [run.id, run.z, run.units]), [["shell-front-2.5", 2.5, 0.5], ["shell-front-3.5", 3.5, 0.5]]);
+  // The front closes all 4U with shelves and covers.
   const front = plan.placements.filter(entry => entry.side === "front");
   assert.equal(front.reduce((sum, entry) => sum + entry.units, 0), 4);
-  assert.ok(plan.corners.find(part => part.file === "Panel-0.5U-Solid").qty >= 1);
-  // A blank screws on like any stock panel: 4 per U on the 4U front, plus 4 per side and back shell and 4 for the passthrough.
+  // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough, 2 on a half-U
+  // cover: its one screw row, as on the stock 0.5U panel (two rows there would land on one line).
   const hardware = Object.fromEntries(plan.hardware.map(entry => [entry.id, entry.qty]));
-  assert.equal(hardware["screw-panel"], 4 * 4 + 4 * 3 + 4);
-  // The 3D rack imports each blank in its slot with its screw countersinks.
+  assert.equal(hardware["screw-panel"], 4 * 3 + 2 * 2 + 4 * 3 + 4);
+  const row = shellPlan(covers[0], {}, { angle: 0 }).operations.find(op => op.id === "screw-holes").layout.points;
+  assert.deepEqual(row.map(([a, b]) => [Math.abs(a), b]), [[89.3, 0], [89.3, 0]]);
+  // The 3D rack builds each cover in its slot, recessed and without vents.
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true });
-  for (const entry of blankPanels) {
-    const part = assembly.operations.find(op => op.type === "import" && op.assetId === ids[`${entry.file}.step`] && Math.abs(op.position[2] - (25.15 + entry.z * 44.5)) < 1e-6);
-    assert.ok(part, `${entry.file} at ${entry.z}U`);
-    assert.ok(assembly.operations.some(op => op.id === `cut-${part.id}-screw-sinks` && op.target === part.id));
+  for (const run of covers) {
+    const built = shellPlan(run, ids, { angle: 0 });
+    assert.ok(built.sketches.some(sk => sk.id === "recess-profile") && !built.operations.some(op => /vents/.test(op.id)), run.name);
   }
   assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
   assert.deepEqual(plan.levels.map(level => level.at), [0, 1, 2, 3, 4]);
@@ -691,18 +722,21 @@ test("the stack can be reordered: add in weight order or at a gap, fill a Pi tra
 });
 
 test("the heaviest rack stays inside one plan's primitive and operation budget", () => {
-  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, shell: "mono", columns: "6U", fan: true });
+  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, columns: "6U", fan: true });
   assert.deepEqual(plan.errors, []);
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const assembly = rackAssemblyPlan(plan, ids);
   assert.ok(assembly.primitives.length <= MCP_PLAN_LIMITS.primitives, `${assembly.primitives.length} primitives`);
   assert.ok(assembly.operations.length <= MCP_PLAN_LIMITS.operations, `${assembly.operations.length} operations`);
-  // One shared corner trim for the caps, lid and floor (the columns' corners are the strips now),
-  // consumed only by its last use.
+  // Identical corner trims are shared: one for the two caps, consumed only by its last use. The lid's
+  // and the floor's carry their edge chamfers, so each is its own (shareCornerTrim shares only identical trims).
   const trims = assembly.primitives.filter(p => p.id.endsWith("corner-trim"));
-  assert.equal(trims.length, 1);
-  const uses = assembly.operations.filter(op => op.tool === trims[0].id);
-  assert.ok(uses.length >= 4 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
+  assert.equal(trims.length, 3);
+  const plain = trims.find(p => !p.parameters.c), chamfered = trims.filter(p => p.parameters.c);
+  const uses = assembly.operations.filter(op => op.tool === plain.id);
+  assert.ok(uses.length >= 2 && uses.slice(0, -1).every(op => op.keepTool) && !uses.at(-1).keepTool);
+  assert.equal(chamfered.length, 2);
+  for (const trim of chamfered) assert.equal(assembly.operations.filter(op => op.tool === trim.id).length, 1);
 });
 
 test("the default rack links the repeated finished STEP columns and Pi tray", () => {
@@ -731,7 +765,7 @@ test("the default rack links the repeated finished STEP columns and Pi tray", ()
 
 test("the chosen vent style reaches the 3D rack and every style stays inside the budget", async () => {
   const { VENT_STYLES } = await import("../shared/minirack.js");
-  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, shell: "mono", columns: "6U", fan: true });
+  const plan = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, columns: "6U", fan: true });
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const vents = style => JSON.stringify(rackAssemblyPlan(plan, ids, 0.6, { devices: true, vents: style }).operations.filter(op => op.type === "holePattern" && op.shape === "hex"));
   const seen = new Set();
@@ -751,7 +785,7 @@ test("screw lengths match the measured panel, cap flange, foot and fan joints", 
   assert.match(screwFit(JOINTS.panel, 8).note, /grips 1\.3/);
   assert.deepEqual([6, 8, 10, 12].map(length => ok("cap", length)), [false, true, false, false]);
   assert.match(screwFit(JOINTS.cap, 10).note, /bottoms on the column/);
-  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" });
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   assert.match(plan.hardware.find(entry => entry.id === "screw-panel").item, /M3 × 10/);
   assert.equal(plan.hardware.find(entry => entry.id === "screw-cap").qty, 4);
   assert.match(plan.hardware.find(entry => entry.id === "screw-lid").item, /M3 × 8 countersunk/);
@@ -766,7 +800,7 @@ test("screw lengths match the measured panel, cap flange, foot and fan joints", 
   assert.throws(() => fastenerPlan("feet", 20), /M3 joints only/);
   // One screw for two uses: the shopping list totals it on the first row and the copied text once.
   const { hardwareRows, shoppingText } = await import("../shared/minirack.js");
-  const sixU = planRack({ counts: { rpi4b: 4, flexMini: 1 }, shell: "classic", columns: "6U" });
+  const sixU = planRack({ counts: { rpi4b: 4, flexMini: 1 }, columns: "6U" });
   const rows = hardwareRows(sixU), m3 = rows.filter(row => /M3 × 10 countersunk/.test(row.name));
   assert.deepEqual(m3.map(row => row.buy), [m3[0].qty + m3[1].qty, null]);
   assert.equal(rows.indexOf(m3[1]), rows.indexOf(m3[0]) + 1);
@@ -780,7 +814,7 @@ test("screw lengths match the measured panel, cap flange, foot and fan joints", 
   const cost = costRows(plan, 1234.4, { filament: "20", nut: "0.02", "screw-panel": "0.05" });
   assert.equal(cost.rows[0].qty, 1.234);
   assert.equal(cost.rows.find(row => row.id === "screw-cap").price, null);
-  assert.ok(Math.abs(cost.total - (1.234 * 20 + 60 * 0.02 + 44 * 0.05)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (1.234 * 20 + 48 * 0.02 + 32 * 0.05)) < 1e-9);
 });
 
 test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan under the lid", async () => {
@@ -791,7 +825,7 @@ test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan 
   assert.deepEqual([PI_TRAY.boardX - 49 / 2, PI_TRAY.boardX + 49 / 2].map(v => +v.toFixed(2)), [21.38, 70.38]);
   assert.deepEqual([PI_TRAY.boardY[1] - 3.5 - 58, PI_TRAY.boardY[1] - 3.5].map(v => +v.toFixed(2)), [-78.88, -20.88]);
   assert.ok(Math.abs(PI_TRAY.boardX * 2 - 56 - (2 * 21.38 - 7)) < 1e-9); // 3.5 mm edge margin on the inner side too
-  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" });
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   const { primitives, operations } = deviceDummies(plan);
   const pis = primitives.filter(p => /Raspberry/.test(p.name));
   assert.equal(pis.length, 2); // one box per tray, the second board is a pattern copy
@@ -818,7 +852,7 @@ test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan 
   const lrs = primitives.find(p => /LRS-75/.test(p.name));
   assert.deepEqual(lrs.parameters, { w: 99, d: 97, h: 30 });
   // A full rack has no room left: the boxes are dropped rather than breaking the plan.
-  const heavy = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, shell: "mono", columns: "6U", fan: true });
+  const heavy = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, columns: "6U", fan: true });
   assert.ok(deviceDummies(heavy, 0.6, 1).skipped > 1);
   const ids = Object.fromEntries([...assemblyFiles(plan), ...Object.keys(FAKE_IDS)].map((file, i) => [file, String(i % 10).repeat(64)]));
   const assembly = rackAssemblyPlan(plan, ids, 0.6, { devices: true });
@@ -931,24 +965,23 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     if (body.name !== "Lid inlay, accent colour") assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1, body.name);
     const v = result.mesh.vertices, m = body.m, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     if (body.id === plate.featureBodyIds["lying-column"]) {
-      // Sample the finished STEP Boolean in rack coordinates, 1 mm behind the M3 seat.
+      // Sample the finished STEP Boolean in rack coordinates: the 4U's real M3 snap seat on each leg at
+      // the third panel row, its floor 2.45 mm of wall as in the full lying column.
       const mesh = { vertices: Float64Array.from(v, (value, i) => value + [-91.8, -91.8, 5][i % 3]), triangles: result.mesh.triangles };
-      const trap = -89.3, level = 80.775, wall = -98.3, near = (a, b) => Math.abs(a - b) < 0.02;
-      for (const axis of ["X", "Y"]) {
-        const section = offset => {
-          const point = axis === "X" ? [trap, wall, level + offset] : [wall, trap, level + offset];
-          const { intervals } = sampleSolidIntervals(mesh, { axis, point });
-          const left = intervals.filter(([, end]) => end < trap).at(-1)?.[1];
-          const right = intervals.find(([start]) => start > trap)?.[0];
-          return [left, right];
-        };
-        const [peak, seatingFlat] = section(0);
-        assert.ok(near(seatingFlat, trap + NUT_TRAP.flats / 2), `${axis} nut seating flat: ${seatingFlat}`);
-        assert.ok(peak < trap - 4.5, `${axis} roof relief: ${peak}`);
-        for (const offset of [-1, 1]) assert.ok(near(section(offset)[0], peak + 1), `${axis} roof flank at ${offset}: ${section(offset)[0]}`);
-        const seatPoint = axis === "X" ? [trap, wall, level + 2.2] : [wall, trap, level + 2.2];
-        const seat = sampleSolidIntervals(mesh, { axis: axis === "X" ? "Y" : "X", point: seatPoint }).intervals.find(([start]) => near(start, -101.8));
-        assert.ok(seat && near(seat[1], -99.3), `${axis} nut seat behind the 2.5 mm wall: ${seat}`);
+      for (const [axis, x, y] of [["y", -93, -100], ["x", -100, -93]]) {
+        const floor = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725] }).intervals[0];
+        assert.ok(floor && Math.abs((floor[1] - floor[0]) - 2.45) < 0.02, `lying ${axis} snap seat floor: ${floor}`);
+      }
+      // The mouth's corner-side edge carries a 0.6 mm 45 degree lead-in: 0.3 mm past it the leg ends 0.3 mm
+      // short of its inner face. It runs the frame's 10.2 mm, so the bridge it makes is no longer than that,
+      // then fades out over the ramps' 0.475 mm (0.1 mm into the fade it is already shallower) with no step.
+      for (const [axis, x, y] of [["y", -93.8, -100], ["x", -100, -93.8]]) for (const [dz, end] of [[0, -97.1], [4.9, -97.1], [5.6, -96.8]]) {
+        const leg = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725 + dz] }).intervals[0];
+        assert.ok(leg && Math.abs(leg[1] - end) < 0.02, `lying ${axis} snap seat lead-in ${dz} mm along: ${leg}`);
+      }
+      for (const [axis, x, y] of [["y", -93.8, -100], ["x", -100, -93.8]]) {
+        const leg = sampleSolidIntervals(mesh, { axis, point: [x, y, 80.725 + 5.2] }).intervals[0];
+        assert.ok(leg && leg[1] > -97.1 + 0.05 && leg[1] < -96.8 - 0.05, `lying ${axis} snap seat lead-in fades: ${leg}`);
       }
     }
     for (let i = 0; i < v.length; i += 3) for (let r = 0; r < 3; r++) {
@@ -971,13 +1004,13 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   for (const strip of strips) assert.ok(strip.hi[2] < 7.5, `${strip.name} stands ${strip.hi[2]} mm tall: not lying on its bevel`);
   // The tighter strip is fatter by the clearance it gives up: 0.1 mm more across between 0.05 and 0.15.
   assert.ok(strips[0].hi[2] - strips[2].hi[2] > 0.05, "the 0.05 strip's key stands taller than the 0.15 one");
-  // The lying slice stands roof up on two level feet, 30 mm long. Its top is the groove's lips, 1.2 mm
-  // under the corner the groove takes away: about 14.3 mm over the feet.
-  const { LYING } = await import("../shared/minirack.js");
-  const lying = boxes.filter(box => /Col/.test(box.name)).find(box => Math.abs(box.hi[1] - box.lo[1] - COUPON.length) < 0.01 && box.hi[2] < 20);
-  assert.ok(lying, "a 30 mm column slice lying down");
-  const lips = (203.6 - (1 + 0.2) * Math.SQRT2) * Math.SQRT1_2 - (178.6 + LYING.foot * Math.SQRT1_2) * Math.SQRT1_2;
-  assert.ok(Math.abs(lying.hi[2] - lips) < 0.1, `lying slice height ${lying.hi[2]}, expected ${lips}`);
+  // The lying slice stands roof up on two level feet, 16 mm long round its seats. Its top is the groove's lips, cut level
+  // LYING.crest under the roof corner (print-design: no lip narrower than two lines).
+  const { LYING, crestHeight } = await import("../shared/minirack.js");
+  const lying = boxes.filter(box => /Col/.test(box.name)).find(box => Math.abs(box.hi[1] - box.lo[1] - LYING.length) < 0.01 && box.hi[2] < 20);
+  assert.ok(lying, "a 16 mm column slice lying down");
+  const corner = 203.6 * Math.SQRT1_2 - (178.6 + LYING.foot * Math.SQRT1_2) * Math.SQRT1_2;
+  assert.ok(Math.abs(lying.hi[2] - crestHeight()) < 0.01 && Math.abs(corner - LYING.crest - crestHeight()) < 1e-9, `lying slice height ${lying.hi[2]}, expected ${crestHeight()}`);
   // Lid and floor counterbores get a one-layer bridging slot (3.2 x 6, 0.2 mm) where the web starts,
   // running along the slot on one counterbore and turned a quarter for the next.
   {
@@ -1028,6 +1061,14 @@ test("the corner fit test: strip slides in the column groove with clearance and 
         if ((d1 >= 0 && d2 >= 0 && d3 >= 0) || (d1 <= 0 && d2 <= 0 && d3 <= 0)) hits.push(1); } return hits.length; };
       for (const [x, y] of [[a + 2, a], [-a, a + 2], [-a - 2, -a], [a, -a - 2]]) assert.equal(spans(x, y), 0, `foot hole at ${x}, ${y}`);
       assert.ok(spans(a + FEET.hole / 2 + 0.3, a) > 0, "material just outside the 4.5 mm hole");
+      // The floor's bottom face, the one under the rack, is chamfered round like the lid's top
+      // (LID_EDGE): nothing on it reaches the sides or the 45 degree corner faces.
+      const { LID_EDGE, CORNER: cut } = await import("../shared/minirack.js");
+      let low = Infinity; for (let i = 2; i < F.length; i += 3) low = Math.min(low, F[i]);
+      let side = 0, diagonal = 0;
+      for (let i = 0; i < F.length; i += 3) if (F[i + 2] < low + 0.01) { side = Math.max(side, Math.abs(F[i]), Math.abs(F[i + 1])); diagonal = Math.max(diagonal, Math.abs(F[i]) + Math.abs(F[i + 1])); }
+      assert.ok(side < 106 - LID_EDGE.chamfer + 0.05, `floor bottom reaches ${side} of 106 at its sides`);
+      assert.ok(diagonal < 212 - cut.bevel - LID_EDGE.chamfer * Math.SQRT2 + 0.05, `floor bottom reaches ${diagonal} at its corner faces`);
       assert.ok(keep);
     }
     // 45 degree rule, top face down (a half turn about X): the only downward faces left are the
@@ -1059,8 +1100,24 @@ test("the corner fit test: strip slides in the column groove with clearance and 
       assert.ok(Math.abs(spans[0]) < 0.01 && Math.abs(spans[1] - coneTop) < 0.05, `lid at corner ${sx},${sy}: ${spans}, cone at ${coneTop}`);
       assert.equal(column(sx * (a + LID_SINK.hole / 2 - 0.05), sy * a).length, 0, `lid hole at corner ${sx},${sy}`);
       assert.equal(column(sx * (a + LID_SINK.hole / 2 + 0.05), sy * a).length, 2, `solid just outside the lid bore at corner ${sx},${sy}`);
-      // The stock hole over the column corner stays open for a wire down the groove.
-      assert.equal(column(sx * 99.5, sy * 99.5).length, 0, `lid corner hole at ${sx},${sy}`);
+      // The stock hole over the column corner is filled: solid the lid's full 4 mm there.
+      const plug = column(sx * 99.5, sy * 99.5);
+      assert.ok(plug.length === 2 && Math.abs(plug[0]) < 0.01 && Math.abs(plug[1] - FRAME_PANEL) < 0.01, `lid corner hole filled at ${sx},${sy}: ${plug}`);
+    }
+    // The top edge is chamfered 45 degrees all round (LID_EDGE), on the straight sides and on the
+    // bevelled corners: half the chamfer in, the top is half the chamfer down; past it, full height,
+    // still outside the accent ring. Top face down this is the lid's bed edge.
+    const { LID_EDGE, ACCENT: ring, CORNER: bevel } = await import("../shared/minirack.js");
+    assert.ok(LID_EDGE.chamfer >= 0.4 && LID_EDGE.chamfer < ring.inset, "a bed-edge chamfer that stays outside the inlay");
+    const topAt = (x, y) => column(x, y).at(-1);
+    const half = LID_EDGE.chamfer / 2, past = (LID_EDGE.chamfer + ring.inset) / 2;
+    for (const [x, y] of [[106 - half, 0], [0, -(106 - half)], [-(106 - half), 20], [0, 106 - half]])
+      assert.ok(Math.abs(topAt(x, y) - (FRAME_PANEL - half)) < 0.05, `side chamfer at ${x},${y}: top ${topAt(x, y)}`);
+    assert.ok(Math.abs(topAt(106 - past, 0) - FRAME_PANEL) < 0.05, `full height inside the chamfer: ${topAt(106 - past, 0)}`);
+    const diagonal = inset => (212 - bevel.bevel - inset * Math.SQRT2) / 2;   // on the corner's 45 degree face, `inset` in
+    for (const [sx, sy] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+      assert.ok(Math.abs(topAt(sx * diagonal(half), sy * diagonal(half)) - (FRAME_PANEL - half)) < 0.05, `corner chamfer at ${sx},${sy}`);
+      assert.ok(Math.abs(topAt(sx * diagonal(past), sy * diagonal(past)) - FRAME_PANEL) < 0.05, `corner full height at ${sx},${sy}`);
     }
     // Under the middle of the inlay the lid stops `depth` short of its top face: the inlay fills the rest.
     const { ACCENT: A } = await import("../shared/minirack.js");
@@ -1075,15 +1132,9 @@ test("the corner fit test: strip slides in the column groove with clearance and 
     assert.equal(generated.dropped, 0, `grille dropped ${generated.dropped} of ${generated.total}`);
     const open = generated.holes * LID_GRILLE.width ** 2 * Math.sqrt(3) / 2, swept = Math.PI * (60 ** 2 - 20 ** 2);
     assert.ok(open > 0.5 * swept, `grille opens ${Math.round(open)} of ${Math.round(swept)} mm² swept`);
-    // The 3D rack, with no primitives to spare, shows the scales as recess patterns: every hex lands.
-    const { scalePoints } = await import("../shared/minirack.js");
-    const bare = buildModelPlan(lidDoc, bevelledPlan("Top-Panel-Fan-120", { "Top-Panel-Fan-120.step": lidId }, { accent: true, scales: false }));
-    const bareBody = bare.document.bodies.find(body => body.name !== "Lid inlay, accent colour");
-    const [bareBuilt] = kernel.buildBodies([{ id: "lid-bare", rev: "lid-bare", node: kernel.resolveNode(bareBody.node, bare.document) }]);
-    const recesses = bare.pendingHolePatterns.filter(pattern => /scale-recess/.test(pattern.id));
-    assert.ok(recesses.length > 1);
-    const placed = recesses.map(pattern => buildHolePattern(bareBody, bareBuilt.mesh, pattern)).reduce((sum, g) => (assert.equal(g.dropped, 0), sum + g.holes), 0);
-    assert.equal(placed, 4 * scalePoints().length);
+    // The accent is the ring alone: no hex scales across the top, as prisms or as recesses.
+    assert.equal(lid.document.bodies.filter(body => body.name === "Lid inlay, accent colour").length, 1);
+    assert.ok(!lid.pendingHolePatterns.some(pattern => /scale/.test(pattern.id)), "no scale recesses");
   }
 
   const spanX = Math.max(...boxes.map(box => box.hi[0])) - Math.min(...boxes.map(box => box.lo[0]));
@@ -1106,11 +1157,11 @@ test("the corner fit test: strip slides in the column groove with clearance and 
   assert.ok(Math.abs(magnetWall.hi[1] - magnetWall.lo[1] - 5) < 0.01, "the column side wall is the 5 mm web");
 });
 
-test("one-piece sides are the default and carry magnet pockets beside the screw holes", async () => {
-  const { MAGNET, PLATE, lines, magnetLevels, planRack, panelPlan, shellPlan, passthroughPlan, columnPlan, rackAssemblyPlan, BUBBLES } = await import("../shared/minirack.js");
+test("printed panels carry magnet pockets beside the screw holes", async () => {
+  const { MAGNET, PLATE, lines, magnetLevels, planRack, readRackRecipe, panelPlan, shellPlan, passthroughPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
   const FRAME_PANEL = 4;
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
-  assert.equal(plan.shell, "mono");
+  const left = plan.shells.find(run => run.side === "left");
   // Every inner half U: a 4U wall has 7, the 3U back over the passthrough has 5.
   assert.deepEqual(magnetLevels(0, 4), [0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
   assert.deepEqual(magnetLevels(1, 3), [1.5, 2, 2.5, 3, 3.5]);
@@ -1118,32 +1169,25 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   assert.deepEqual(magnetLevels(0, 1), [0.5]);
   assert.deepEqual(magnetLevels(0, 4, 1), [1, 2, 3]);
   const ids = new Proxy({}, { get: () => "1".repeat(64) });
-  // Two edges per plate, a magnet in the plate and one in the column: (7 + 7 + 5 + 1 on the cable panel) x 2 x 2.
-  assert.equal(plan.hardware.find(entry => entry.id === "magnet").qty, 80);
+  // Two edges per plate, a magnet in the plate and one in the column: (1 on the front cover + 7 + 7 + 5 + 1 on the cable panel) x 2 x 2.
+  assert.equal(plan.hardware.find(entry => entry.id === "magnet").qty, 84);
   // The plate is a 2 mm field: 4 mm only in the rim and in a pad round every screw and magnet,
   // and the pads sit on the column (81.8 to 101.8 mm out) with wall left round the magnet pocket.
-  const side = shellPlan(plan.shells[0], ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
+  const side = shellPlan(left, ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
   assert.equal(side.features.find(f => f.id === "recess").distance, FRAME_PANEL - PLATE.field + 1);
   const inner = outline.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
   assert.ok(inner.every(([a]) => a >= 81.8 && a <= 89.3 - MAGNET.hole / 2 - lines(6) + 1e-9), `pad edges ${[...new Set(inner.map(p => p[0]))]}`);
   // Every magnet and both screws on each edge sit in a pad; pads closer than a wall merge.
   const spans = []; for (let i = 0; i < inner.length; i += 2) spans.push([inner[i][1], inner[i + 1][1]].sort((p, q) => p - q));
-  const run = plan.shells[0], slotZ = z => 25.15 + z * 44.5, mid = (slotZ(run.z) + slotZ(run.z + run.units)) / 2, up = run.units * 44.5 / 2 - 11.125;
+  const run = left, slotZ = z => 25.15 + z * 44.5, mid = (slotZ(run.z) + slotZ(run.z + run.units)) / 2, up = run.units * 44.5 / 2 - 11.125;
   for (const z of [mid - up, mid + up, ...magnetLevels(run.z, run.units).map(slotZ)]) assert.ok(spans.some(([lo, hi]) => z - lo >= PLATE.pad / 2 - 1e-6 && hi - z >= PLATE.pad / 2 - 1e-6), `no pad at ${z}`);
   // Thin walls are whole extrusion lines for the 0.4 mm nozzle: 0.42 outer, 0.45 inner.
   assert.deepEqual([lines(4), lines(6), PLATE.rim, PLATE.field], [1.74, 2.64, 2.64, 1.6]);
-  // The back over the passthrough carries bubbles off the sea floor: they grow as they rise, and every
-  // pair keeps the 2 mm web corner to corner.
+  // The back over the passthrough stays solid: no vents, the cable opening's upper half.
   const back = plan.shells.find(run => run.side === "back");
   assert.equal(back.ports, 1);
   const backPlan = shellPlan(back, ids, { angle: 180 });
-  const holes = backPlan.operations.filter(op => op.type === "holePattern" && /vents/.test(op.id)).flatMap(op => op.layout.points.map(([x, y]) => ({ x, y, w: op.width })));
-  assert.deepEqual([...new Set(holes.map(h => h.w))].sort((a, b) => a - b), BUBBLES.sizes);
-  const meanY = w => holes.filter(h => h.w === w).reduce((sum, h) => sum + h.y, 0) / holes.filter(h => h.w === w).length;
-  BUBBLES.sizes.slice(1).forEach((w, i) => assert.ok(meanY(w) > meanY(BUBBLES.sizes[i]), `${w} mm bubbles sit above ${BUBBLES.sizes[i]} mm`));
-  const reach = w => w / Math.sqrt(3);
-  for (let i = 0; i < holes.length; i++) for (let j = i + 1; j < holes.length; j++)
-    assert.ok(Math.hypot(holes[i].x - holes[j].x, holes[i].y - holes[j].y) >= reach(holes[i].w) + reach(holes[j].w) + BUBBLES.gap - 1e-9, "2 mm web");
+  assert.ok(!backPlan.operations.some(op => op.type === "holePattern" && /vents/.test(op.id)));
   // The cable opening is one hex on the seam: the same prism cuts the panel's lower half and the
   // shell's upper half, and both plates keep a 4 mm lip round their half.
   const cablePanel = passthroughPlan({ z: back.z - 1, ports: 1 }, ids);
@@ -1162,28 +1206,36 @@ test("one-piece sides are the default and carry magnet pockets beside the screw 
   // Nothing is cut into a face that prints on the bed but the edge reveal: a groove there bridges.
   for (const part of [backPlan, cablePanel, ...plan.shells.map(run => shellPlan(run, ids, { angle: -90 }))]) assert.ok(!part.primitives.some(p => /groove/.test(p.id)));
   // The 6U dual-magnet column keeps its 8 mm pockets at mid-U, so only whole U lines get a magnet.
-  assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * 5 * 3);
+  assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * (2 + 5 + 5 + 4));
   assert.match(plan.hardware.find(entry => entry.id === "magnet").item, /4\.05 × 1\.68/);
   // The screws stay, so one print takes either.
   assert.ok(plan.hardware.some(entry => entry.id === "screw-panel"));
-  const shell = shellPlan(plan.shells[0], ids);
+  const shell = shellPlan(left, ids);
   // Blind pockets in the inner 4 mm face, a pair (one per edge, on the screw line) at every half U.
   const pockets = shell.operations.find(op => op.id === "magnet-pockets");
   assert.deepEqual([pockets.face, pockets.hole], ["+y", { diameter: MAGNET.hole, depth: MAGNET.depth }]); // angle 0: the inner face looks +y
-  assert.equal(shellPlan(plan.shells[0], ids, { angle: -90 }).operations.find(op => op.id === "magnet-pockets").face, "+x");
+  assert.equal(shellPlan(left, ids, { angle: -90 }).operations.find(op => op.id === "magnet-pockets").face, "+x");
   assert.equal(pockets.layout.points.length, 2 * 7);
   assert.ok(pockets.layout.points.every(([a]) => Math.abs(Math.abs(a) - 89.3) < 1e-9));
   const zs = [...new Set(pockets.layout.points.map(([, b]) => b))].sort((p, q) => p - q);
   assert.ok(zs.slice(1).every((z, i) => Math.abs(z - zs[i] - 22.25) < 1e-9));
   // No stock panel inside: the shell is one box, so its inner face is flat.
   assert.ok(!shell.operations.some(op => op.type === "import"));
+  // A Ø6 × 2 rack: wider, deeper pockets in shell and column, wider pads, and the Ø6 magnet on the list.
+  const big = shellPlan(left, ids, { angle: -90, magnet: "d6" });
+  assert.deepEqual(big.operations.find(op => op.id === "magnet-pockets").hole, { diameter: 6.2, depth: 2.1 });
+  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  assert.ok(bigPads.every(([a]) => a >= 81.8 && a <= 89.3 - 6.2 / 2 - lines(6) + 1e-9), `d6 pad edges ${bigPads}`);
+  assert.equal(readRackRecipe({ stack: [], magnet: "d6" }).magnet, "d6");
+  assert.equal(readRackRecipe({ stack: [], magnet: "d9" }).magnet, "d4");
+  assert.match(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, walls: { left: [{ units: 4, mount: "magnets" }] }, magnet: "d6" }).hardware.find(entry => entry.id === "magnet").item, /Ø6 × 2 mm/);
+  const bigColumn = columnPlan(plan.column, ids, { magnet: "d6" });
+  assert.ok(bigColumn.primitives.filter(p => /magnet-pocket/.test(p.id)).every(p => p.parameters.w === 6.2 && p.parameters.h === 3.1));
   assert.equal(columnPlan("Structure-Col-4U.step", ids).primitives.filter(p => /magnet-pocket/.test(p.id)).length, 2);
   // The assembled rack shows every pocket the printed parts carry, on the columns and the shells.
   const assembled = rackAssemblyPlan(plan, ids);
   assert.ok(assembled.primitives.some(p => /column-.*magnet-pocket/.test(p.id)));
   assert.equal(assembled.operations.filter(op => /magnet-pockets$/.test(op.id)).length, plan.shells.length + 1);
-  // Classic walls are stock panels, except the 2U ones, which are generated and carry magnets.
-  assert.ok(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "classic" }).hardware.some(entry => entry.id === "magnet"));
   const panel = panelPlan(ids);
   assert.equal(panel.operations.find(op => op.id === "magnet-pockets").layout.points.length, 2 * 3);
 });
@@ -1598,7 +1650,7 @@ test("stock screw bosses get a 45 degree ring at their roots", { timeout: 300000
     near(spans(footCap, "z", [x - towardCenter * 3, y, 0])[0][1], FOOT_NUT.seat, "flat M4 nut seat");
     near(spans(footCap, "z", [x - towardCenter * 4.6, y, 0]).at(-1)[1], FOOT_NUT.seat + FOOT_NUT.depth, "reinforced nut pocket rim");
   }
-  const rack = planRack({ counts: { rpi4b: 1 }, columns: "4U", fan: false, shell: "classic" });
+  const rack = planRack({ counts: { rpi4b: 1 }, columns: "4U", fan: false });
   for (const [i, file] of assemblyFiles(rack).entries()) {
     if (ids[file]) continue;
     const id = String(i + 1).padStart(64, "0");
@@ -1636,37 +1688,24 @@ test("stock screw bosses get a 45 degree ring at their roots", { timeout: 300000
   }
 });
 
-test("shark gills read as three slits with hexes between them", () => {
-  // Each gill blanks one hex column in the head's middle band and leaves the next column open; placed
-  // freely they once landed on adjacent columns and merged into one blank block.
-  for (const units of [3, 4, 6]) {
-    const holes = ventFields(SHELL.width, units * 44.5 - SHELL.gap, "camo").flatMap(field => field.points);
-    const row = 10 * Math.sqrt(3) / 2, column = i => holes.filter(([x, y]) => Math.abs(x - i * row) < 1 && Math.abs(y) < 15).length;
-    const s = 0.85 * Math.min((SHELL.width - 48) / 2, (units * 44.5 - SHELL.gap - 48) / 1.6), gill = Math.round(-0.3 * s / row);
-    assert.equal(column(gill), 0, `${units}U first gill`);
-    assert.equal(column(gill - 2), 0, `${units}U second gill`);
-    assert.ok(column(gill - 1) > 0, `${units}U hexes between gills`);
-    assert.ok(column(gill + 1) > 0, `${units}U hexes in front of the gills`);
-  }
-});
 
 test("the parts and shopping lists split into table columns", async () => {
   const { partRows, hardwareRows } = await import("../shared/minirack.js");
-  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, shell: "mono", fan: true });
+  const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, fan: true });
   const parts = partRows(plan), row = id => parts.find(entry => entry.id === id);
   assert.deepEqual([row("corner-cap").qty, row("corner-cap").pose], [1, "as modelled, wide face down"]);
   assert.equal(row("corner-cap-top").qty, 1);
   assert.ok(!/print /.test(row("corner-column").detail) && /^lying/.test(row("corner-column").pose));
   assert.ok(parts.every(entry => entry.qty > 0 && entry.name));
   const hardware = hardwareRows(plan), item = id => hardware.find(entry => entry.id === id);
-  assert.deepEqual(item("screw-flange"), { buy: null, id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991", use: "cap flanges into the columns, flush" });
+  assert.deepEqual(item("screw-flange"), { buy: null, id: "screw-flange", qty: 16, name: "M3 × 10 countersunk screw", spec: "ISO 10642 / DIN 7991, stainless A2", use: "cap flanges into the columns, flush" });
   assert.equal(item("feet").use, "20 × 9 mm");
   assert.equal(hardware.length, plan.hardware.length);
   // The cost table splits the same way and puts the filament first.
   const { costRows } = await import("../shared/minirack.js");
   const cost = costRows(plan, 500).rows;
   assert.deepEqual([cost[0].name, cost[0].qty], ["Filament", 0.5]);
-  assert.deepEqual(["name", "spec", "use"].map(key => cost.find(entry => entry.id === "screw-flange")[key]), ["M3 × 10 countersunk screw", "ISO 10642 / DIN 7991", "cap flanges into the columns, flush"]);
+  assert.deepEqual(["name", "spec", "use"].map(key => cost.find(entry => entry.id === "screw-flange")[key]), ["M3 × 10 countersunk screw", "ISO 10642 / DIN 7991, stainless A2", "cap flanges into the columns, flush"]);
 });
 
 test("the cable grommet prints flat in the accent colour and fits the notch", { timeout: 180000 }, async t => {
@@ -1726,15 +1765,15 @@ test("the cable grommet prints flat in the accent colour and fits the notch", { 
 test("every test print fits one plate, the tolerance plate included", () => {
   return import("../shared/minirack.js").then(({ CALIBRATION, calibrationPlan }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
-    // The back connector coupon prints on its own: with every other test it says so.
-    assert.throws(() => calibrationPlan(ids, Object.keys(CALIBRATION)), /print them with fewer other tests/);
+    // Without the lid's hex scales every test fits one plan, the back connector coupon included.
+    assert.doesNotThrow(() => calibrationPlan(ids, Object.keys(CALIBRATION)));
     const all = calibrationPlan(ids, Object.keys(CALIBRATION).filter(id => id !== "connector"));
     assert.ok(all.sketches.length <= 12, `${all.sketches.length} sketches`);
     // The lid set prints the lid's corner top face down with its inlay, both bodies turned together.
     const lid = calibrationPlan(ids, ["lid"]);
     assert.ok(lid.operations.some(op => op.target === "lid-part" && op.rotation?.[0] === 180));
     assert.ok(!lid.operations.some(op => op.type === "holePattern"), "no grille pattern on the corner");
-    assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent,lid-part");
+    assert.ok(lid.operations.some(op => op.id === "keep-lid-inlay-window") && lid.operations.filter(op => op.rotation?.[0] === 180).map(op => op.target).sort().join() === "lid-accent-inlay,lid-part");
     // The tolerance plate needs no STEP.
     const set = calibrationPlan({}, ["tolerance"]);
     assert.deepEqual(["tolerance-plate", "grommet"].map(id => [...set.primitives, ...set.features].some(p => p.id === id)), [true, true]);
@@ -1763,15 +1802,14 @@ test("the lid's accent is a flush colour inlay in its first layers, not a groove
   return import("../shared/minirack.js").then(({ ACCENT, bevelledPlan, rackAssemblyPlan, planRack, lines }) => {
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
     const lid = bevelledPlan("Top-Panel-Fan-120", ids, { accent: true });
-    const inlay = lid.primitives.find(p => p.id === "accent-inlay"), body = lid.operations.find(op => op.id === "accent");
+    const inlay = lid.primitives.find(p => p.id === "accent-inlay");
     // Three 0.2 mm layers from the top face (the first ones on the bed), 4 lines wide, flush.
     assert.equal(ACCENT.depth, 0.6);
     assert.equal(ACCENT.width, lines(4));
     assert.ok(Math.abs(inlay.position[2] + inlay.parameters.h - 4) < 1e-9 && Math.abs(inlay.parameters.h - ACCENT.depth) < 1e-9);
-    // Ring and scales are one body, cut from the lid and kept as the second body.
-    assert.ok(lid.operations.some(op => op.id === "cut-accent" && op.operation === "cut" && op.keepTool));
-    assert.equal(body.name, "Lid inlay, accent colour");
-    assert.deepEqual(body.members, ["accent-inlay", "scales"]);
+    // The ring is the inlay, cut from the lid and kept as the second body.
+    assert.ok(lid.operations.some(op => op.id === "cut-accent" && op.tool === "accent-inlay" && op.operation === "cut" && op.keepTool));
+    assert.equal(inlay.name, "Lid inlay, accent colour");
     assert.ok(!lid.primitives.some(p => /groove/.test(p.id)));
     // No separate ring to print any more.
     assert.ok(!planRack({ counts: { rpi4b: 1 }, fan: true }).corners.some(part => part.id === "corner-accent"));
@@ -1779,33 +1817,13 @@ test("the lid's accent is a flush colour inlay in its first layers, not a groove
   });
 });
 
-test("the fan lid's scales fade from the grille to the corners and keep clear of everything", () => {
-  return import("../shared/minirack.js").then(({ SCALES, ACCENT, LID_GRILLE, BRIDGE, SCREW_SINK, scalePoints, bevelledPlan }) => {
-    const points = scalePoints(), reach = w => w / Math.sqrt(3), edge = 106 - ACCENT.inset - ACCENT.width - SCALES.gap;
-    assert.ok(points.length > 30 && points.length * 1 + 20 <= 128, `${points.length} scales a quarter`);
-    // Biggest at the grille, smaller outward.
-    const meanR = w => { const own = points.filter(p => p[2] === w); return own.reduce((s, [x, y]) => s + Math.hypot(x, y), 0) / own.length; };
-    const used = SCALES.sizes.filter(w => points.some(p => p[2] === w));
-    used.slice(1).forEach((w, i) => assert.ok(meanR(w) > meanR(used[i]), `${w} mm scales lie outside ${used[i]} mm ones`));
-    for (const [x, y, w] of points) {
-      assert.ok(Math.hypot(x, y) - reach(w) >= LID_GRILLE.fill + SCALES.gap - 1e-9, "clear of the grille");
-      assert.ok(x + w / 2 <= edge + 1e-9 && y + reach(w) <= edge + 1e-9, "inside the inlay ring");
-      assert.ok(x - w / 2 >= SCALES.lane - 1e-9 && y - reach(w) >= SCALES.lane - 1e-9, "the quarter keeps off the axes");
-      assert.ok(Math.hypot(x - BRIDGE.at, y - BRIDGE.at) >= SCREW_SINK.countersinkDiameter / 2 + 0.5 + SCALES.gap + reach(w) - 1e-9, "clear of the corner screw");
-      assert.ok(Math.hypot(x - 52.5, y - 52.5) >= SCALES.fanSink / 2 + SCALES.gap + reach(w) - 1e-9, "clear of the fan screw");
-      assert.ok(Math.hypot(x - 99.5, y - 99.5) >= 1.6 + SCALES.gap + reach(w) - 1e-9, "clear of the corner wire hole");
-    }
-    for (let i = 0; i < points.length; i++) for (let j = i + 1; j < points.length; j++) {
-      const [x, y, w] = points[i], [u, v, z] = points[j];
-      assert.ok(Math.hypot(x - u, y - v) >= reach(w) + reach(z) + SCALES.web - 1e-9, "the web between scales");
-    }
-    // Only the fan lid gets them, and the rack assembly leaves them out.
-    const ids = new Proxy({}, { get: () => "1".repeat(64) });
-    assert.ok(!bevelledPlan("Top-Panel-Slots", ids, { accent: true }).primitives.some(p => /scale/.test(p.id)));
-    assert.ok(!bevelledPlan("Top-Panel-Fan-120", ids, { accent: true, scales: false }).primitives.some(p => /scale/.test(p.id)));
-  });
+test("the lid's accent is the ring round its edge alone, with no hex scales", async () => {
+  const { bevelledPlan } = await import("../shared/minirack.js");
+  const ids = { "Top-Panel-Fan-120.step": "a".repeat(64) };
+  const plan = bevelledPlan("Top-Panel-Fan-120", ids, { accent: true });
+  assert.ok(!plan.primitives.some(p => /scale/.test(p.id)) && !plan.operations.some(op => /scale/.test(op.id)), "no scale prisms, patterns or recesses");
+  assert.equal(plan.primitives.filter(p => p.name === "Lid inlay, accent colour").length, 1, "the ring is the inlay");
 });
-
 test("the tolerance plate brackets every fit still taken from a starting value, labelled, in one piece", { timeout: 180000 }, async t => {
   const { TOLERANCE, MAGNET, NUT_TRAP, SCREW_CLEARANCE, FEET, CABLE, calibrationPlan } = await import("../shared/minirack.js");
   // Each row brackets the value the rack uses now.

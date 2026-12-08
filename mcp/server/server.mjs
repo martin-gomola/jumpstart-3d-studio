@@ -309,16 +309,16 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_list_minirack_parts",
     title: "List MiniRack catalog parts",
-    description: "List the supported MiniRack catalog IDs, quantities and print orientations. Does not require an open editor. Use jumpstart_preview_minirack_part with an ID to preview its current geometry.",
+    description: "List the MiniRack catalog IDs (column, caps), quantities and print poses; no editor needed. A design with a rack has more: jumpstart_preview_minirack_part takes the ids the Mini rack panel copies.",
     inputSchema: { type: "object", additionalProperties: false, properties: {} },
   },
   {
     name: "jumpstart_preview_minirack_part",
-    title: "Preview a MiniRack catalog part",
-    description: "Preview one catalog part by ID in its print orientation, using the editor's MiniRack material setting and the same geometry as the rack assembly. Returns a geometry revision and the standard previewId for inspection and explicit apply. Export the applied body ID with jumpstart_export_model.",
+    title: "Preview a MiniRack part",
+    description: "Preview one rack part alone in its print pose. partId is a rack part id the Mini rack panel copies (corner-lid, tray-flexMini, shell-left-0), resolved against the open design's rack: the part that rack prints, at its fit, vents and material. Without a rack, catalog ids work. An unknown id lists the valid ones. Returns a geometry revision and a previewId for inspection and apply.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["partId", "expectedRevision"],
-      properties: { ...commonEditor, partId: { type: "string", enum: MINIRACK_PARTS.map(part => part.id) }, includeImage: { type: "boolean" } },
+      properties: { ...commonEditor, partId: { type: "string", pattern: "^[a-zA-Z0-9-]{1,80}$" }, includeImage: { type: "boolean" } },
     },
   },
   {
@@ -624,7 +624,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.36" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.52" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -686,7 +686,8 @@ async function serveStatic(req, res, pathname, networkEditor = false, sharing = 
   let decoded;
   try { decoded = decodeURIComponent(pathname); }
   catch { return json(res, 400, { error: "Invalid path" }); }
-  const relative = decoded === "/" ? "index.html" : decoded.replace(/^\/+/, "");
+  // /rack is the Rack builder page (design/BUILDERS.md).
+  const relative = decoded === "/" ? "index.html" : decoded === "/rack" || decoded === "/rack/" ? "rack.html" : decoded.replace(/^\/+/, "");
   const file = resolve(DOCS, relative);
   if (file !== DOCS && !file.startsWith(DOCS + sep)) return json(res, 404, { error: "Not found" });
   let fileStat;
@@ -1035,7 +1036,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.36" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.52" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1045,7 +1046,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.36" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.52" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }
