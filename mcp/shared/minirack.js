@@ -1179,18 +1179,24 @@ export const CORNER = { fill: 6.1, bevel: 4.9 };
 // Kept: the part inside |x| + |y| <= footprint - bevel, which is a box turned 45 degrees about the
 // rack axis. One intersect trims all four corners, so each part spends a single primitive.
 // `inset` moves every bevel plane inward by that much, for an outline parallel to the rack's own.
-function cornerTrim(id, inset = 0, chamferTop = null) {
+// `edge`: the outer face to chamfer round, { z, up } (the lid's top face up, the floor's bottom face down).
+function cornerTrim(id, inset = 0, edge = null) {
   const w = (MICROLAB.footprint - CORNER.bevel - inset * Math.SQRT2) * Math.SQRT2;
-  if (chamferTop === null) return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
-  // With a top chamfer (the lid): the box ends LID_EDGE.clear above the top face, so no face lies
-  // flush with the part's, and its 45 degree chamfer, grown by the same, meets the face LID_EDGE.chamfer in.
+  if (edge === null) return { id, kind: "box", parameters: { w, d: w, h: 400 }, position: [0, 0, -10], rotation: [0, 0, 45] };
+  // With a chamfered face: the box ends LID_EDGE.clear past that face, so no face lies flush with the
+  // part's, and its 45 degree chamfer, grown by the same, meets the face LID_EDGE.chamfer in.
   const e = LID_EDGE.clear;
-  return { id, kind: "box", parameters: { w, d: w, h: LID_EDGE.tool, c: LID_EDGE.chamfer + e }, position: [0, 0, chamferTop + e - LID_EDGE.tool], rotation: [0, 0, 45] };
+  return { id, kind: "box", parameters: { w, d: w, h: LID_EDGE.tool, c: LID_EDGE.chamfer + e }, position: [0, 0, edgeToolBase(edge)], rotation: [0, 0, 45] };
 }
-// The lid's top edge, all round its bevelled outline: a 45 degree chamfer, so the lid steps in over
+// Where an edge-chamfer tool box starts so it ends LID_EDGE.clear past the face (above it or below it).
+const edgeToolBase = ({ z, up }) => up ? z + LID_EDGE.clear - LID_EDGE.tool : z - LID_EDGE.clear;
+// The lid's top edge, all round its bevelled outline, and the floor's bottom edge the same way: a 45
+// degree chamfer, so the lid steps in over
 // the top cap's square edge instead of ending sharp. Top face down it is also the bed-edge chamfer
 // (print-design: 0.4 to 0.6 mm at least against elephant's foot; a 45 degree face prints unsupported).
 // It stays inside the accent ring (ACCENT.inset), so the inlay keeps its full width on the flat face.
+// The floor prints top face down, so its chamfered bottom edge is the top edge on the plate and slopes
+// in like a roof: no overhang.
 // `clear`: how far the trim tools stand off the lid's own faces; `tool`: their height.
 export const LID_EDGE = { chamfer: 1, clear: 0.5, tool: 100 };
 // The accent is a colour inlay in the lid's top face: the lid prints top face down, so the inlay is its
@@ -1214,15 +1220,7 @@ function ring(prefix, outer, inner, h, base) {
 }
 // The inlay ring for a lid whose top face is at `top`.
 const accentInlay = (prefix, top) => ring(`${prefix}accent-inlay`, ACCENT.inset, ACCENT.inset + ACCENT.width, ACCENT.depth, top - ACCENT.depth);
-// Shark scales on the fan lid, in the inlay's colour and layers: a honeycomb of hexes round the fan
-// grille, biggest at the grille and smaller toward the corners, so the colour fades out to the edge.
-// The filament is changed for the ring anyway, so the scales cost only their print time. The plan
-// holds 128 primitives and bodies, so one quarter is drawn, a hex per primitive, and turned round the
-// lid four times; each quarter keeps its hexes `lane` clear of the axes, so the rotated quarters
-// never meet and four lanes cross the lid at the middle of its sides. Each hex keeps `web` to its
-// neighbours (whole extrusion lines of lid between them), `gap` to the fan grille's rim, the inlay
-// ring, the corner screw's countersink and the fan screws' (`fanSink` across). Corner up like every other hex here; `sizes` across flats.
-// The inlay's body name: it is the one body of a part that may come in several pieces (ring, scales).
+// The inlay's body name: the lid's accent ring, a body of its own beside the lid.
 export const INLAY_NAME = "Lid inlay, accent colour";
 // The filament colour a generated rack body takes from the recipe's colours (RACK_COLORS): the
 // corner strips the strip colour, the lid's accent inlay and the cable grommets the pattern colour,
@@ -1232,35 +1230,6 @@ export function rackBodyColor(name, colors) {
   if (/^Corner strip\b/.test(name)) return colors.strip;
   if (name === INLAY_NAME || /^Cable grommet\b/.test(name)) return colors.pattern;
   return colors.body;
-}
-export const SCALES = { pitch: 11, sizes: [8, 6.5, 5, 3.5], web: lines(3), gap: 2, lane: 1, fanSink: 8.1, wireHole: [99.5, 3.2] };
-export function scalePoints() {
-  const c = SCALES, row = c.pitch * Math.sqrt(3) / 2, rim = LID_GRILLE.fill + c.gap, edge = MICROLAB.footprint / 2 - ACCENT.inset - ACCENT.width - c.gap;
-  const sink = SCREW_SINK.countersinkDiameter / 2 + 0.5 + c.gap, far = Math.hypot(edge, edge), points = [];
-  for (let j = 0; j * row <= edge; j++) for (let i = 0; i * c.pitch <= edge + c.pitch; i++) {
-    const x = (i + (j % 2 ? 0.5 : 0)) * c.pitch, y = j * row, r = Math.hypot(x, y);
-    if (r < rim) continue;
-    const k = Math.min(c.sizes.length - 1, Math.floor((r - rim) / (far - rim) * c.sizes.length)), w = c.sizes[k];
-    // Unturned, a hex's corners point along Y: it reaches w / 2 across and w / sqrt(3) up.
-    const across = w / 2, up = w / Math.sqrt(3), reach = up;
-    if (r - reach < rim || x - across < c.lane || y - up < c.lane || x + across > edge || y + up > edge) continue;
-    if (Math.hypot(x - BRIDGE.at, y - BRIDGE.at) < sink + reach) continue;
-    // The stock wire hole over each column corner (3.2 mm, 99.5 mm out on both axes).
-    if (Math.hypot(x - SCALES.wireHole[0], y - SCALES.wireHole[0]) < SCALES.wireHole[1] / 2 + c.gap + reach) continue;
-    // The fan's four screws and their 8.1 mm countersinks, on the 105 mm square round the grille.
-    if (Math.hypot(x - DEVICE_HOLES.fan.pitch / 2, y - DEVICE_HOLES.fan.pitch / 2) < SCALES.fanSink / 2 + c.gap + reach) continue;
-    points.push([x, y, w]);
-  }
-  // The pitch keeps the web only between equal hexes: drop any that would come closer.
-  return points.filter(([x, y, w], i) => points.every(([u, v, z], j) => i === j || Math.hypot(x - u, y - v) >= (w + z) / Math.sqrt(3) + c.web - 1e-9));
-}
-// `keep` picks which of the quarter's points to draw (a test print keeps only its corner).
-function lidScales(prefix, at, top, keep = () => true) {
-  const id = `${prefix}scale`, primitives = scalePoints().filter(keep).map(([x, y, w], i) => ({ id: `${id}-${i + 1}`, kind: "prism",
-    parameters: { w: w * 2 / Math.sqrt(3), d: w * 2 / Math.sqrt(3), h: ACCENT.depth, sides: 6 }, position: [at[0] + x, at[1] + y, top - ACCENT.depth] }));
-  return { primitives, id: `${id}s`, operations: [{ id: `${id}-quarter`, type: "group", members: primitives.map(p => p.id), operation: "union" },
-    { id: `${id}-ring`, type: "pattern", source: `${id}-quarter`, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [at[0], at[1], 0] },
-    { id: `${id}s`, type: "group", members: [`${id}-ring`], operation: "union" }] };
 }
 // The lid and the floor are Top-Panel parts, printed top face down. Each has four screw counterbores,
 // 6 mm across and 3 mm deep from the top face, at (±89.55, ±89.55) (measured in the STEP), over a 1 mm
@@ -1410,21 +1379,22 @@ export function lidGrillePoints() {
 }
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
-export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, feet = false, scales = true, scalesIn } = {}) {
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, feet = false } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
   const cap = file === CAP_FILE;
   const operations = [{ id: target, type: "import", assetId: id, position: cap ? [0, 0, 0] : position, rotation: cap ? [0, 0, 0] : rotation }];
-  // The lid's top face, where its edge chamfer runs (LID_EDGE).
-  const lidTop = accent ? position[2] + FRAME.panel : null;
-  const primitives = CORNER.bevel > 0 ? [cornerTrim(trim, 0, lidTop)] : [];
+  // The outer face whose edge is chamfered round (LID_EDGE): the lid's top face, and the floor's
+  // bottom face, the one under the rack. Floor and lid then frame the rack the same way.
+  const outer = accent ? { z: position[2] + FRAME.panel, up: true } : feet && isTopPanel(file) ? { z: position[2], up: false } : null;
+  const primitives = CORNER.bevel > 0 ? [cornerTrim(trim, 0, outer)] : [];
   if (CORNER.bevel > 0) operations.push({ id: `trim-${trim}`, type: "combine", target, tool: trim, operation: "intersect" });
-  if (lidTop !== null) {
+  if (outer !== null) {
     // The four straight sides: a square box the same clearance outside them, chamfered to meet the
-    // same line on the top face (2 × clear: it stands off the side and the top).
+    // same line on that face (2 × clear: it stands off the side and the face).
     const e = LID_EDGE.clear, edge = `${prefix}edge-trim`, size = MICROLAB.footprint + 2 * e;
-    primitives.push({ id: edge, kind: "box", parameters: { w: size, d: size, h: LID_EDGE.tool, c: LID_EDGE.chamfer + 2 * e }, position: [position[0], position[1], lidTop + e - LID_EDGE.tool] });
+    primitives.push({ id: edge, kind: "box", parameters: { w: size, d: size, h: LID_EDGE.tool, c: LID_EDGE.chamfer + 2 * e }, position: [position[0], position[1], edgeToolBase(outer)] });
     operations.push({ id: `trim-${edge}`, type: "combine", target, tool: edge, operation: "intersect" });
   }
   if (isTopPanel(file)) {
@@ -1433,27 +1403,13 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
     primitives.push(...flares.primitives); operations.push(...flares.operations);
   }
   if (accent) {
-    // The ring and, on the fan lid, its scales: one body, cut from the lid and kept as the inlay.
-    const inlay = accentInlay(prefix, position[2] + FRAME.panel), members = [inlay.id];
+    // The accent is the ring round the lid's edge alone, cut from the lid and kept as the inlay. (Hex
+    // scales across the top were dropped: they only made the print harder.)
+    const inlay = accentInlay(prefix, position[2] + FRAME.panel);
     primitives.push(...inlay.primitives);
     operations.push(...inlay.operations);
-    if (scales && file === LID_GRILLE.file) {
-      const scaled = lidScales(prefix, position, position[2] + FRAME.panel, scalesIn);
-      primitives.push(...scaled.primitives); operations.push(...scaled.operations);
-      members.push(scaled.id);
-    } else if (file === LID_GRILLE.file) {
-      // No room for a primitive per scale (the 3D rack): show them as 0.6 mm hex recesses, one
-      // pattern per size. With up +x a pattern's hex corners point along Y, as the scale prisms' do.
-      const all = scalePoints().flatMap(([x, y, w]) => [[x, y, w], [-y, x, w], [-x, -y, w], [y, -x, w]]);
-      SCALES.sizes.forEach((w, i) => { const points = all.filter(p => p[2] === w).map(([x, y]) => [-y, x]);
-        if (points.length) operations.push({ id: `${prefix}scale-recess-${i + 1}`, type: "holePattern", target, face: "+z", shape: "hex", width: w, depth: ACCENT.depth,
-          layout: { type: "points", points, up: "+x" } }); });
-    }
-    // A group wants two bodies: the ring alone is the inlay as it is.
-    if (members.length > 1) operations.push({ id: `${prefix}accent`, name: INLAY_NAME, type: "group", members, operation: "union" });
-    else primitives[primitives.findIndex(p => p.id === inlay.id)].name = INLAY_NAME;
-    const tool = members.length > 1 ? `${prefix}accent` : inlay.id;
-    operations.push({ id: `cut-${prefix}accent`, type: "combine", target, tool, operation: "cut", keepTool: true });
+    primitives[primitives.findIndex(p => p.id === inlay.id)].name = INLAY_NAME;
+    operations.push({ id: `cut-${prefix}accent`, type: "combine", target, tool: inlay.id, operation: "cut", keepTool: true });
     const sinks = lidSinks(prefix, position[2]);
     primitives.push(...sinks.primitives);
     operations.push(...sinks.operations, { id: `join-${sinks.plugs}`, type: "combine", target, tool: sinks.plugs, operation: "join" },
@@ -1703,7 +1659,7 @@ export const CALIBRATION = {
   lying: { name: "Column lying, roof up", note: "30 mm of the 4U column in its print pose. Check the strip groove and fit an M3 nut in both pockets." },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes and the M4 nut seat: fit the foot, M4 × 20 screw and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
-  lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent inlay (ring and scales) in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
+  lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent ring in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
   tolerance: { name: "Tolerance plate", note: "one 4 mm plate for every fit not measured yet, each size engraved beside it: magnet pockets 4.1 to 4.5, M3 nut traps 5.5 to 5.9 across flats, M3 holes 3.2 to 3.5 and M4 holes 4.3 and 4.5, and the cable notch with a grommet printed beside it. Tell which size fits best in each row. About 20 g" },
   connector: { name: "Back connector cutouts", note: "a 1.6 mm plate like the cable panel's field, outer face down: the IEC C14 inlet with switch and fuse lying on its side in 46.5 × 27, 47 × 27.5 and 47.5 × 28 mm cutouts, and an RJ45 keystone in 14.5 × 16, 14.8 × 16.3 and 15.1 × 16.6 mm. Snap each in from the outer face: which one clicks and holds without play? If none takes the inlet, measure its body behind the flange. About 20 g" },
   magnet: { name: "Magnet pockets", note: "a plate (shell side, pockets up) and a 5 mm wall (column side, pockets sideways), each with 4.1, 4.2, 4.3, 4.4 and 4.5 mm pockets 1.8 mm deep, smallest at the notched end: the tightest one the magnet still goes into" },
@@ -1824,18 +1780,17 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
   if (ids.includes("lid")) {
     // A 40 mm corner of the lid as it prints, with its inlay, on a row of its own: both bodies cut off
     // square and turned top face down together (a half turn about X takes (x, y, z) to (x, -y, -z)).
-    // The (+X, +Y) corner, where the scales' drawn quarter lies: only its hexes in the window are drawn.
     const c = LID_COUPON, corner = MICROLAB.footprint / 2 - c.size / 2;
-    const lid = bevelledPlan(LID_GRILLE.file, assetIds, { prefix: "lid-", accent: true, scalesIn: ([x, y, w]) => Math.min(x, y) + w > corner - c.size / 2 });
+    const lid = bevelledPlan(LID_GRILLE.file, assetIds, { prefix: "lid-", accent: true });
     const row = ids.some(id => !THIRD_ROW.includes(id)) ? -2 * CALIBRATION_ROW : 0;
     const x0 = c.size / 2;
     // The fan grille is in the middle of the lid, outside the corner: its hole pattern would find no face.
     plan.primitives.push(...lid.primitives);
     plan.operations.push(...lid.operations.filter(op => op.type !== "holePattern"));
     plan.primitives.push({ id: "lid-window", kind: "box", parameters: { w: c.size, d: c.size, h: FRAME.panel + 2 }, position: [corner, corner, -1] });
-    plan.operations.push({ id: "keep-lid-inlay-window", type: "combine", target: "lid-accent", tool: "lid-window", operation: "intersect", keepTool: true },
+    plan.operations.push({ id: "keep-lid-inlay-window", type: "combine", target: "lid-accent-inlay", tool: "lid-window", operation: "intersect", keepTool: true },
       { id: "keep-lid-window", type: "combine", target: "lid-part", tool: "lid-window", operation: "intersect" });
-    for (const target of ["lid-part", "lid-accent"]) {
+    for (const target of ["lid-part", "lid-accent-inlay"]) {
       move(target, [0, 0, 0], [180, 0, 0]);
       move(target, [x0 - corner, row - c.size / 2 + corner, FRAME.panel]);
     }
@@ -2297,7 +2252,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
   for (const part of edgeParts(plan)) {
     const placement = { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation };
     take(part.id ? minirackPartPlan(part, assetIds, placement)
-      : bevelledPlan(part.file, assetIds, { ...placement, accent: part.accent, feet: part.feet, scales: false }));
+      : bevelledPlan(part.file, assetIds, { ...placement, accent: part.accent, feet: part.feet }));
   }
 
   // Every corner has the same pockets, traps and strip groove in its own local frame.

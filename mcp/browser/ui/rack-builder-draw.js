@@ -121,9 +121,9 @@ function bubbles(W, H) {
 }
 const CABLE = { width: 22, pitch: 32, grommet: { flange: 2.5, web: 1.74, fit: -0.05 } };
 
-// Lid-v1 (rack part corner-lid), ported from minirack.js: bevelledPlan, lidGrillePoints, accentInlay, scalePoints.
+// Lid-v1 (rack part corner-lid), ported from minirack.js: bevelledPlan, lidGrillePoints, accentInlay.
 const LID = { bevel: 4.9, accentInset: 1.3, accentWidth: 1.74, grilleReach: 59.5, grilleFill: 61.5, grilleHex: 8, grillePitch: 10,
-  scales: { pitch: 11, sizes: [8, 6.5, 5, 3.5], web: 1.29, gap: 2, lane: 1 }, cornerScrew: 89.55, sink: 6.7, fan: { pitch: 105, sink: 8.1 }, wire: [99.5, 3.2] };
+  cornerScrew: 89.55, sink: 6.7, fan: { pitch: 105, sink: 8.1 }, wire: [99.5, 3.2] };
 function lidOutline(inset) {
   const h = 106 - inset, c = 212 - LID.bevel - inset * Math.SQRT2, k = c - h;
   return [[k, h], [h, k], [h, -k], [k, -h], [-k, -h], [-h, -k], [-h, k], [-k, h]].map(p => p.map(v => v.toFixed(2)).join(",")).join(" ");
@@ -135,21 +135,6 @@ function grillePoints() {
     if (Math.hypot(x, v) <= room) pts.push([x, v]);
   }
   return pts;
-}
-function scalePoints() {
-  const c = LID.scales, row = c.pitch * Math.sqrt(3) / 2, rim = LID.grilleFill + c.gap, edge = 106 - LID.accentInset - LID.accentWidth - c.gap;
-  const sink = LID.sink / 2 + .5 + c.gap, far = Math.hypot(edge, edge), pts = [];
-  for (let j = 0; j * row <= edge; j++) for (let i = 0; i * c.pitch <= edge + c.pitch; i++) {
-    const x = (i + (j % 2 ? .5 : 0)) * c.pitch, v = j * row, d = Math.hypot(x, v);
-    if (d < rim) continue;
-    const w = c.sizes[Math.min(c.sizes.length - 1, Math.floor((d - rim) / (far - rim) * c.sizes.length))], across = w / 2, up = w / Math.sqrt(3);
-    if (d - up < rim || x - across < c.lane || v - up < c.lane || x + across > edge || v + up > edge) continue;
-    if (Math.hypot(x - LID.cornerScrew, v - LID.cornerScrew) < sink + up) continue;
-    if (Math.hypot(x - LID.wire[0], v - LID.wire[0]) < LID.wire[1] / 2 + c.gap + up) continue;
-    if (Math.hypot(x - LID.fan.pitch / 2, v - LID.fan.pitch / 2) < LID.fan.sink / 2 + c.gap + up) continue;
-    pts.push([x, v, w]);
-  }
-  return pts.filter(([x, v, w], i) => pts.every(([u, q, z], j) => i === j || Math.hypot(x - u, v - q) >= (w + z) / Math.sqrt(3) + c.web - 1e-9));
 }
 // The lid from above. With the fan: the 120 mm grille (through hexes) showing the fan under it.
 // Without: the stock slotted top (Top-Panel-Slots), drawn as its plate.
@@ -164,10 +149,6 @@ function lidTop(fan) {
     for (let k = -6; k <= 6; k++) out += r(-60, k * 12 - 2.5, 120, 5, "var(--cavity)", 'rx="2.5"');
   }
   out += `<path d="M ${lidOutline(LID.accentInset)} Z M ${lidOutline(LID.accentInset + LID.accentWidth)} Z" fill="var(--pattern)" fill-rule="evenodd"/>`;
-  if (fan) {
-    const scales = scalePoints();
-    for (let k = 0; k < 4; k++) out += `<g transform="rotate(${k * 90})">${scales.map(([x, v, w]) => hex(x, v, w, false)).join("")}</g>`.replaceAll("var(--cavity)", "var(--pattern)");
-  }
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     out += screw(sx * LID.cornerScrew, sy * LID.cornerScrew);
     if (fan) out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
@@ -276,7 +257,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
       ...[-1, 1].map(s => r(s > 0 ? 81.8 : -101.8, TOP, 20, SLOTS, "var(--print-2)")), // corner columns
       ...[-1, 1].map(s => r(s > 0 ? 100.2 : -106, TOP, 5.8, SLOTS, "var(--strip)", 'stroke="var(--edge)" stroke-width=".35"')), // slide-on corner strips
       cap(TOP - GAP - CAP), cap(BOTTOM + GAP),
-      `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, r(-106, HEIGHT - PLATE, 212, PLATE, "var(--print-2)", 'rx="1.5"'),   // the lid, its top edge chamfered 1 mm (minirack.js LID_EDGE)
+      `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, `<path d="M -106 ${HEIGHT - PLATE} V ${HEIGHT - 1} L -105 ${HEIGHT} H 105 L 106 ${HEIGHT - 1} V ${HEIGHT - PLATE} Z" fill="var(--print-2)"/>`,   // the lid and the floor, their outer edges chamfered 1 mm (minirack.js LID_EDGE)
       body,
     ].join("");
   }
