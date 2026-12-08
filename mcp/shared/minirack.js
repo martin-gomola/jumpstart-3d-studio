@@ -1694,9 +1694,9 @@ export function cornerCouponPlan(assetIds, file = COLUMN_4U_FILE) {
 export const LYING = { bottom: 72.725, length: 16, foot: 4.4, crest: 2.1 };
 // Roof up, a rack point (x, y) of the (-X, -Y) column sits (x + y) / -root 2 high. A level cut at
 // height Z crosses a leg end (x = face + 20, inner face y = face + 5) over root 2 (root 2 Z + 2 face + 25).
-const footHeight = () => (-(2 * COLUMN_FACE + 25) + LYING.foot * Math.SQRT1_2) * Math.SQRT1_2;
+const footHeight = (foot = LYING.foot) => (-(2 * COLUMN_FACE + 25) + foot * Math.SQRT1_2) * Math.SQRT1_2;
 // Over the feet, the roof corner (face, face) stands -root 2 face - footHeight high; the lips are cut `crest` under it.
-export const crestHeight = () => -Math.SQRT2 * COLUMN_FACE - footHeight() - LYING.crest;
+export const crestHeight = (foot = LYING.foot) => -Math.SQRT2 * COLUMN_FACE - footHeight(foot) - LYING.crest;
 // The whole column in that pose, as the lying test print lays its slice: its layers then run along
 // the column, so a rack pushed sideways bends the column along its layers, not across them
 // (print-design: load along the layers). Longer than 240 mm (the 6U) it also turns 45 degrees about
@@ -1760,6 +1760,7 @@ export const CALIBRATION = {
   corner: { name: "Corner strip fit", note: "30 mm column slice and three strips: 25 mm = the material's fit less 0.05, 30 mm = the fit, 35 mm = the fit plus 0.05 mm per side" },
   joint: { name: "Column joint", note: "the 4U column's bottom 50 mm, the cap socket and a 30 mm strip. Add one M3 snap frame to check the seat fit, strip fit and M3 × 10 screw. About 25 g" },
   lying: { name: "Column lying, roof up", note: "16 mm of the 4U column round one seat row, in its print pose, the groove lips cut level. Check the strip groove, and that both M3 snap seats print their 45 degree ceiling clean and take an M3 snap frame with its nut." },
+  lyingTurned: { name: "Column lying, seats turned", note: "the lying slice with both M3 snap seats a quarter turn about the bore, on narrow feet: an 8.4 mm bridge on the STEP's own entry ramp instead of the 10.2 mm one on the 0.6 mm lead-in. Print it beside the lying slice and compare the mouth edge nearest the corner, that an M3 snap frame goes in turned with its nut, and how the mouth's far edge, 0.2 mm over the bed, comes out." },
   feet: { name: "Rubber foot mount", note: "one foot point of the floor and the bottom cap, 4.5 mm holes and the M4 nut seat: fit the foot, M4 × 20 screw and nut" },
   nut: { name: "Nut trap and screw", note: "column wall with one hex trap and a 4 mm panel plate: M3 nut and M3 × 10" },
   lid: { name: "Lid accent inlay", note: "a 40 mm corner of the lid, top face down as the lid prints, with its countersunk corner screw and the accent ring in its first 3 layers: assemble the two bodies in the slicer, give the inlay the accent filament, and check the edge is clean and the colour covers. About 7 g" },
@@ -1860,7 +1861,7 @@ const HOLE_ROW = FRAME.slotBase + PANEL.pitchZ / 2;
 const CALIBRATION_ROW = 45; // mm between the plate's two rows // centre of the first panel screw row
 // The back connector coupon is a print of its own: the other tests already fill most of one plan's
 // primitives, so "all" leaves it out, and with too many others it asks to be printed alone.
-export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(id => id !== "connector"), file = COLUMN_4U_FILE) {
+export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(id => !["connector", "lyingTurned"].includes(id)), file = COLUMN_4U_FILE) {
   const asset = assetIds[`${file}.step`];
   if (!asset && ids.some(id => !["fit", "lid", "tolerance", "connector"].includes(id))) throw new Error(`Missing ${file}.step.`);
   if (!ids.length || ids.some(id => !CALIBRATION[id])) throw new Error("Choose at least one test print.");
@@ -1924,23 +1925,25 @@ export function calibrationPlan(assetIds, ids = Object.keys(CALIBRATION).filter(
     }
     x += 70;
   }
-  if (ids.includes("lying")) {
-    const length = LYING.length, slice = columnSlice("lying-", asset, LYING.bottom, length);
+  // `lyingTurned`: the same slice with each seat a quarter turn about its bore (SEAT_TURNED).
+  for (const [id, p, turned] of [["lying", "lying-", false], ["lyingTurned", "turned-", true]]) {
+    if (!ids.includes(id)) continue;
+    const length = LYING.length, slice = columnSlice(p, asset, LYING.bottom, length), foot = turned ? SEAT_TURNED.foot : LYING.foot;
     for (const key of ["sketches", "features", "primitives", "operations"]) plan[key].push(...slice[key]);
     // The 4U column's real snap seats, one on each leg at the third panel row (80.7 mm, the middle of
     // the slice), so the seat's 45 degree ceiling prints as the column prints it.
     if (file === COLUMN_4U_FILE) {
-      const seats = columnSnapSeats("lying-", "lying-column", assetIds[M3_SNAP_SEAT_FILE], [["coupon", M3_FIRST_PANEL_ROW + 2 * PANEL.pitchZ, 1]]);
+      const seats = columnSnapSeats(p, `${p}column`, assetIds[M3_SNAP_SEAT_FILE], [["coupon", M3_FIRST_PANEL_ROW + 2 * PANEL.pitchZ, 1]], { turned });
       plan.primitives.push(...seats.primitives);
       plan.operations.push(...seats.operations);
     }
     // Roof up: a quarter turn about Z points the corner along -Y, a quarter turn back about X points it up
     // and lays the column's length along Y. Then the foot plane drops to the bed and is cut level.
-    move("lying-column", [0, 0, 0], [0, 0, 45]);
-    move("lying-column", [0, 0, 0], [-90, 0, 0]);
-    move("lying-column", [x + 15, -(LYING.bottom + length / 2), -footHeight()]);
-    plan.primitives.push({ id: "lying-bed", kind: "box", parameters: { w: 40, d: length + 2, h: crestHeight() }, position: [x + 15, 0, 0] });
-    plan.operations.push({ id: "keep-lying-bed", type: "combine", target: "lying-column", tool: "lying-bed", operation: "intersect" });
+    move(`${p}column`, [0, 0, 0], [0, 0, 45]);
+    move(`${p}column`, [0, 0, 0], [-90, 0, 0]);
+    move(`${p}column`, [x + 15, -(LYING.bottom + length / 2), -footHeight(foot)]);
+    plan.primitives.push({ id: `${p}bed`, kind: "box", parameters: { w: 40, d: length + 2, h: crestHeight(foot) }, position: [x + 15, 0, 0] });
+    plan.operations.push({ id: `keep-${p}bed`, type: "combine", target: `${p}column`, tool: `${p}bed`, operation: "intersect" });
     x += 40;
   }
   if (ids.includes("nut")) {
@@ -2111,7 +2114,16 @@ function trapCut(id, target, { angle = 0, normal, z, rows = 1, roof = false }) {
 // feet the lying column stands on.
 const SEAT_MOUTH = { half: 4.2, length: 10.2, lead: 0.6, taper: 0.475, tool: 1.9 };
 const M3_CAP_SPAN =FRAME.slotBase + 4 * MICROLAB.unit + FRAME.capGap + FRAME.capHeight - 2 * CAP_SINK.z;
-function columnSnapSeats(prefix, target, assetId, rows = [["panel", M3_FIRST_PANEL_ROW, 8, PANEL.pitchZ], ["cap", CAP_SINK.z, 2, M3_CAP_SPAN]]) {
+// SEAT_TURNED: the seat a quarter turn about its bore, a trial against SEAT_MOUTH. The mouth's corner-side
+// edge is then its 8.4 mm side, so the bridge over it is 8.4 mm, not 10.2, and it already carries the
+// STEP's 0.475 mm entry ramp, a 45 degree lead-in of its own, so no lead box is cut. The mouth's 11.15 mm
+// now runs across the leg to 83.7, where the leg end's 2 mm round starts (83.8): no wall is left between
+// mouth and foot. A 4.4 mm foot would cut 1.1 mm of inner face away and open the mouth to the bed, so the
+// feet are cut `foot` mm (about 2.6 mm of flat on the round, short of the inner face): the mouth's far
+// edge then stands about 0.2 mm over the bed.
+// `fill`: the across-leg width of the filled wall the turned cutter sits in.
+export const SEAT_TURNED = { foot: 2.6, fill: 12.2 };
+function columnSnapSeats(prefix, target, assetId, rows = [["panel", M3_FIRST_PANEL_ROW, 8, PANEL.pitchZ], ["cap", CAP_SINK.z, 2, M3_CAP_SPAN]], { turned = false } = {}) {
   if (!assetId) throw new Error(`Missing ${M3_SNAP_SEAT_FILE}.`);
   const primitives = [], operations = [], line = -PANEL.spanX / 2;
   const fillCentre = COLUMN_FACE + 2.5, toolStart = COLUMN_FACE - 1;
@@ -2122,14 +2134,16 @@ function columnSnapSeats(prefix, target, assetId, rows = [["panel", M3_FIRST_PAN
     { id: `${operation}-${id}`, type: "combine", target, tool: `${id}-set`, operation });
   for (const [zone, first, count, spacing] of rows) {
     for (const [side, fillAt, cutAt, w, d, rotation] of [
-      ["y", [line, fillCentre], [line, toolStart], 9, 5, [-90, 0, 0]],
-      ["x", [fillCentre, line], [toolStart, line], 5, 9, [0, 90, -90]],
+      // A plan's rotation turns about Z first, so +90 on Z turns the cutter about its own bore.
+      ["y", [line, fillCentre], [line, toolStart], turned ? SEAT_TURNED.fill : 9, 5, [-90, 0, turned ? 90 : 0]],
+      ["x", [fillCentre, line], [toolStart, line], 5, turned ? SEAT_TURNED.fill : 9, [0, 90, turned ? 0 : -90]],
     ]) {
       const fill = `${prefix}${zone}-snap-fill-${side}`, seat = `${prefix}${zone}-snap-seat-${side}`;
       primitives.push({ id: fill, kind: "box", parameters: { w, d, h: 8.5 }, position: [...fillAt, first - 4.25] });
       row(fill, "join", count, spacing);
       operations.push({ id: seat, type: "import", assetId, position: [...cutAt, first], rotation });
       row(seat, "cut", count, spacing);
+      if (turned) continue;
       // The lying column turns the mouth's edge nearest the corner into a downward ridge: the pocket wall
       // and the inner face both face down, so its first layer bridges the mouth in mid air.
       // A 0.6 mm chamfer there takes that bridge, so any sag lands in the lead-in, not on the held wall.
