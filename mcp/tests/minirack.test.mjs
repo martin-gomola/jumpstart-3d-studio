@@ -35,20 +35,20 @@ test("4 Pi 4B, Flex Mini, LRS-75-5 and a top fan fit 4U columns with a power war
   assert.deepEqual(plan.parts, []);
   const qty = Object.fromEntries(plan.corners.filter(part => part.chamfer).map(part => [`${part.file}.step`, part.qty]));
   assert.deepEqual(qty, { "Tray-0.5U-RPi4x2.step": 2 }); // every panel is printed, only the Pi trays are stock
-  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["m3-snap-frame", 48], ["corner-strip", 4], ["Structure-Cap-v2", 1], ["Structure-Cap-v2", 1], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["Tray-0.5U-RPi4x2", 2], ["cable-grommet", 2]]);
+  assert.deepEqual(plan.corners.map(part => [part.file ?? part.id, part.qty]), [["Structure-Col-4U", 4], ["m3-snap-frame", 44], ["corner-strip", 4], ["Structure-Cap-v2", 1], ["Structure-Cap-v2", 1], ["Top-Panel-Fan-120", 1], ["Top-Panel-Slots", 1], ["Tray-0.5U-RPi4x2", 2], ["cable-grommet", 2]]);
   assert.deepEqual(plan.corners.filter(part => part.accent).map(part => part.file), ["Top-Panel-Fan-120"]);
-  // The front's spare 1U gets a printed cover; each side is one 4U panel, the back 3U over the passthrough.
-  assert.deepEqual(plan.shells.map(run => [run.id, run.units, run.mount]), [["shell-front-3", 1, "both"], ["shell-left-0", 4, "both"], ["shell-right-0", 4, "both"], ["shell-back-1", 3, "both"]]);
+  // The front's spare 1U stays open; each side is one 4U panel, the back 3U over the passthrough.
+  assert.deepEqual(plan.shells.map(run => [run.id, run.units, run.mount]), [["shell-left-0", 4, "both"], ["shell-right-0", 4, "both"], ["shell-back-1", 3, "both"]]);
   assert.deepEqual(plan.walls, { left: [{ units: 4, mount: "both" }], right: [{ units: 4, mount: "both" }], back: [{ units: 3, mount: "both" }] });
   assert.deepEqual(plan.trays.map(tray => tray.id), ["lrs75", "flexMini"]);
-  // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough: 48 in all.
+  // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough: 44 in all.
   // The wall screws are countersunk and sit flush, as are the caps' 16 flange screws.
   const item = id => plan.hardware.find(entry => entry.id === id);
-  assert.equal(item("screw-panel").qty, 48 - 16);
+  assert.equal(item("screw-panel").qty, 44 - 16);
   assert.match(item("screw-panel").item, /countersunk.*ISO 10642/);
   assert.equal(item("screw-flange").qty, 16);
   assert.match(item("screw-flange").item, /countersunk/);
-  assert.equal(item("nut").qty, 48); // one nut per screw
+  assert.equal(item("nut").qty, 44); // one nut per screw
   assert.match(item("nut").item, /hex nut/);
   assert.ok(plan.power.max > 60 && plan.power.max < plan.power.supply);
   assert.ok(plan.warnings.some(text => /% of the 70 W/.test(text)));
@@ -157,7 +157,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
   assert.equal(above, 0, "nothing stands above the lid");
   assert.ok(assembly.document.bodies.some(body => body.name === "Lid inlay, accent colour"));
-  assert.equal(assembly.document.bodies.length, 24); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the lid inlay, 4 trays, the switch's notch cover, the front cover, both sides, the back and the cable panel, the cable grommet
+  assert.equal(assembly.document.bodies.length, 23); // 2 caps, 4 columns, 4 corner strips, 2 top panels, the lid inlay, 4 trays, the switch's notch cover, both sides, the back and the cable panel, the cable grommet
   // Everything stays inside the 212 mm cap footprint, from the bottom panel to the fan panel.
   for (const k of [0, 1]) assert.ok(world.min[k] > -106.2 && world.max[k] < 106.2, `footprint ${world.min} ${world.max}`);
   assert.ok(Math.abs(world.min[2] + 4) < 0.1 && Math.abs(world.max[2] - (25.15 + 4 * 44.5 + 0.35 + 24.8 + 4)) < 0.2, `height ${world.max[2]}`);
@@ -258,7 +258,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
 
   // Each printed panel is one solid plate.
   const mono = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
-  assert.deepEqual(mono.shells.map(run => run.name), ["Front cover 1U", "Left panel 4U", "Right panel 4U", "Back panel 3U"]);
+  assert.deepEqual(mono.shells.map(run => run.name), ["Left panel 4U", "Right panel 4U", "Back panel 3U"]);
   for (const run of mono.shells) {
     const doc = { id: "shell", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets };
     const compiled = buildModelPlan(doc, shellPlan(run, ids));
@@ -661,14 +661,14 @@ test("a blank panel stays where it was put between shelves and prints as a front
   assert.equal(plan.column, "Structure-Col-4U");
   // The blank is a printed cover in its slot: the shell plate, a 1.6 mm field in its rim, no vents.
   const covers = plan.shells.filter(run => run.blank);
-  assert.deepEqual(covers.map(run => [run.id, run.z, run.units]), [["shell-front-2.5", 2.5, 0.5], ["shell-front-3.5", 3.5, 0.5]]);
-  // The front closes all 4U with shelves and covers.
+  assert.deepEqual(covers.map(run => [run.id, run.z, run.units]), [["shell-front-2.5", 2.5, 0.5]]);
+  // The free 0.5U on top stays open: no cover is added there.
   const front = plan.placements.filter(entry => entry.side === "front");
-  assert.equal(front.reduce((sum, entry) => sum + entry.units, 0), 4);
+  assert.equal(front.reduce((sum, entry) => sum + entry.units, 0), 3.5);
   // 4 per U of tray front, 4 at the corners of every printed panel and the passthrough, 2 on a half-U
   // cover: its one screw row, as on the stock 0.5U panel (two rows there would land on one line).
   const hardware = Object.fromEntries(plan.hardware.map(entry => [entry.id, entry.qty]));
-  assert.equal(hardware["screw-panel"], 4 * 3 + 2 * 2 + 4 * 3 + 4);
+  assert.equal(hardware["screw-panel"], 4 * 3 + 2 + 4 * 3 + 4);
   const row = shellPlan(covers[0], {}, { angle: 0 }).operations.find(op => op.id === "screw-holes").layout.points;
   assert.deepEqual(row.map(([a, b]) => [Math.abs(a), b]), [[89.3, 0], [89.3, 0]]);
   // The 3D rack builds each cover in its slot, recessed and without vents.
@@ -719,6 +719,32 @@ test("the stack can be reordered: add in weight order or at a gap, fill a Pi tra
   // Taking one Pi off a full tray leaves the tray; the last one takes the shelf.
   assert.deepEqual(ids(stackRemove(stackRemove(stack, 1), 1)), ["lrs75 1", "rpi4b 2", "flexMini 1"]);
   assert.deepEqual(ids(stackRemove(gapped, 2)), ids(stack));
+});
+
+test("free front height stays open: a shelf can move into it and leave a gap behind", async () => {
+  const { stackDrop, stackMove, stackOpen, readRackRecipe } = await import("../shared/minirack.js");
+  const ids = stack => stack.map(entry => entry.id === "gap" ? `gap ${entry.units}` : `${entry.id} ${entry.devices}`);
+  const stack = [{ id: "lrs75", devices: 1 }, { id: "flexMini", devices: 1 }, { id: "rpi4b", devices: 2 }, { id: "rpi4b", devices: 2 }];
+  // A 3U stack in 4U columns: no cover is added over the free 1U.
+  assert.equal(planRack({ stack }).placements.some(e => e.side === "front" && e.z >= 3), false);
+  // The top Pi tray moves up into the free height; its old slot stays open and gets no part.
+  const up = stackDrop(stack, 3, 3);
+  assert.deepEqual(ids(up), ["lrs75 1", "flexMini 1", "rpi4b 2", "gap 0.5", "rpi4b 2"]);
+  const plan = planRack({ stack: up });
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual(plan.levels.map(level => [level.id, level.z]), [["lrs75", 0], ["flexMini", 1], ["rpi4b", 2], ["gap", 2.5], ["rpi4b", 3]]);
+  assert.deepEqual(plan.placements.filter(e => e.side === "front").map(e => e.z), [0, 1, 2, 3]);
+  // A drop onto another shelf is refused; moving back down closes the gap, and no gap is kept on top.
+  assert.equal(stackDrop(up, 4, 2), up);
+  assert.deepEqual(ids(stackMove(up, 4, 3)), ids(stack));
+  // Removing a shelf leaves it open; removing the gap closes it.
+  const opened = stackOpen(stack, 1);
+  assert.deepEqual(ids(opened), ["lrs75 1", "gap 1", "rpi4b 2", "rpi4b 2"]);
+  assert.deepEqual(ids(stackOpen(opened, 1)), ["lrs75 1", "rpi4b 2", "rpi4b 2"]);
+  assert.deepEqual(ids(stackOpen(stack, 3)), ["lrs75 1", "flexMini 1", "rpi4b 2"]);
+  // A saved gap reads back; a bad one does not.
+  assert.deepEqual(readRackRecipe({ stack: up }).stack, up);
+  assert.equal(readRackRecipe({ stack: [{ id: "gap", units: 0.3 }] }), null);
 });
 
 test("the heaviest rack stays inside one plan's primitive and operation budget", () => {
@@ -814,7 +840,7 @@ test("screw lengths match the measured panel, cap flange, foot and fan joints", 
   const cost = costRows(plan, 1234.4, { filament: "20", nut: "0.02", "screw-panel": "0.05" });
   assert.equal(cost.rows[0].qty, 1.234);
   assert.equal(cost.rows.find(row => row.id === "screw-cap").price, null);
-  assert.ok(Math.abs(cost.total - (1.234 * 20 + 48 * 0.02 + 32 * 0.05)) < 1e-9);
+  assert.ok(Math.abs(cost.total - (1.234 * 20 + 44 * 0.02 + 28 * 0.05)) < 1e-9);
 });
 
 test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan under the lid", async () => {
@@ -1193,8 +1219,8 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   assert.deepEqual(magnetLevels(0, 1), [0.5]);
   assert.deepEqual(magnetLevels(0, 4, 1), [1, 2, 3]);
   const ids = new Proxy({}, { get: () => "1".repeat(64) });
-  // Two edges per plate, a magnet in the plate and one in the column: (1 on the front cover + 7 + 7 + 5 + 1 on the cable panel) x 2 x 2.
-  assert.equal(plan.hardware.find(entry => entry.id === "magnet").qty, 84);
+  // Two edges per plate, a magnet in the plate and one in the column: (7 + 7 + 5 + 1 on the cable panel) x 2 x 2.
+  assert.equal(plan.hardware.find(entry => entry.id === "magnet").qty, 80);
   // The plate is a 2 mm field: 4 mm only in the rim and in a pad round every screw and magnet,
   // and the pads sit on the column (81.8 to 101.8 mm out) with wall left round the magnet pocket.
   const side = shellPlan(left, ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
@@ -1230,7 +1256,7 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   // Nothing is cut into a face that prints on the bed but the edge reveal: a groove there bridges.
   for (const part of [backPlan, cablePanel, ...plan.shells.map(run => shellPlan(run, ids, { angle: -90 }))]) assert.ok(!part.primitives.some(p => /groove/.test(p.id)));
   // The 6U dual-magnet column keeps its 8 mm pockets at mid-U, so only whole U lines get a magnet.
-  assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * (2 + 5 + 5 + 4));
+  assert.equal(planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 }, columns: "6U" }).hardware.find(entry => entry.id === "magnet").qty, 4 * (5 + 5 + 4)); // the free front 3U stays open
   assert.match(plan.hardware.find(entry => entry.id === "magnet").item, /4\.05 × 1\.68/);
   // The screws stay, so one print takes either.
   assert.ok(plan.hardware.some(entry => entry.id === "screw-panel"));
