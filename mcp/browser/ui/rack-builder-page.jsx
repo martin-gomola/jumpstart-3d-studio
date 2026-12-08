@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { CABLE, DEFAULT_STACK, DEVICES, DEVICE_IDS, MATERIALS, MICROLAB, VENT_STYLES, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -37,7 +37,7 @@ function partGroups(plan) {
   const structure = part => part.column || part.strip || part.file === CAP_FILE || part.id === "corner-lid" || part.id === "corner-floor" || part.frame;
   const frame = new Set(plan.corners.filter(structure).map(part => part.id));
   const walls = new Set([...plan.shells.map(run => run.id), plan.passthrough?.id, ...plan.corners.filter(part => part.panel || part.grommet).map(part => part.id)]);
-  const rows = partRows(plan).map(row => ({ qty: row.qty, name: row.name, note: row.pose ? `print ${row.pose}` : row.detail, id: row.id }));
+  const rows = partRows(plan).map(row => ({ qty: row.qty, name: row.name, note: row.pose || row.detail, id: row.id }));
   return [
     { group: "Frame", rows: rows.filter(row => frame.has(row.id)) },
     { group: "Trays and panels", rows: rows.filter(row => !frame.has(row.id) && !walls.has(row.id)) },
@@ -51,7 +51,7 @@ const ICON = { up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", down: "M8 3v10M3.5 8.5 8 13l4.
 // A round pictogram button; its name is the tooltip and the accessible label.
 const Act = ({ label, icon, ...rest }) => <button type="button" className="act" aria-label={label} title={label} {...rest}>{svg16(ICON[icon])}</button>;
 const Seg = ({ value, options, onChange, label }) => <div className="seg" style={{ display: "flex" }} role="group" aria-label={label}>
-  {options.map(([id, name]) => <button key={id} type="button" style={{ flex: 1 }} aria-pressed={String(value === id)} onClick={() => onChange(id)}>{name}</button>)}</div>;
+  {options.map(([id, name, off]) => <button key={id} type="button" style={{ flex: 1 }} aria-pressed={String(value === id)} disabled={!!off} title={off} onClick={() => onChange(id)}>{name}</button>)}</div>;
 
 function Builder() {
   // A reload keeps where this tab came from (sessionStorage) and that design's draft (localStorage).
@@ -61,6 +61,14 @@ function Builder() {
   const [view, setView] = useState({ view: "front", sel: 4, solo: null, show: { left: true, right: true, back: true, lid: true }, rx: -20, ry: 32 });
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(() => new Set(["Frame"]));
+  const [tab, setTab] = useState("devices");
+  const [wallSide, setWallSide] = useState("left");
+  const [dragging, setDragging] = useState(false);
+  const [vh, setVh] = useState(() => innerHeight);
+  useEffect(() => { const resize = () => setVh(innerHeight); addEventListener("resize", resize); return () => removeEventListener("resize", resize); }, []);
+  // After a keyboard move the moved shelf keeps the focus.
+  const refocus = useRef(null);
+  useEffect(() => { if (refocus.current === null) return; document.querySelector(`.lbl[data-slot="${refocus.current}"]`)?.focus(); refocus.current = null; });
   const ui = patch => setView(old => ({ ...old, ...patch }));
   // Every settings change is one undo step.
   const change = patch => setHistory(old => ({ now: { ...old.now, ...(typeof patch === "function" ? patch(old.now) : patch) }, past: [...old.past.slice(-49), old.now], future: [] }));
@@ -90,7 +98,7 @@ function Builder() {
   const shelves = shelvesOf(plan, height);
   const sel = Math.min(view.sel, shelves.length - 1), entry = shelves[sel];
   const solo = view.solo !== null && shelves[view.solo]?.kind !== "free" ? view.solo : null;
-  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, shell: settings.shell, vents: settings.vents, mount: settings.mount, fan: settings.fan, clearance: settings.clearance } });
+  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, vents: settings.vents, fan: settings.fan, clearance: settings.clearance } });
   const editStack = (next, select) => { if (next !== settings.stack) { change({ stack: next }); if (select !== undefined) ui({ sel: select }); } };
   const blocked = next => next === settings.stack ? "limit" : planFor(next).errors[0] ?? "";
 
@@ -112,7 +120,8 @@ function Builder() {
   useEffect(() => {
     const keys = event => {
       if (event.target.closest?.("input, textarea")) return;
-      if ((event.key === "Delete" || event.key === "Backspace") && entry && entry.kind !== "free") { event.preventDefault(); remove(entry.at); }
+      // Delete acts on the rack's selection: from the Front view, and not while a button has the focus.
+      if ((event.key === "Delete" || event.key === "Backspace") && view.view === "front" && !event.target.closest?.("button") && entry && entry.kind !== "free") { event.preventDefault(); remove(entry.at); }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
     };
     document.addEventListener("keydown", keys);
@@ -129,33 +138,86 @@ function Builder() {
   }
   const toggleTheme = () => { const root = document.documentElement.style, dark = root.colorScheme ? root.colorScheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; root.colorScheme = dark ? "light" : "dark"; };
 
-  // Drag turns the 3D rack; only the cube's transform changes while dragging.
-  const drag = useRef(null);
-  const down = event => { const scene = event.target.closest(".scene"); if (!scene) return; drag.current = { x: event.clientX, y: event.clientY, rx: view.rx, ry: view.ry, scene }; scene.setPointerCapture(event.pointerId); };
-  const moveDrag = event => { const d = drag.current; if (!d) return;
+  // Drag turns the 3D rack; only the cube's transform changes while dragging. On the front, a
+  // vertical drag moves a shelf to the slot it is dropped on; under 4 px it stays a click.
+  const drag = useRef(null), shelfDrag = useRef(null);
+  const down = event => {
+    if (view.view === "front") {
+      const slot = event.target.closest("[data-slot]"), i = Number(slot?.dataset.slot);
+      if (slot && shelves[i]?.kind !== "free") shelfDrag.current = { from: i, y: event.clientY, id: event.pointerId, rack: event.currentTarget, on: false };
+      return;
+    }
+    const scene = event.target.closest(".scene"); if (!scene) return; drag.current = { x: event.clientX, y: event.clientY, rx: view.rx, ry: view.ry, scene }; scene.setPointerCapture(event.pointerId); };
+  const moveDrag = event => {
+    const s = shelfDrag.current;
+    if (s) { if (!s.on && Math.abs(event.clientY - s.y) > 4) { s.on = true; s.rack.setPointerCapture(s.id); setDragging(true); } return; }
+    const d = drag.current; if (!d) return;
     d.ry2 = d.ry + (event.clientX - d.x) * .4; d.rx2 = Math.max(-60, Math.min(-5, d.rx - (event.clientY - d.y) * .3));
     d.scene.style.setProperty("--ry", `${d.ry2}deg`); d.scene.style.setProperty("--rx", `${d.rx2}deg`); };
-  const up = () => { const d = drag.current; drag.current = null; if (d?.ry2 !== undefined) ui({ rx: d.rx2, ry: d.ry2 }); };
+  const up = event => {
+    const s = shelfDrag.current; shelfDrag.current = null;
+    if (s?.on) {
+      setDragging(false);
+      const hit = [...s.rack.querySelectorAll(".hit")].find(h => { const b = h.getBoundingClientRect(); return event.clientY >= b.top && event.clientY <= b.bottom; });
+      if (event.type === "pointercancel" || !hit) return;
+      const to = Number(hit.dataset.slot), a = shelves[s.from].at, b = shelves[to].kind === "free" ? settings.stack.length - 1 : shelves[to].at;
+      if (b !== a) editStack(stackMove(settings.stack, a, b > a ? b + 1 : b), b); else ui({ sel: s.from });
+      return;
+    }
+    const d = drag.current; drag.current = null; if (d?.ry2 !== undefined) ui({ rx: d.rx2, ry: d.ry2 }); };
+  // In the single-shelf view a pick shows the picked shelf instead, and an empty slot leaves the view.
+  const pick = i => ui({ sel: i, solo: view.solo !== null && shelves[i].kind !== "free" ? i : null });
   const clickRack = event => {
     const slot = event.target.closest("[data-slot]"), wall = event.target.closest("[data-show]");
     if (wall) { const k = wall.dataset.show; setView(old => ({ ...old, show: { ...old.show, [k]: !old.show[k] } })); return; }
-    // In the single-shelf view a click shows the clicked shelf instead, and an empty slot leaves the view.
-    if (slot) { const i = Number(slot.dataset.slot); ui({ sel: i, solo: view.solo !== null && shelves[i].kind !== "free" ? i : null }); }
+    if (slot) pick(Number(slot.dataset.slot));
+  };
+  const slotKey = (event, i) => {
+    const e = shelves[i];
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(i); }
+    if ((event.key === "ArrowUp" || event.key === "ArrowDown") && e.kind !== "free") {
+      event.preventDefault();
+      const step = event.key === "ArrowUp" ? 1 : -1, to = e.at + step;
+      if (to >= 0 && to < settings.stack.length) { refocus.current = to; move(e.at, step); }
+    }
   };
 
-  const is3d = view.view === "3d", phone = matchMedia("(max-width: 640px)").matches;
-  const scale = solo !== null ? (phone ? 1.15 : 2.45) : (phone ? .95 : 1.45);
-  const wallName = settings.shell === "classic" ? "stock solid panels" : VENT_STYLES[settings.vents].toLowerCase();
-  const cables = plan.placements.find(e => e.cables)?.cables ?? 0;
+  const is3d = view.view === "3d", phone = matchMedia("(max-width: 640px)").matches, desk = matchMedia("(min-width: 1081px)").matches;
+  // On a desktop the stage is the window's height: the drawing shrinks to fit it with room for the captions.
+  const room = Math.max(vh - 100, 640) - 144;
+  const scale = solo !== null ? (phone ? 1.15 : 2.45) : (phone ? .95 : Math.min(1.45, desk ? (room - 150) / (drawing.HEIGHT + 150) : 1.45));
+  const flatWidth = desk ? Math.min(420, (room - 64) * 216 / (drawing.HEIGHT + 15)) : undefined;
+  const wallName = VENT_STYLES[settings.vents].toLowerCase();
+  const cables = plan.placements.find(e => e.cables)?.cables ?? 0, sockets = plan.placements.find(e => e.io)?.io;
+  const socketText = io => [io.iec !== "none" ? IEC[io.iec] : "", io.lan ? `${io.lan} × LAN` : ""].filter(Boolean).join(" · ");
   const caption = { front: "Front · drawn to scale", left: `Left side · ${wallName} · front edge on the right`, right: `Right side · ${wallName} · front edge on the left`,
-    back: `Back · ${cables} × 22 mm cable notch on the seam · ${settings.shell === "classic" ? "stock panels" : "bubbles vents"}` }[view.view];
-  const backLabels = view.view !== "back" ? [] : plan.placements.filter(e => e.side === "back" && (e.cables || e.shell)).map(e => ({ z: (e.z + e.units / 2) * U,
-    name: e.cables ? "Cable passthrough" : "Back shell", note: e.cables ? `${units(e.units)} · ${e.cables} × 22 mm hex notch` : `${units(e.units)} one-piece · bubbles vents` }));
-  const p = plan.power, pct = w => `${Math.min(100, p.supply ? w / p.supply * 100 : 0).toFixed(1)}%`;
+    back: `Back · ${cables ? `${cables} × 22 mm cable notch on the seam` : sockets ? socketText(sockets) : "no port panel"} · solid panels` }[view.view];
+  const mountText = mount => MOUNTS[mount].toLowerCase();
+  const backLabels = view.view !== "back" ? [] : plan.placements.filter(e => e.side === "back").map(e => ({ z: (e.z + e.units / 2) * U,
+    name: e.cables ? "Cable passthrough" : e.io ? "Sockets" : "Back panel", note: `${units(e.units)} · ${e.cables ? `${e.cables} × 22 mm hex notch · ` : e.io ? `${socketText(e.io)} · ` : ""}${mountText(e.mount)}` }));
+  // The chosen wall's panels as planRack laid them, bottom up; the port panel is set apart below.
+  const wallRuns = plan.placements.filter(e => e.side === wallSide && e.shell && !e.io).sort((a, b) => a.z - b.z);
+  const editPanel = (i, step, mount) => { const list = editWall(wallRuns, i, step, mount); if (list) change(old => ({ walls: { ...old.walls, [wallSide]: list } })); };
+  const back = settings.back, setBack = patch => change(old => ({ back: { ...old.back, ...patch } }));
+  const portLevel = plan.placements.some(e => e.cables || e.io) || plan.levels.some(l => l.id === "lrs75" || DEVICES[l.id]?.external);
+  // The 5 V bullet graph: 0 to the larger of 110 % of the supply and the worst case.
+  const p = plan.power, span = Math.max(p.supply * 1.1, p.max, 1), pct = w => `${Math.min(100, w / span * 100).toFixed(1)}%`;
+  const left = p.supply - p.max;
+  const readout = !p.supply ? "No supply" : left >= 0 ? `${p.peak.toFixed(0)} W busy · ${p.max.toFixed(0)} W worst · ${left.toFixed(0)} W left` : `Over by ${(-left).toFixed(0)} W`;
+  // planRack always adds the supply's setup note: it is advice, not a problem, so it neither colours the chip nor reads as a warning.
+  const setupNote = text => /^Set the LRS-75-5 V\.ADJ trimmer/.test(text);
+  const actionable = plan.warnings.filter(text => !setupNote(text));
+  const status = plan.errors.length ? ["chip warn", "Does not fit"]
+    : p.supply > 0 && left < 0 ? ["chip warn", `Over by ${(-left).toFixed(0)} W`]
+    : p.supply > 0 && p.peak > p.supply * .8 ? ["chip warn", "Fits · power tight"]
+    : p.supply > 0 && p.max > p.supply * .8 ? ["chip warn", `Fits · ${left.toFixed(0)} W power headroom`]
+    : actionable.length ? ["chip warn", "Fits · check notes"]
+    : ["chip", "Everything fits"];
   const groups = partGroups(plan), printed = groups.filter(g => !g.hardware).reduce((n, g) => n + g.rows.reduce((m, r) => m + r.qty, 0), 0);
   const colors = settings.colors, uses = {};
   for (const [key, what] of [["body", "body"], ["strip", "strips"], ["pattern", "accent"]]) (uses[colors[key]] ??= []).push(what);
-  const material = MATERIALS[settings.material];
+  const material = MATERIALS[settings.material], filaments = new Set(Object.values(colors)).size;
+  const tabs = [["devices", "Devices"], ["build", "Build"], ["parts", `Parts (${printed})`]];
 
   return <div className="page" style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
     <header className="bar">
@@ -176,9 +238,9 @@ function Builder() {
       <section className="stage">
         <div className="stage-head">
           <div><h1>Microlab 2</h1><p>{units(height)} · {plan.size.width} × {plan.size.depth} × {Math.round(plan.size.height)} mm · {MICROLAB.opening} mm opening · {plan.size.feet} mm feet</p></div>
-          <span className={plan.errors.length ? "chip warn" : "chip"}>{plan.errors.length ? "Does not fit" : "Everything fits"}</span>
+          <span className={status[0]}>{status[1]}</span>
         </div>
-        <div className={is3d ? "rack is3d" : "rack"} style={is3d ? { "--s": scale } : undefined} aria-label="Rack view" onClick={clickRack} onPointerDown={down} onPointerMove={moveDrag} onPointerUp={up} onPointerCancel={up}>
+        <div className={`rack${is3d ? " is3d" : ""}${dragging ? " dragging" : ""}`} style={is3d ? { "--s": scale } : { width: flatWidth }} aria-label="Rack view" onClick={clickRack} onPointerDown={down} onPointerMove={moveDrag} onPointerUp={up} onPointerCancel={up}>
           {is3d ? <>
             {solo !== null
               ? <div className="solo-bar"><span><b>{shelves[solo].name}</b> on its own</span><button type="button" className="btn" onClick={() => ui({ solo: null })}>Show whole rack</button></div>
@@ -190,12 +252,17 @@ function Builder() {
           </> : <>
             <div dangerouslySetInnerHTML={{ __html: drawing.flat(view.view) }} style={{ display: "contents" }} />
             {Array.from({ length: height }, (_, n) => <span key={n} className="u" style={{ top: drawing.pct((n + .5) * U) }}>{n + 1}U</span>)}
-            {view.view === "front" && shelves.map((e, i) => <div key={i} className={`lbl${i === sel ? " sel" : ""}${e.kind === "free" ? " free" : ""}`} data-slot={i} style={{ top: drawing.pct((e.z + e.units / 2) * U) }}><b>{e.name}</b>{e.note}</div>)}
+            {view.view === "front" && shelves.map((e, i) => <div key={i} role="button" tabIndex={0} aria-pressed={String(i === sel)} onKeyDown={event => slotKey(event, i)}
+              aria-label={e.kind === "free" ? `Empty slot, ${units(e.units)} at ${e.z}U` : `${e.name}, ${e.z}U to ${e.z + e.units}U. Arrow up or down moves it`}
+              className={`lbl${i === sel ? " sel" : ""}${e.kind === "free" ? " free" : ""}`} data-slot={i} style={{ top: drawing.pct((e.z + e.units / 2) * U) }}><b>{e.name}</b>{e.note}</div>)}
             {backLabels.map(l => <div key={l.name} className="lbl" style={{ top: drawing.pct(l.z), cursor: "default" }}><b>{l.name}</b>{l.note}</div>)}
             <div className="cap">{caption}</div>
           </>}
         </div>
-        <div className="hint"><span><kbd>Click</kbd> a shelf or an empty slot</span><span><kbd>Delete</kbd> removes the selected shelf</span></div>
+        <div className="hint">{view.view === "front"
+          ? <><span><kbd>Click</kbd> a shelf or an empty slot</span><span><kbd>Drag</kbd> or arrow keys move it</span><span><kbd>Delete</kbd> removes it</span></>
+          : is3d ? <><span><kbd>Drag</kbd> to turn</span><span>The wall buttons above the rack show or hide each wall</span></>
+          : <span>Switch to <kbd>Front</kbd> to edit shelves</span>}</div>
       </section>
 
       <aside>
@@ -226,24 +293,33 @@ function Builder() {
         </div>
 
         <div className="card">
-          <h2>Overview <small>Updated just now</small></h2>
+          <h2>Overview <small>{p.supply > 0 ? `${Math.round(p.max / p.supply * 100)}% worst-case` : "No 5 V supply"}</small></h2>
           <div className="stats">
-            <div className="stat"><span>Used</span><b><span>{plan.used}</span><em> / {units(height)}</em></b></div>
-            <div className="stat"><span>Supply</span><b><span>{p.supply}</span><em> W</em></b></div>
-            <div className="stat"><span>Outlets</span><b>{p.outlets}</b></div>
+            <div className="stat"><span>Rack space</span><b><span>{plan.used}</span><em> / {units(height)}</em></b></div>
+            <div className="stat"><span>5 V supply</span><b><span>{p.supply}</span><em> W</em></b></div>
+            <div className="stat"><span>AC outlets</span><b>{p.outlets}</b></div>
           </div>
           <div className="meter">
-            <div className="meter-row"><span>5 V load</span><span>{p.peak.toFixed(0)} W busy · {p.max.toFixed(0)} W worst</span></div>
-            <div className="track"><i style={{ background: "rgba(255,159,10,.35)", width: pct(p.max) }} /><i style={{ background: "var(--orange)", width: pct(p.peak) }} /></div>
-            <div className="legend"><span style={{ "--c": "var(--orange)" }}>Busy</span><span style={{ "--c": "rgba(255,159,10,.35)" }}>Worst case</span>
-              <span style={{ "--c": "var(--fill)" }}>{!p.supply ? "No supply" : p.max <= p.supply ? `Headroom ${(p.supply - p.max).toFixed(0)} W` : `Over by ${(p.max - p.supply).toFixed(0)} W`}</span></div>
-            {[...plan.errors, ...plan.warnings].map((text, i) => <p key={text} className={i === 0 ? "note warn" : "note"}>{text}</p>)}
+            <div className="meter-row"><span>5 V load</span><span className="readout">{readout}</span></div>
+            <div className="bullet" role="img" aria-label={`5 V load: ${readout}.${p.supply ? ` Marks at 80 % derating, ${(p.supply * .8).toFixed(0)} W, and the ${p.supply} W rating.` : ""}`}>
+              {p.supply > 0 && <><i className="zone" style={{ width: pct(p.supply * .8) }} /><i className="zone caution" style={{ left: pct(p.supply * .8), width: `calc(${pct(p.supply)} - ${pct(p.supply * .8)})` }} /></>}
+              <i className="range" style={{ width: pct(p.max) }} /><i className="bar" style={{ width: pct(p.peak) }} />
+              {p.supply > 0 && <><i className="mark" style={{ left: pct(p.supply * .8) }} /><i className="mark rating" style={{ left: pct(p.supply) }} /></>}
+            </div>
+            {[...plan.errors, ...actionable, ...plan.warnings.filter(setupNote)].map(text => <p key={text} className={setupNote(text) ? "note" : "note warn"}>{text}</p>)}
             {message && <p className="note warn" role="status">{message}</p>}
           </div>
         </div>
 
-        <div className="card">
-          <h2>Devices <small>Tap + to add</small></h2>
+        <div className="seg tabs" role="tablist" aria-label="Rack settings" onKeyDown={event => {
+          const k = { ArrowRight: 1, ArrowLeft: -1 }[event.key]; if (!k) return;
+          const ids = tabs.map(t => t[0]), next = ids[(ids.indexOf(tab) + k + ids.length) % ids.length];
+          setTab(next); document.getElementById(`tab-${next}`)?.focus(); }}>
+          {tabs.map(([id, name]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={String(tab === id)} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{name}</button>)}
+        </div>
+
+        <div className="card" role="tabpanel" id="panel-devices" aria-labelledby="tab-devices" hidden={tab !== "devices"}>
+          <h2>Devices</h2>
           {[...new Set(DEVICE_IDS.map(id => DEVICES[id].group))].map(group => <div key={group}>
             <div className="group">{group}</div>
             {DEVICE_IDS.filter(id => DEVICES[id].group === group).map(id => {
@@ -262,46 +338,56 @@ function Builder() {
             <button type="button" className="switch" role="switch" aria-checked={String(settings.fan)} aria-label="Lid fan" onClick={() => change({ fan: !settings.fan })} /></div>
         </div>
 
-        <div className="card">
+        <div className="card" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== "build"}>
           <h2>Build</h2>
           <div className="group">Rack height</div>
-          <Seg label="Rack height" value={settings.columns} options={[["auto", "Smallest fit"], ["4U", "4U"], ["6U", "6U"]]} onChange={columns => change({ columns })} />
-          <div className="group">Cable passthrough</div>
+          <Seg label="Rack height" value={settings.columns} options={[["4U", "4U"], ["6U", "6U", "Not yet: the 6U corner column needs a joint to print on a 25 x 25 cm bed"]]} onChange={columns => change({ columns })} />
+          <div className="group">Side vents</div>
           <div className="options" style={{ marginTop: 0 }}>
-            {Array.from({ length: CABLE.max }, (_, i) => i + 1).map(n => <button key={n} type="button" className="opt" aria-pressed={String(settings.cables === n)} onClick={() => change({ cables: n })}>
-              <div className="holes">{Array.from({ length: n }, (_, k) => <i key={k} />)}</div><b>{n} {n === 1 ? "cable" : "cables"}</b></button>)}
-          </div>
-          <div className="group">Side panels</div>
-          <Seg label="Side panels" value={settings.shell} options={[["mono", "One-piece"], ["classic", "Stock panels"]]} onChange={shell => change({ shell })} />
-          <div className="options">
-            {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" disabled={settings.shell === "classic"} aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>
+            {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>
               <svg viewBox="-100 -89 200 178" dangerouslySetInnerHTML={{ __html: ventSwatch(id) }} /><b>{name}</b></button>)}
           </div>
-          <div className="group">Side panel mounting</div>
-          <Seg label="Side panel mounting" value={settings.mount} options={[["screws", "Screws and magnets"], ["magnets", "Magnets only"]]} onChange={mount => change({ mount })} />
-          <p className="note">{settings.mount === "screws" ? "Four M3 screws per side at the top and bottom pads, magnets on every U line." : "No screw heads on the sides: 4 × 1.7 mm magnets per side on the U lines hold each wall. Not in the CAD parts yet: they still have the screw holes."}</p>
+          <div className="group">Wall panels</div>
+          <Seg label="Wall" value={wallSide} options={[["left", "Left"], ["right", "Right"], ["back", "Back"]]} onChange={setWallSide} />
+          {wallRuns.map((run, i) => ({ run, i })).reverse().map(({ run, i }) => <div key={`${run.z}-${run.units}`} className="row panel-row">
+            <div className="t"><b>{units(run.units)} panel</b><span>{units(run.z)} to {units(run.z + run.units)}</span></div>
+            <div className="step" role="group" aria-label={`Panel ${units(run.z)} height`}>
+              <button type="button" aria-label="Half a U lower" disabled={!editWall(wallRuns, i, "shrink")} onClick={() => editPanel(i, "shrink")}>−</button><output>{units(run.units)}</output>
+              <button type="button" aria-label="Half a U taller" disabled={!editWall(wallRuns, i, "grow")} onClick={() => editPanel(i, "grow")}>+</button></div>
+            <Seg label={`Panel ${units(run.z)} mount`} value={run.mount} options={Object.entries(MOUNTS)} onChange={mount => editPanel(i, "mount", mount)} />
+          </div>)}
+          <p className="note">− hands half a U to the panel above, or starts a new one; + takes it back. Screws: four M3 at the corners and magnets on the U lines. Magnets: no screw holes, the magnets alone hold the panel. The port panel carries the leads, so it always takes screws.</p>
+          <div className="group">Back port panel</div>
+          <Seg label="Back port panel" value={back.kind} options={Object.entries(BACK_PORTS)} onChange={kind => setBack({ kind })} />
+          {back.kind === "cables" ? <div className="options">
+            {Array.from({ length: CABLE.max }, (_, i) => i + 1).map(n => <button key={n} type="button" className="opt" aria-pressed={String(back.cables === n)} onClick={() => setBack({ cables: n })}>
+              <div className="holes">{Array.from({ length: n }, (_, k) => <i key={k} />)}</div><b>{n} {n === 1 ? "cable" : "cables"}</b></button>)}
+          </div> : <>
+            <div className="group split">Mains inlet<span>IEC C14</span></div>
+            <Seg label="Mains inlet" value={back.iec} options={Object.entries(IEC)} onChange={iec => setBack({ iec })} />
+            <div className="row"><div className="t"><b>LAN sockets</b><span>RJ45 keystone couplers</span></div>
+              <div className="step" role="group" aria-label="LAN sockets"><button type="button" aria-label="One fewer" disabled={back.lan <= 0} onClick={() => setBack({ lan: back.lan - 1 })}>−</button><output>{back.lan}</output>
+                <button type="button" aria-label="One more" disabled={back.lan >= LAN_MAX} onClick={() => setBack({ lan: back.lan + 1 })}>+</button></div></div>
+          </>}
+          {!portLevel && <p className="note">No supply or external device in the stack, so the back has no port panel.</p>}
           {[["body", "Body color"], ["strip", "Corner strips"], ["pattern", "Lid pattern, second color"]].map(([key, title]) => <div key={key}>
-            <div className="group">{title}</div>
+            <div className="group split">{title}<span>{FILAMENTS[colors[key]]}</span></div>
             <div className="colors">{Object.entries(FILAMENTS).map(([c, n]) => <button key={c} type="button" style={{ "--c": c }} aria-label={n} title={n} aria-pressed={String(colors[key] === c)} onClick={() => change(old => ({ colors: { ...old.colors, [key]: c } }))} />)}</div>
           </div>)}
-          <p className="note">{FILAMENTS[colors.body]} body, {FILAMENTS[colors.strip]} strips, {FILAMENTS[colors.pattern]} lid pattern: {new Set(Object.values(colors)).size} filaments.</p>
+          <p className="note">{filaments} {filaments === 1 ? "filament" : "filaments"}</p>
           <div className="group">Material</div>
           <Seg label="Material" value={settings.material} options={Object.entries(MATERIALS).map(([id, m]) => [id, m.name])} onChange={material => change({ material })} />
           <p className="note">{material.name} fit is {material.measured ? "measured" : "estimated"}: {material.slide} mm sliding, {material.seat} mm seated.</p>
         </div>
 
-        <div className="card">
+        <div className="card" role="tabpanel" id="panel-parts" aria-labelledby="tab-parts" hidden={tab !== "parts"}>
           <h2>Parts to print <small>{printed} printed parts</small></h2>
           <div>{groups.map(g => <details key={g.group} open={open.has(g.group)} onToggle={event => { const on = event.currentTarget.open; setOpen(old => { const next = new Set(old); if (on) next.add(g.group); else next.delete(g.group); return next; }); }}>
             <summary>{g.group} <span>{g.rows.reduce((n, r) => n + r.qty, 0)}</span></summary>
-            <ul className="bom">{g.rows.map(r => <li key={`${r.id}-${r.name}`}><b>{r.qty}</b>{r.name}<em>{r.note}</em></li>)}</ul></details>)}</div>
+            <ul className="bom">{g.rows.map(r => <li key={`${r.id}-${r.name}`}><b>{r.qty}</b><span>{r.name}</span><em>{r.note}</em></li>)}</ul></details>)}</div>
           <div className="group">Filament by color</div>
-          <ul className="bom">{Object.entries(uses).map(([c, what]) => <li key={c}><i style={{ "--c": c }} />{FILAMENTS[c]}<em>{what.join(", ")}</em></li>)}</ul>
+          <ul className="bom">{Object.entries(uses).map(([c, what]) => <li key={c}><i style={{ "--c": c }} /><span>{FILAMENTS[c]}</span><em>{what.join(", ")}</em></li>)}</ul>
           <p className="note">Grams per color come from the CAD parts: open the rack in CAD for the estimate.</p>
-          <div className="footer" style={{ marginTop: 14 }}>
-            <button type="button" className="btn" disabled={plan.errors.length > 0} onClick={openInCad}>Test prints</button>
-            <button type="button" className="btn primary" disabled={plan.errors.length > 0} onClick={openInCad}>{origin.documentId ? "Back to CAD" : "Open in CAD"}</button>
-          </div>
         </div>
       </aside>
     </main>

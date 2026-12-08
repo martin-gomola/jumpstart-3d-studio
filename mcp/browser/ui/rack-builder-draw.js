@@ -2,7 +2,7 @@
 // for the front, sides, back and lid, and CSS boxes for the 3D view. Plain functions, no DOM: the
 // page puts the strings into its own containers. What is drawn comes from planRack: `shelves` from
 // its levels, the walls from its placements, so the picture and the generated parts agree.
-import { DEVICES, TRAY_FIT, faceWindowWidth } from "../../shared/minirack.js";
+import { DEVICES, SOCKETS, TRAY_FIT, faceWindowWidth, panelVentFields, ventFields } from "../../shared/minirack.js";
 
 export const U = 44.5;
 
@@ -42,88 +42,15 @@ const hex = (cx, cy, flats, sideways) => {
 // Countersunk M3 head in a 6.7 mm sink.
 const screw = (x, yy) => `<circle cx="${x}" cy="${yy}" r="3.35" fill="var(--print-2)"/><circle cx="${x}" cy="${yy}" r="2.7" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(x, yy, 1.5, true)}`;
 
-// Side vents, ported from minirack.js ventFields: honeycomb, rosette, and hex camo with its shark head.
-const VENT = { width: 10, pitch: 14, margin: 24, corner: 2 };
-function honeycomb(W, H) {
-  const row = VENT.pitch * Math.sqrt(3) / 2, reach = VENT.width / Math.sqrt(3), room = s => s - 2 * (VENT.margin + reach);
-  const cols = Math.floor(room(W) / VENT.pitch) + 1; let rows = Math.floor(room(H) / row) + 1; if (rows % 2 === 0) rows--;
-  const corner = Math.min(VENT.corner, (rows - 1) / 2), pts = [];
-  for (let j = 0; j < rows; j++) { const n = j % 2 ? cols - 1 : cols, drop = Math.max(0, corner - Math.min(j, rows - 1 - j));
-    for (let i = drop; i < n - drop; i++) pts.push([(i - (n - 1) / 2) * VENT.pitch, (j - (rows - 1) / 2) * row, VENT.width]); }
-  return pts;
-}
-function rosette(W, H) {
-  const pitch = 8.5, row = pitch * Math.sqrt(3) / 2, reach = 6 / Math.sqrt(3), radius = Math.min(W, H) / 2 - VENT.margin / 2, wedge = Math.PI / 4, pts = [];
-  for (let j = -12; j <= 12; j++) for (let i = -12; i <= 12; i++) {
-    const x = (i + (j % 2 ? 0.5 : 0)) * pitch, yy = j * row, d = Math.hypot(x, yy);
-    if (d < 2 * pitch || d + reach > radius) continue;
-    const a = (Math.atan2(yy, x) + 2 * Math.PI) % (2 * Math.PI), k = Math.floor(a / wedge), off = a - k * wedge;
-    if (k % 2 || d * Math.sin(Math.min(off, wedge - off)) < reach + 1) continue;
-    pts.push([x, yy, 6]);
-  }
-  return pts;
-}
-const SHARK = [[-1, .5], [-.3, .75], [.4, .62], [.85, .42], [1, .25], [.8, .12], [.3, .02], [-.05, -.08], [.3, -.22], [.75, -.45], [.82, -.58], [.45, -.78], [-.3, -.82], [-1, -.7]];
-const MOUTH = [[1.05, .25], [-.05, -.08], [.86, -.58]];
-function dist(poly, [px, py]) {
-  let inside = false, d = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [ax, ay] = poly[j], [bx, by] = poly[i];
-    if ((ay > py) !== (by > py) && px < ax + (py - ay) / (by - ay) * (bx - ax)) inside = !inside;
-    const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
-    d = Math.min(d, Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)));
-  }
-  return inside ? -d : d;
-}
-function camo(W, H) {
-  const sizes = [2.5, 4.5, 6.5, 8], row = 10 * Math.sqrt(3) / 2, winW = W - 2 * VENT.margin, winH = H - 2 * VENT.margin;
-  const s = .85 * Math.min(winW / 2, winH / 1.6), sc = p => p.map(([a, b]) => [a * s, b * s]), head = sc(SHARK), mouth = sc(MOUTH);
-  const eye = [.42 * s, .32 * s], g = Math.round(-.3 * s / row), gills = [g, g - 2, g - 4].map(i => i * row), shark = winH >= 80, pts = [];
-  const field = (x, yy) => (Math.sin(x / 23 + 1.3) + Math.sin(yy / 17 - .4) + Math.sin((x + yy) / 31 + 2.1) + Math.sin((x - 1.7 * yy) / 41)) / 8 + .5;
-  for (let i = -15; i <= 15; i++) for (let j = -15; j <= 15; j++) {
-    const x = i * row, yy = (j + (i % 2 ? .5 : 0)) * 10;
-    if (Math.abs(x) > winW / 2 || Math.abs(yy) > winH / 2) continue;
-    const n = field(x, yy); let k = n > .6 ? 2 : n > .45 ? 1 : 0;
-    if (shark) {
-      const d = dist(head, [x, yy]);
-      if (Math.hypot(x - eye[0], yy - eye[1]) < .16 * s || (gills.some(q => Math.abs(x - q) < 1) && Math.abs(yy) < .38 * s)) k = 0;
-      else if (dist(mouth, [x, yy]) < 0) k = d < 7 ? 1 : 0;
-      else k = d < -4 ? 4 : d < 2 ? 3 : k;
-    }
-    if (k) pts.push([x, yy, sizes[k - 1], true]);
-  }
-  return pts;
-}
-const PATTERNS = { camo, honeycomb, rosette };
-// Wall y runs up; the drawing's y runs down, and +x is the rack's front edge.
-const vents = (style, W, H, cx, cy) => PATTERNS[style](W, H).map(([x, v, f, side]) => hex(cx + x, cy - v, f, side)).join("");
-// The swatch on a vent pattern button: one side wall's field.
-export const ventSwatch = style => r(-99.8, -88.6, 199.6, 177.3, "var(--print)", 'rx="3"') + vents(style, 199.6, 177.3, 0, 0);
-
-// The back shell's "bubbles" vents (minirack.js bubbleFields).
-const BUBBLES = { streams: 16, sizes: [2.5, 3.5, 4.5, 5.5, 6.5], gap: 2, wobble: 2, rise: .8, start: 14 };
-function bubbles(W, H) {
-  const b = BUBBLES, corner = s => s * 2 / Math.sqrt(3), hash = n => (Math.sin(n * 12.9898) * 43758.5453) % 1;
-  const ax = W / 2 - VENT.margin, az = H / 2 - VENT.margin, holes = [], pitch = 2 * ax / b.streams;
-  for (let i = 0; i < b.streams; i++) {
-    const base = -ax + pitch * (i + .5), phase = 6.3 * Math.abs(hash(i + 1));
-    let v = -az + b.start * Math.abs(hash(i + 7)), k = 0;
-    for (;;) {
-      const t = Math.max(0, (v + az) / (2 * az)), size = b.sizes[Math.min(b.sizes.length - 1, Math.floor(t * b.sizes.length))];
-      const x = base + b.wobble * Math.sin(.9 * k + phase);
-      if (v + size / 2 > az) break;
-      if (Math.abs(x) + size / Math.sqrt(3) <= ax && v - size / 2 >= -az && holes.every(([hx, hy, hs]) => Math.hypot(x - hx, v - hy) >= corner(size) / 2 + corner(hs) / 2 + b.gap)) holes.push([x, v, size]);
-      v += corner(size) + b.gap + b.rise * (1 + Math.abs(hash(31 * i + k)));
-      k++;
-    }
-  }
-  return holes;
-}
+// Side vents from minirack.js, hexes points sideways. Wall y runs up; the drawing's y runs down, and +x is the rack's front edge.
+const hexes = (fields, cx, cy) => fields.flatMap(field => field.points.map(([x, v]) => hex(cx + x, cy - v, field.width, true))).join("");
+// The swatch on a vent pattern button: one 4U side wall's field.
+export const ventSwatch = style => r(-99.8, -88.6, 199.6, 177.3, "var(--print)", 'rx="3"') + hexes(ventFields(199.6, 177.3, style), 0, 0);
 const CABLE = { width: 22, pitch: 32, grommet: { flange: 2.5, web: 1.74, fit: -0.05 } };
 
 // Lid-v1 (rack part corner-lid), ported from minirack.js: bevelledPlan, lidGrillePoints, accentInlay.
 const LID = { bevel: 4.9, accentInset: 1.3, accentWidth: 1.74, grilleReach: 59.5, grilleFill: 61.5, grilleHex: 8, grillePitch: 10,
-  cornerScrew: 89.55, sink: 6.7, fan: { pitch: 105, sink: 8.1 }, wire: [99.5, 3.2] };
+  cornerScrew: 89.55, sink: 6.7, fan: { pitch: 105, sink: 8.1 } };
 function lidOutline(inset) {
   const h = 106 - inset, c = 212 - LID.bevel - inset * Math.SQRT2, k = c - h;
   return [[k, h], [h, k], [h, -k], [k, -h], [-k, -h], [-h, -k], [-h, k], [-k, h]].map(p => p.map(v => v.toFixed(2)).join(",")).join(" ");
@@ -152,7 +79,6 @@ function lidTop(fan) {
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     out += screw(sx * LID.cornerScrew, sy * LID.cornerScrew);
     if (fan) out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--metal)" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
-    out += `<circle cx="${sx * LID.wire[0]}" cy="${sy * LID.wire[0]}" r="${LID.wire[1] / 2}" fill="var(--cavity)"/>`;
   }
   return out;
 }
@@ -213,38 +139,42 @@ export function rackDrawing({ height, shelves, placements, view }) {
   }
   function shellFront(entry) {
     const z0 = entry.z * U;
-    if (entry.kind === "free") return "";
     if (entry.kind === "pi") return piTray(z0, entry.devices ?? 2);
     if (entry.kind === "flex") return flexTray(z0);
     if (entry.kind === "device") return deviceTray(z0, entry);
-    return panel(z0, entry.units);
+    // A blank, or the free slot over a short stack: a printed cover panel.
+    return shell(z0, entry.units);
   }
-  // A one-piece shell, screwed at its top and bottom pads only when the walls use screws.
-  const shell = (z0, units, inner = "") => {
+  // A printed panel, screwed at its top and bottom pads unless it hangs on magnets alone.
+  const shell = (z0, units, inner = () => "", mount = "screws") => {
     const h = units * U - .05, top = y(z0 + units * U - .025);
     let out = r(-99.8, top, 199.6, h, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner(top, h);
-    if (view.mount === "screws") for (const z of [z0 + PITCH / 2, z0 + units * U - PITCH / 2]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
+    if (mount === "screws") for (const z of [...new Set([z0 + PITCH / 2, z0 + units * U - PITCH / 2])]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
     return out;
   };
   const sidePlacements = side => placements.filter(entry => entry.side === side);
   function sideWall(side) {
     return sidePlacements(side).map(e => e.shell
-      ? shell(e.z * U, e.units, (top, h) => vents(view.vents, 199.6, e.units * U - 0.7, 0, top + h / 2))
+      ? shell(e.z * U, e.units, (top, h) => hexes(panelVentFields(view.vents, e, e.wall), 0, top + h / 2), e.mount)
       : panel(e.z * U, e.units)).join("");
   }
-  // The back as planRack lays it out: the cable panel, a shell (bubbles vents) or stock panels over
-  // the rest, and one 22 mm hex notch per cable on the seam, lined with a grommet in the accent colour.
+  // The back as planRack lays it out: the port panel (cable notches on its top seam, lined with a
+  // grommet in the accent colour, or the inlet and keystone sockets) and solid printed panels over the rest.
   function backWall() {
     let out = "", notches = "";
     for (const e of sidePlacements("back")) {
       if (e.cables) {
-        out += shell(e.z * U, e.units, () => "");
+        out += shell(e.z * U, e.units, () => "", e.mount);
         const g = CABLE.grommet, outer = CABLE.width - 2 * g.fit, seam = y((e.z + e.units) * U);
         for (let i = 0; i < e.cables; i++) {
           const x = (i - (e.cables - 1) / 2) * CABLE.pitch;
           notches += hex(x, seam, outer + 2 * g.flange, false).replace("var(--cavity)", "var(--pattern)") + hex(x, seam, outer - 2 * g.web, false);
         }
-      } else if (e.shell) out += shell(e.z * U, e.units, (top, h) => bubbles(199.6, e.units * U - .7).map(([x, v, f]) => hex(x, top + h / 2 - v, f, false)).join(""));
+      } else if (e.io) out += shell(e.z * U, e.units, (top, h) => {
+        const mid = top + h / 2, cut = ([w, d], x) => r(x - w / 2, mid - d / 2, w, d, "var(--cavity)", 'rx=".6"');
+        return (e.io.iec !== "none" ? cut(SOCKETS[e.io.iec].size, SOCKETS[e.io.iec].at) : "") + SOCKETS.lan.slice(0, e.io.lan).map(x => cut(SOCKETS.keystone, x)).join("");
+      }, e.mount);
+      else if (e.shell) out += shell(e.z * U, e.units, () => "", e.mount);
       else out += panel(e.z * U, e.units);
     }
     return out + notches;

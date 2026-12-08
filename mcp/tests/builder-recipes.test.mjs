@@ -167,9 +167,17 @@ test("instances of an edited, kept definition point at the kept body", () => {
 
 test("rack settings from a page or document are validated before the planner sees them", () => {
   assert.deepEqual(readRackRecipe({ stack: DEFAULT_STACK }).stack, DEFAULT_STACK);
-  const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], shell: "plywood", cables: 9, vents: "honeycomb", fan: false });
-  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "auto", shell: "mono", vents: "honeycomb", cables: 1, clearance: 0.1, material: "petg",
-    mount: "screws", colors: { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" } });
+  assert.equal(readRackRecipe({ stack: [], columns: "6U" }).columns, "4U"); // the 6U column has no bed-sized joint yet
+  const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], cables: 9, vents: "honeycomb", fan: false });
+  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "4U", vents: "triangle", walls: {}, back: { kind: "cables", cables: 1, iec: "switched", lan: 2 },
+    clearance: 0.1, material: "petg", colors: { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" } });
+  // An older recipe's passthrough count carries over; a wall list keeps only whole, known panels.
+  assert.equal(readRackRecipe({ stack: [], cables: 3 }).back.cables, 3);
+  const walls = readRackRecipe({ stack: [], walls: { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }], right: [{ units: 0.7, mount: "screws" }], back: "x" } }).walls;
+  assert.deepEqual(walls, { left: [{ units: 2, mount: "magnets" }, { units: 2, mount: "screws" }] });
+  // The port panel carries the leads: it always takes screws, whatever a recipe asks.
+  assert.deepEqual(readRackRecipe({ stack: [], back: { kind: "io", iec: "plain", lan: 5, mount: "magnets" } }).back, { kind: "io", cables: 1, iec: "plain", lan: 2 });
+  assert.equal(planRack({ stack: DEFAULT_STACK, back: { kind: "io", iec: "plain", lan: 1, mount: "magnets" } }).placements.find(entry => entry.io).mount, "screws");
   assert.deepEqual(readRackRecipe({ stack: [], mount: "magnets", colors: { body: "#1D1D1F", strip: "red" } }).colors, { body: "#1D1D1F", strip: "#8e959d", pattern: "#ff6a13" });
   for (const bad of [null, {}, { stack: "x" }, { stack: [{ id: "toaster", devices: 1 }] }, { stack: [{ id: "rpi4b", devices: 3 }] }, { stack: [{ id: "blank", units: 2 }] }])
     assert.equal(readRackRecipe(bad), null);
@@ -195,4 +203,20 @@ test("with recipe colours, an update gives owned parts the recipe's colour, not 
   mergeRebuild(compiled, prep, { keepColor: false });
   const now = compiled.document.bodies.find(body => body.id === lid.id);
   assert.deepEqual([now.name, now.color], ["My lid", "#0a5bd8"], "the name is the user's, the colour the recipe's");
+});
+
+test("the wall editor grows, shrinks and splits panels without crossing the port panel", async () => {
+  const { editWall } = await import("../shared/minirack.js");
+  const wall = [{ z: 0, units: 4, mount: "screws" }];
+  // Shrinking the only panel starts a half-U panel above it; growing it back removes that one.
+  assert.deepEqual(editWall(wall, 0, "shrink"), [{ units: 3.5, mount: "screws" }, { units: 0.5, mount: "screws" }]);
+  assert.deepEqual(editWall([{ z: 0, units: 3.5, mount: "screws" }, { z: 3.5, units: 0.5, mount: "magnets" }], 0, "grow"), [{ units: 4, mount: "screws" }]);
+  // The top panel takes from the one below it.
+  assert.deepEqual(editWall([{ z: 0, units: 2, mount: "screws" }, { z: 2, units: 2, mount: "magnets" }], 1, "grow"), [{ units: 1.5, mount: "screws" }, { units: 2.5, mount: "magnets" }]);
+  // A panel alone in its span cannot grow, and nothing goes below half a U.
+  assert.equal(editWall(wall, 0, "grow"), null);
+  assert.equal(editWall([{ z: 1, units: 0.5, mount: "screws" }, { z: 1.5, units: 2.5, mount: "screws" }], 0, "shrink"), null);
+  // The back's panels either side of the 1U port panel (z 1 to 2) never trade across it.
+  assert.equal(editWall([{ z: 0, units: 1, mount: "screws" }, { z: 2, units: 2, mount: "screws" }], 0, "grow"), null);
+  assert.deepEqual(editWall(wall, 0, "mount", "magnets"), [{ units: 4, mount: "magnets" }]);
 });

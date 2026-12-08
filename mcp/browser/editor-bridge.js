@@ -432,7 +432,15 @@ export function initMcp(app) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
+      // Text selected in the side panel copies as text: the editor's own Cmd/Ctrl+C copies bodies
+      // and would otherwise take the keystroke, since a mouse selection leaves the focus elsewhere.
+      if ((event.metaKey || event.ctrlKey) && /^[cx]$/i.test(event.key) && selectedInPanel()) event.stopImmediatePropagation();
     }, true);
+  }
+
+  function selectedInPanel() {
+    const selection = getSelection(), panel = document.getElementById("ai-setup-panel");
+    return !!panel && !!selection && !selection.isCollapsed && panel.contains(selection.anchorNode) && panel.contains(selection.focusNode);
   }
 
   async function post(path, payload, signal) {
