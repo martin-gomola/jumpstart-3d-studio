@@ -913,7 +913,10 @@ export function ventFields(width, height, style = VENT.style) {
   if (style === "triangle") {
     const top = Math.max(-H, height / 2 - VENT.top), mid = (top - H) / 2;
     const tri = [[-W, -H], [W, mid], [-W, top]];
-    points = alone(hexGrid(width, height, (x, y) => x - HEX_REACH >= -W && y - HEX.width / 2 >= -H && y + HEX.width / 2 <= top && signedDistance(tri, [x, y]) < 0));
+    // The triangle's axis falls between hex rows, so a hole whose mirror about the nearest row
+    // line is inside counts as inside too: every column, and so each arrow, stays symmetric.
+    const axis = Math.round(mid / (HEX.pitch / 2)) * HEX.pitch / 2, inTri = (x, y) => signedDistance(tri, [x, y]) < 0;
+    points = alone(hexGrid(width, height, (x, y) => x - HEX_REACH >= -W && y - HEX.width / 2 >= -H && y + HEX.width / 2 <= top && (inTri(x, y) || inTri(x, 2 * axis - y))));
   } else if (style === "circle") {
     const radius = Math.min(width, height) / 2 - VENT.margin / 2;
     points = hexGrid(width, height, (x, y) => Math.hypot(x, y) + HEX_REACH <= radius);

@@ -563,6 +563,12 @@ test("side panels carry the triangle or the hex circle on their outer face, the 
   const wallH = 4 * 44.5 - SHELL.gap, tri = wallVents(SHELL.width, wallH, "triangle").flatMap(field => field.points);
   assert.ok(tri.every(([, y]) => y + HEX.width / 2 <= wallH / 2 - VENT.top + 1e-6), "a hole in the solid top zone");
   for (const p of tri) assert.ok(tri.filter(q => q !== p && Math.hypot(p[0] - q[0], p[1] - q[1]) < HEX.pitch + 1e-6).length >= 3, `lone hole at ${p}`);
+  // Every column is symmetric about one hex row line, so each arrow of the shark is symmetric.
+  for (const u of [2, 3, 4]) {
+    const cols = Map.groupBy(wallVents(SHELL.width, u * 44.5 - SHELL.gap, "triangle").flatMap(field => field.points), ([x]) => x.toFixed(3));
+    const centres = new Set([...cols.values()].map(col => { const ys = col.map(([, y]) => y); return ((Math.min(...ys) + Math.max(...ys)) / 2).toFixed(3); }));
+    assert.equal(centres.size, 1, `${u}U columns centred on ${[...centres]}`);
+  }
   // A wall split into panels keeps one drawing: the halves' holes are the whole wall's, moved into each panel.
   const left = plan.shells.find(run => run.side === "left");
   const whole = fields(left, "triangle").flatMap(holes);
