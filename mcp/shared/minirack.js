@@ -1609,7 +1609,9 @@ export function printFit(kind = "slide") {
 // head against overprinting. It was 0.6 from one measurement (4.00 for 3.40), but that drew the head
 // 2.5 mm wide for a 3.0 mm key, so nothing could slide in. Back at 0: measure the printed groove before
 // compensating again.
-export const STRIP = { get clearance() { return printFit(); }, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
+// `play`: extra per side on the printed strip only, the groove keeps `clearance`. At 0.1 mm per side
+// in all the 4U strip would not go into a printed column (2026-12-08); 0.3 per side, 0.6 mm in all.
+export const STRIP = { get clearance() { return printFit(); }, play: 0.2, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
 const COLUMN_FACE = -(FRAME.columnCentre + 10); // the column's outer faces, -101.8 for the (-X, -Y) corner
 // Dovetail outline in rack XY for the (-X, -Y) corner, every edge moved out by `grow`: a true
 // offset, so the slanted flanks keep the full clearance too, not just the flats.
@@ -1669,7 +1671,7 @@ export function cornerStripPlan({ prefix = "", bottom = FRAME.capHeight, length,
 // degrees about Z, corner to corner on the X2D's 256 mm plate.
 export function cornerStripPrintPlan(units) {
   const bottom = FRAME.capHeight, length = FRAME.slotBase + units * MICROLAB.unit + FRAME.capGap - bottom;
-  const plan = cornerStripPlan({ bottom, length });
+  const plan = cornerStripPlan({ bottom, length, clearance: STRIP.clearance + STRIP.play });
   const move = (position, rotation = [0, 0, 0]) => ({ id: `place-strip-${plan.operations.length}`, type: "transform", target: "strip", position, rotation, relative: true });
   plan.operations = [];
   // Bevel face down, as in calibrationPlan: a quarter turn about Z, then about X, then onto the bed.

@@ -1459,17 +1459,19 @@ test("the column sleeve seats both columns in the stock cap with the material's 
   const opening = z => sampleSolidIntervals(frame, { axis: "x", point: [0, 0, z] }).intervals;
   assert.ok(Math.abs(opening(0.9)[1][0] - opening(0.9)[0][1] - 5.7) < 0.01, "full flats below the retainer");
   assert.ok(Math.abs(opening(1.75)[1][0] - opening(1.75)[0][1] - 5.4) < 0.01, "one retention bump at the specified height");
-  // The corner strips print in one piece, bevel face down (7.07 mm tall: 2.47 + the 4.6 mm key),
+  // The corner strips print in one piece, bevel face down (6.87 mm tall: 2.47 + the 4.6 mm key, less
+  // STRIP.play), with 0.3 mm per side in the groove,
   // inside the X2D's 256 mm plate; the 6U's 267.7 mm strip lies corner to corner.
   const { cornerStripPrintPlan } = await import("../shared/minirack.js");
   for (const column of LAB.columns) {
     const plan = cornerStripPrintPlan(column.units), doc = { id: `strip-${column.units}`, seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets: {} };
     const compiled = buildModelPlan(doc, plan);
     assert.equal(compiled.document.bodies.length, 1);
+    assert.match(plan.features[0].name, /0\.30 mm fit/);
     const mesh = meshOf(compiled, compiled.document.bodies[0]);
     assert.equal(inspectTriangleMesh(mesh).disconnectedComponents, 1);
     const axis = k => mesh.vertices.filter((_, i) => i % 3 === k), span = k => Math.max(...axis(k)) - Math.min(...axis(k));
-    assert.ok(Math.abs(Math.min(...axis(2))) < 1e-3 && Math.abs(Math.max(...axis(2)) - 7.07) < 0.01, `${column.units}U strip stands ${Math.max(...axis(2)).toFixed(2)} mm`);
+    assert.ok(Math.abs(Math.min(...axis(2))) < 1e-3 && Math.abs(Math.max(...axis(2)) - 6.87) < 0.01, `${column.units}U strip stands ${Math.max(...axis(2)).toFixed(2)} mm`);
     assert.ok(span(0) <= 256 && span(1) <= 256, `${column.units}U strip spans ${span(0).toFixed(1)} x ${span(1).toFixed(1)} mm`);
   }
   // Another material resizes the strip and upper sleeve. The 4U lower seat follows the printed cap.
