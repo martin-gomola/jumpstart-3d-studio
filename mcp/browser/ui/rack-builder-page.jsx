@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackMove } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackDrop, stackMove, stackOpen } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -102,25 +102,38 @@ function Builder() {
   const blocked = next => next === settings.stack ? "limit" : planFor(next).errors[0] ?? "";
 
   // Stack edits, as the mockup's inspector and Devices card make them.
-  const remove = at => editStack(settings.stack.filter((_, k) => k !== at), Math.max(0, at - 1));
-  const move = (at, step) => { const to = at + step; if (to < 0 || to >= settings.stack.length) return; editStack(stackMove(settings.stack, at, step > 0 ? at + 2 : at - 1), to); };
+  // A removed shelf leaves its slot open; nothing above drops down to fill it.
+  const remove = at => editStack(stackOpen(settings.stack, at), Math.max(0, at - 1));
+  // One step up or down past its neighbour (an open gap included); the top shelf rises half a U into free height.
+  const moved = (at, step) => {
+    const to = at + step, level = plan.levels.find(l => l.at === at);
+    if (to >= 0 && to < settings.stack.length) return stackMove(settings.stack, at, step > 0 ? at + 2 : at - 1);
+    return step > 0 && level && level.z + level.units + 0.5 <= height ? stackDrop(settings.stack, at, level.z + 0.5) : settings.stack;
+  };
+  const move = (at, step) => { const next = moved(at, step), to = next.indexOf(settings.stack[at]); editStack(next, to); return to; };
   const count = id => settings.stack.reduce((n, e) => n + (e.id === id ? (id === "blank" ? 1 : e.devices) : 0), 0);
   const lessOf = id => { const at = settings.stack.map(e => e.id).lastIndexOf(id); if (at < 0) return settings.stack;
     return id !== "blank" && settings.stack[at].devices > 1 ? settings.stack.map((e, k) => k === at ? { ...e, devices: e.devices - 1 } : e) : settings.stack.filter((_, k) => k !== at); };
   const moreOf = id => id === "blank" ? stackAdd(settings.stack, { id: "blank", units: 0.5 }) : stackAdd(settings.stack, { id });
-  // What an empty slot can take, added on top of the stack.
+  // What an empty slot can take: added at `at`, an open gap's place in the stack, or on top.
   const FILL = [
-    { id: "rpi4b", units: .5, name: "2 × Raspberry Pi 4", note: "0.5U stock tray", next: s => { const one = stackAdd(s, { id: "rpi4b" }, { at: s.length }); return one === s ? s : stackAdd(one, { id: "rpi4b" }, { into: s.length }); } },
-    { id: "blank", units: .5, name: "Blank panel", note: "0.5U", next: s => stackAdd(s, { id: "blank", units: .5 }) },
-    { id: "blank", units: 1, name: "Blank panel", note: "1U", next: s => stackAdd(s, { id: "blank", units: 1 }) },
-    ...["flexMini", "lrs75", "macMiniM4", "zboxCI325"].map(id => ({ id, units: DEVICES[id].units, name: SHORT[id], note: `${units(DEVICES[id].units)} · ${NOTE[KIND[id] ?? "device"]}`, next: s => stackAdd(s, { id }, { at: s.length }) })),
+    { id: "rpi4b", units: .5, name: "2 × Raspberry Pi 4", note: "0.5U stock tray", next: (s, at) => { const one = stackAdd(s, { id: "rpi4b" }, { at }); return one === s ? s : stackAdd(one, { id: "rpi4b" }, { into: at }); } },
+    { id: "blank", units: .5, name: "Blank panel", note: "0.5U", next: (s, at) => stackAdd(s, { id: "blank", units: .5 }, { at }) },
+    { id: "blank", units: 1, name: "Blank panel", note: "1U", next: (s, at) => stackAdd(s, { id: "blank", units: 1 }, { at }) },
+    ...["flexMini", "lrs75", "macMiniM4", "zboxCI325"].map(id => ({ id, units: DEVICES[id].units, name: SHORT[id], note: `${units(DEVICES[id].units)} · ${NOTE[KIND[id] ?? "device"]}`, next: (s, at) => stackAdd(s, { id }, { at }) })),
   ];
+  // Filling a gap shrinks it by what went in, so the shelves above stay where they are.
+  const fill = (item, at = settings.stack.length) => {
+    const s = settings.stack, next = item.next(s, at), gap = next[at + 1];
+    if (next === s || at === s.length || gap?.id !== "gap") return next;
+    return gap.units - item.units > 1e-9 ? next.map((e, k) => k === at + 1 ? { ...gap, units: gap.units - item.units } : e) : next.filter((_, k) => k !== at + 1);
+  };
 
   useEffect(() => {
     const keys = event => {
       if (event.target.closest?.("input, textarea")) return;
       // Delete acts on the rack's selection: from the Front view, and not while a button has the focus.
-      if ((event.key === "Delete" || event.key === "Backspace") && view.view === "front" && !event.target.closest?.("button") && entry && entry.kind !== "free") { event.preventDefault(); remove(entry.at); }
+      if ((event.key === "Delete" || event.key === "Backspace") && view.view === "front" && !event.target.closest?.("button") && entry?.at !== undefined) { event.preventDefault(); remove(entry.at); }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") { event.preventDefault(); if (event.shiftKey) redo(); else undo(); }
     };
     document.addEventListener("keydown", keys);
@@ -159,8 +172,10 @@ function Builder() {
       setDragging(false);
       const hit = [...s.rack.querySelectorAll(".hit")].find(h => { const b = h.getBoundingClientRect(); return event.clientY >= b.top && event.clientY <= b.bottom; });
       if (event.type === "pointercancel" || !hit) return;
-      const to = Number(hit.dataset.slot), a = shelves[s.from].at, b = shelves[to].kind === "free" ? settings.stack.length - 1 : shelves[to].at;
-      if (b !== a) editStack(stackMove(settings.stack, a, b > a ? b + 1 : b), b); else ui({ sel: s.from });
+      // Onto an open slot the shelf goes to that height and leaves its own slot open; onto a shelf it swaps in.
+      const to = Number(hit.dataset.slot), a = shelves[s.from].at, b = shelves[to].at;
+      const next = shelves[to].kind === "free" ? stackDrop(settings.stack, a, shelves[to].z) : b !== a ? stackMove(settings.stack, a, b > a ? b + 1 : b) : settings.stack;
+      if (next !== settings.stack) editStack(next, next.indexOf(settings.stack[a])); else ui({ sel: s.from });
       return;
     }
     const d = drag.current; drag.current = null; if (d?.ry2 !== undefined) ui({ rx: d.rx2, ry: d.ry2 }); };
@@ -176,8 +191,8 @@ function Builder() {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(i); }
     if ((event.key === "ArrowUp" || event.key === "ArrowDown") && e.kind !== "free") {
       event.preventDefault();
-      const step = event.key === "ArrowUp" ? 1 : -1, to = e.at + step;
-      if (to >= 0 && to < settings.stack.length) { refocus.current = to; move(e.at, step); }
+      const step = event.key === "ArrowUp" ? 1 : -1;
+      if (moved(e.at, step) !== settings.stack) refocus.current = move(e.at, step);
     }
   };
 
@@ -284,19 +299,20 @@ function Builder() {
                 <div><Act label={solo === sel && is3d ? "Show whole rack" : "View on its own in 3D"} icon="cube" aria-pressed={String(solo === sel && is3d)}
                   onClick={() => solo === sel && is3d ? ui({ solo: null }) : ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
                   <Act label="Remove" icon="bin" onClick={() => { remove(entry.at); ui({ solo: null }); }} /></div>
-                <div><Act label="Move up" icon="up" disabled={entry.at >= settings.stack.length - 1} onClick={() => move(entry.at, 1)} />
-                  <Act label="Move down" icon="down" disabled={entry.at === 0} onClick={() => move(entry.at, -1)} /></div>
+                <div><Act label="Move up" icon="up" disabled={moved(entry.at, 1) === settings.stack} onClick={() => move(entry.at, 1)} />
+                  <Act label="Move down" icon="down" disabled={moved(entry.at, -1) === settings.stack} onClick={() => move(entry.at, -1)} /></div>
               </div>
             </> : <>
               <h2>Empty slot <small>{units(entry.units)}</small></h2>
               <p className="inspect-sub">{entry.z}U to {entry.z + entry.units}U from the floor · fill it with</p>
+              {entry.at !== undefined && <div className="inspect-actions"><div><Act label="Close the gap: shelves above move down" icon="bin" onClick={() => remove(entry.at)} /></div></div>}
               {FILL.map((item, i) => {
-                const next = item.next(settings.stack), why = blocked(next);
+                const next = fill(item, entry.at), why = blocked(next);
                 const need = why === "limit" ? `Max ${DEVICES[item.id]?.limit ?? ""}` : why ? `Needs ${units(item.units)}` : "";
                 return <div key={i} className={need ? "row off" : "row"}><span className="swatch" style={{ background: SWATCH[item.id] }} />
                   <div className="t"><b>{item.name}</b><span>{item.note}</span></div>
                   {need ? <span className="need" title={why === "limit" ? undefined : why}>{need}</span>
-                    : <Act label={`Add ${item.name} ${units(item.units)}`} icon="plus" onClick={() => editStack(next, settings.stack.length)} />}</div>;
+                    : <Act label={`Add ${item.name} ${units(item.units)}`} icon="plus" onClick={() => editStack(next, entry.at ?? settings.stack.length)} />}</div>;
               })}
             </>}
         </div>

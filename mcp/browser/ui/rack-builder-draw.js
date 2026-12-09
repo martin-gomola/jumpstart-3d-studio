@@ -13,15 +13,18 @@ export const NOTE = { psu: "closed face", flex: "window and vent cover", pi: "st
 const nameOf = (id, devices) => id === "rpi4b" ? `${devices} × Raspberry Pi 4` : id === "blank" ? "Blank panel" : SHORT[id] ?? DEVICES[id].name;
 export const units = u => `${u}U`;
 
-// The rack's shelves bottom up, as the drawings and the inspector use them; a short stack ends in a free slot.
+// The rack's shelves bottom up, as the drawings and the inspector use them; open gaps and a short
+// stack's top are free slots, and a gap keeps `at`, its place in the stack.
+const freeSlot = (z, u, at) => ({ kind: "free", ...(at !== undefined ? { at } : {}), z, units: u, name: `${units(u)} free`, note: "click to fill" });
 export function shelvesOf(plan, height) {
   const list = plan.levels.map(level => {
+    if (level.gap) return freeSlot(level.z, level.units, level.at);
     const kind = KIND[level.id] ?? "device";
     return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, mount: level.mount, name: nameOf(level.id, level.devices),
       note: kind === "blank" ? units(level.units) : `${units(level.units)} · ${NOTE[kind]}` };
   });
   const top = plan.levels.reduce((z, level) => Math.max(z, level.z + level.units), 0);
-  if (top < height) list.push({ kind: "free", z: top, units: height - top, name: `${units(height - top)} free`, note: "click to fill" });
+  if (top < height) list.push(freeSlot(top, height - top));
   return list;
 }
 
@@ -142,7 +145,8 @@ export function rackDrawing({ height, shelves, placements, view }) {
     if (entry.kind === "pi") return piTray(z0, entry.devices ?? 2);
     if (entry.kind === "flex") return flexTray(z0);
     if (entry.kind === "device") return deviceTray(z0, entry);
-    // A blank, or the free slot over a short stack: a printed cover panel.
+    if (entry.kind === "free") return "";                       // open: the rack's interior shows
+    // A blank: a printed cover panel.
     return shell(z0, entry.units, () => "", entry.mount);
   }
   // A printed panel, screwed at its top and bottom pads unless it hangs on magnets alone.

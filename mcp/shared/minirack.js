@@ -103,6 +103,8 @@ export const SCREW_FINISH = { silver: { name: "Silver", spec: "stainless A2" }, 
 export const DEFAULT_BACK = { kind: "cables", cables: 1, iec: "switched", lan: 2 };
 // Blank cover panels the user drops between shelves, so devices need not sit right on top of each other.
 export const BLANK_UNITS = [0.5, 1];
+// An empty front slot the user leaves between shelves: `{ id: "gap", units }`, open, no part printed.
+const isGapUnits = units => typeof units === "number" && units > 0 && units <= 6 && Number.isInteger(units * 2);
 
 
 // Outside size of the assembled rack (mm) for a column height in U: the floor under the bottom cap, the
@@ -125,7 +127,18 @@ export function rackStack(counts = {}) {
 // Plain copies: the bundle targets ES2020, before toSpliced, with and findLastIndex.
 const spliced = (list, at, remove, ...add) => { const copy = [...list]; copy.splice(at, remove, ...add); return copy; };
 const lastIndex = (list, test) => { for (let k = list.length - 1; k >= 0; k--) if (test(list[k], k)) return k; return -1; };
-const weight = entry => entry.id === "blank" ? null : DEVICES[entry.id].order;
+const weight = entry => entry.id === "blank" || entry.id === "gap" ? null : DEVICES[entry.id].order;
+const entryUnits = entry => entry.id === "blank" || entry.id === "gap" ? entry.units : DEVICES[entry.id].units;
+// Gaps merged and none left on top, where the free height already is.
+function tidy(stack) {
+  const out = [];
+  for (const entry of stack) {
+    if (entry.id === "gap" && out.at(-1)?.id === "gap") out[out.length - 1] = { id: "gap", units: out.at(-1).units + entry.units };
+    else out.push(entry);
+  }
+  while (out.at(-1)?.id === "gap") out.pop();
+  return out.length === stack.length && out.every((entry, k) => entry === stack[k]) ? stack : out;
+}
 export function stackAdd(stack, item, { at, into } = {}) {
   if (item.id === "blank") return BLANK_UNITS.includes(item.units) ? spliced(stack, at ?? stack.length, 0, { id: "blank", units: item.units }) : stack;
   const device = DEVICES[item.id];
@@ -144,7 +157,27 @@ export function stackRemove(stack, at) {
 export function stackMove(stack, from, to) {
   if (to === from || to === from + 1) return stack;
   const rest = spliced(stack, from, 1);
-  return spliced(rest, to > from ? to - 1 : to, 0, stack[from]);
+  return tidy(spliced(rest, to > from ? to - 1 : to, 0, stack[from]));
+}
+// Take the shelf at `at` out and leave its slot open; taking out a gap closes it.
+export function stackOpen(stack, at) {
+  if (!stack[at]) return stack;
+  return tidy(stack[at].id === "gap" ? spliced(stack, at, 1) : spliced(stack, at, 1, { id: "gap", units: entryUnits(stack[at]) }));
+}
+// Move the entry at `from` so it starts at rack height `z`, leaving an open gap where it was. Unchanged
+// when it would overlap another shelf.
+export function stackDrop(stack, from, z) {
+  const placed = [];
+  let at = 0;
+  stack.forEach((entry, k) => { if (k !== from && entry.id !== "gap") placed.push({ entry, z: at }); at += entryUnits(entry); });
+  const moved = stack[from], top = z + entryUnits(moved);
+  if (!moved || moved.id === "gap" || z < 0 || placed.some(p => p.z < top - 1e-9 && z < p.z + entryUnits(p.entry) - 1e-9)) return stack;
+  placed.push({ entry: moved, z });
+  placed.sort((p, q) => p.z - q.z);
+  const out = [];
+  at = 0;
+  for (const p of placed) { if (p.z - at > 1e-9) out.push({ id: "gap", units: p.z - at }); out.push(p.entry); at = p.z + entryUnits(p.entry); }
+  return tidy(out);
 }
 // Heaviest first again; blanks keep their slots.
 export function stackSorted(stack) {
@@ -164,12 +197,12 @@ export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 
 // when a shelf is one this planner does not know. Unknown or bad options fall back to defaults.
 export function readRackRecipe(input) {
   if (!input || !Array.isArray(input.stack)) return null;
-  const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units)
+  const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : entry?.id === "gap" ? isGapUnits(entry.units)
     : DEVICES[entry?.id] && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= DEVICES[entry.id].perTray;
   if (!input.stack.every(known)) return null;
   const pick = (value, ok, fallback) => ok(value) ? value : fallback;
   return {
-    stack: input.stack.map(entry => entry.id === "blank" ? { id: "blank", units: entry.units, ...(readMount(entry.mount) ? { mount: readMount(entry.mount) } : {}) } : { id: entry.id, devices: entry.devices }),
+    stack: input.stack.map(entry => entry.id === "gap" ? { id: "gap", units: entry.units } : entry.id === "blank" ? { id: "blank", units: entry.units, ...(readMount(entry.mount) ? { mount: readMount(entry.mount) } : {}) } : { id: entry.id, devices: entry.devices }),
     fan: pick(input.fan, v => typeof v === "boolean", true),
     // Only the 4U corner column prints on a 25 x 25 cm bed; the 6U needs a joint between two pieces first.
     columns: "4U",
@@ -241,7 +274,7 @@ export function editWall(runs, i, step, mount) {
 }
 // A printed panel's mount set from outside the Rack builder (the parts manager): a blank's on its stack
 // entry, a wall panel's in its wall's list. `run` is a plan shell; null when it has no mount of its
-// own to set (the port panel, the cover over a short stack's free top, a half-U panel).
+// own to set (the port panel, a half-U panel).
 export function setPanelMount(settings, plan, run, mount) {
   if (!Object.hasOwn(MOUNTS, mount) || run.io || run.units <= 0.5) return null;
   if (run.blank) {
@@ -266,7 +299,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const entries = stack ?? [];
   const valid = entries.map((entry, i) => {
     const device = DEVICES[entry?.id];
-    if (entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : device && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= device.perTray) return true;
+    if (entry?.id === "gap" ? isGapUnits(entry.units) : entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : device && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= device.perTray) return true;
     errors.push(entry?.id === "blank" ? `Blank panel at shelf ${i + 1}: choose ${BLANK_UNITS.join(" or ")}U.` : `Shelf ${i + 1}: unknown device or count.`);
     return false;
   });
@@ -278,6 +311,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   };
   const n = Object.fromEntries(DEVICE_IDS.map(id => [id, count(id)]));
   const levels = (stack ? entries.map((entry, at) => ({ entry, at })).filter((_, i) => valid[i]) : rackStack(n).map((entry, at) => ({ entry, at }))).map(({ entry, at }) => {
+    if (entry.id === "gap") return { id: "gap", at, gap: true, units: entry.units, devices: 0, part: null, generated: null, label: `Open ${entry.units}U` };
     if (entry.id === "blank") return { id: "blank", at, blank: true, units: entry.units, mount: entry.mount ?? DEFAULT_MOUNT, devices: 0, part: null, generated: null, label: `Blank panel ${entry.units}U` };
     const device = DEVICES[entry.id];
     return { id: entry.id, at, units: device.units, devices: entry.devices, part: device.tray ?? null, generated: device.generated ?? null,
@@ -314,7 +348,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   else if (power.supply && power.max > power.supply * 0.9) warnings.push(`Worst case ${power.max.toFixed(0)} W is ${Math.round(power.max / power.supply * 100)} % of the ${power.supply} W rating. Keep bus-powered USB drives off the Pis.`);
   // The supply is the heaviest part and carries the mains lead: on top of lighter shelves it makes the
   // rack top-heavy and runs mains past the boards to the passthrough under it.
-  const supplyLevel = levels.find(level => level.id === "lrs75"), under = supplyLevel && levels.filter(level => !level.blank && level.z < supplyLevel.z);
+  const supplyLevel = levels.find(level => level.id === "lrs75"), under = supplyLevel && levels.filter(level => !level.blank && !level.gap && level.z < supplyLevel.z);
   const orderWarning = under?.length ? `The LRS-75-5 supply sits above ${under.length} lighter ${under.length > 1 ? "shelves" : "shelf"}. Put it on the bottom shelf: it is the heaviest part, and its mains lead then stays away from the boards.` : null;
   if (orderWarning) warnings.push(orderWarning);
   if (power.supply) warnings.push("Set the LRS-75-5 V.ADJ trimmer to 5.1–5.2 V under load and use at least 18 AWG for the 5 V trunk.");
@@ -323,6 +357,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const placements = [], generated = new Map();
   const place = (file, side, z, units) => placements.push({ file, side, z, units });
   for (const level of levels) {
+    if (level.gap) continue;
     if (level.blank) { place(null, "front", level.z, level.units); Object.assign(placements.at(-1), { shell: "solid", blank: true, at: level.at, mount: level.mount }); }
     else if (level.part) place(level.part, "front", level.z, level.units);
     else { generated.set(level.id, (generated.get(level.id) || 0) + 1); place(null, "front", level.z, level.units); placements.at(-1).generated = level.id; }
@@ -338,13 +373,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     if (cableLevel && sockets) { place(null, "back", cableLevel.z, 1); Object.assign(placements.at(-1), { shell: "solid", io: sockets, mount: "both" }); }
     const external = levels.filter(level => DEVICES[level.id]?.external).map(level => DEVICES[level.id].name);
     if (cableLevel && !ports && external.length) warnings.push(`No cable passthrough on the back: ${external.join(", ")} need${external.length > 1 ? "" : "s"} its own lead out of the rack.`);
-    // Front slots no shelf takes (a short stack's top) get a printed cover panel each.
-    const front = placements.filter(entry => entry.side === "front").sort((p, q) => p.z - q.z);
-    let top = 0;
-    for (const span of [...front, { z: height, units: 0 }]) {
-      if (span.z - top > 1e-9) { place(null, "front", top, span.z - top); Object.assign(placements.at(-1), { shell: "solid", blank: true, mount: DEFAULT_MOUNT }); }
-      top = Math.max(top, span.z + span.units);
-    }
+    // Front slots no shelf takes stay open: a cover is the user's pick, a blank in the stack.
     // Each wall's panels fill the spans the port panel leaves; a list that no longer fits (the
     // stack moved the supply) falls back to one panel per span, keeping the first panel's mount.
     for (const side of WALL_SIDES) {
@@ -798,16 +827,30 @@ export function notchCoverPlan(id, clearance = TRAY_FIT, { prefix = "", offset =
 // A 2.5 mm leg clears that arc everywhere (it reaches 2 mm along the diagonal). The cut is square
 // to the face, so a plate printed face down only gets a short straight wall on the bed.
 export const CHAMFER = 2.5;
+// A side shell held by magnets has nothing to pull on, so mid-way along its bottom and top edges it
+// has a finger notch through the whole plate: half a flat hex, `width` wide at the edge, `depth` in,
+// like the cable notches. A fingertip goes in, hooks behind the plate and peels it off the magnets.
+// Cut square to the face, so it prints as vertical walls and leaves the bed face flat; the plate keeps
+// its full 4 mm in a lip 6 lines wide round it, like the rim.
+// One on each edge, so the shell reads the same either way up and opens from whichever end is free.
+export const GRIP = { width: 18, depth: 9 * Math.sqrt(3) / 2, sides: ["left", "right"] };
+// The notch outline at edge height `z`, going `into` the plate (+1 up, -1 down), from `out` past the edge.
+function gripNotch(z, into, out) {
+  const g = GRIP.width / 2, t = g - GRIP.depth / Math.sqrt(3), deep = z + into * GRIP.depth;
+  return [[g, z - into * out], [g, z], [t, deep], [-t, deep], [-g, z], [-g, z - into * out]];
+}
 // One sketch per wall: a comb outside the plates, a bar under them, and a 45 degree tooth into the
 // corners at every plate boundary in `bounds` (rack z). Extruded through the wall's thickness, so a
 // whole wall costs one feature and no primitive. `offset` moves the wall the way a plan's own offset does.
-function wallChamfer(id, angle, bounds, offset = [0, 0, 0]) {
+function wallChamfer(id, angle, bounds, offset = [0, 0, 0], grip = false) {
   const e = SHELL.width / 2, c = CHAMFER, d = 0.5, z = [...new Set(bounds)].sort((a, b) => a - b), reach = c + d;
   const teeth = side => (side > 0 ? [...z].reverse() : z).flatMap(at => side > 0
     ? [[e + d, at + reach], [e - c, at], [e + d, at - reach]]
     : [[-e - d, at - reach], [-e + c, at], [-e - d, at + reach]]);
   const top = z.at(-1) + reach, out = e + 10, bottom = z[0] - reach - 10;
-  const points = [[out, bottom], [out, top], ...teeth(1), ...teeth(-1), [-out, top], [-out, bottom]];
+  // The grip notch rises from the bar under the plates into the lowest one, between the corner teeth.
+  const notch = grip ? gripNotch(z[0], 1, reach) : [];
+  const points = [[out, bottom], [out, top], ...teeth(1), ...notch, ...teeth(-1), [-out, top], [-out, bottom]];
   return wallSketch(id, angle, points, FRAME.panel / 2, FRAME.panel + 2, offset);
 }
 // A polygon on a wall, `depth` in from its outer face, extruded `thickness` centred there. Both XZ
@@ -1051,6 +1094,9 @@ function recessOutline(bottom, top, pads, bites = [], low = [], pad = PLATE.pad)
 export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [], chamfer = true, magnet: size } = {}) {
   const magnet = magnetSpec(size);
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
+  // shortcut: the assembled rack (chamfer: false) cuts one chamfer per wall and shows no grip notch;
+  // pass each shell's bottom to that wall's chamfer if the rack view must show them.
+  const grip = chamfer && GRIP.sides.includes(run.side), gripLip = [0, GRIP.width / 2 + lines(6), GRIP.depth + lines(6)];
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const at = ([x, y], z) => { const [tx, ty] = turn([x, y], angle); return [tx + offset[0], ty + offset[1], z + offset[2]]; };
@@ -1064,7 +1110,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   if (recess) {
     // From the field's back face to 1 mm past the inner face, so no skin is left on it.
     const pads = [middle - up, middle + up, ...magnetLevels(run.z, run.units).map(slot)];
-    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, bites, run.ports ? cableBites(run.ports) : [], padFor(magnet)), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
+    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, [...bites, ...(grip ? [gripLip] : [])], [...(run.ports ? cableBites(run.ports) : []), ...(grip ? [gripLip] : [])], padFor(magnet)), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
     sketches.push(cut.sketch); features.push(cut.feature);
     operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
   }
@@ -1106,9 +1152,16 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     layout: { type: "points", points: rows.flatMap(b => [[-across, b], [across, b]]), up: "+z" }, hole: SCREW_SINK });
   // The assembly passes chamfer: false and cuts every part of a wall with that wall's one chamfer.
   if (!chamfer) return { name: `Microlab panel · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches, features };
-  const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset);
+  const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset, grip);
   operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
-  return { name: `Microlab panel · ${run.side} ${run.units}U${run.io ? " sockets" : ""}`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches: [...sketches, corners.sketch], features: [...features, corners.feature] };
+  sketches.push(corners.sketch); features.push(corners.feature);
+  // The chamfer's comb is open over the plates, so the top notch is its own cut.
+  if (grip) {
+    const cut = wallSketch(`${prefix}grip-top`, angle, gripNotch(slot(run.z + run.units), -1, 1), FRAME.panel / 2, FRAME.panel + 2, offset);
+    sketches.push(cut.sketch); features.push(cut.feature);
+    operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
+  }
+  return { name: `Microlab panel · ${run.side} ${run.units}U${run.io ? " sockets" : ""}`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches, features };
 }
 
 // Wall screws are M3 countersunk (ISO 10642 / DIN 7991, head 6 mm nominal, 90 degrees), sunk from
@@ -1580,7 +1633,9 @@ export function printFit(kind = "slide") {
 // head against overprinting. It was 0.6 from one measurement (4.00 for 3.40), but that drew the head
 // 2.5 mm wide for a 3.0 mm key, so nothing could slide in. Back at 0: measure the printed groove before
 // compensating again.
-export const STRIP = { get clearance() { return printFit(); }, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
+// `play`: extra per side on the printed strip only, the groove keeps `clearance`. At 0.1 mm per side
+// in all the 4U strip would not go into a printed column (2026-12-08); 0.3 per side, 0.6 mm in all.
+export const STRIP = { get clearance() { return printFit(); }, play: 0.2, headGrowth: 0, neck: 2, head: 3, neckDepth: 2.8, flareDepth: 3.6, depth: 4.6 };
 const COLUMN_FACE = -(FRAME.columnCentre + 10); // the column's outer faces, -101.8 for the (-X, -Y) corner
 // Dovetail outline in rack XY for the (-X, -Y) corner, every edge moved out by `grow`: a true
 // offset, so the slanted flanks keep the full clearance too, not just the flats.
@@ -1640,7 +1695,7 @@ export function cornerStripPlan({ prefix = "", bottom = FRAME.capHeight, length,
 // degrees about Z, corner to corner on the X2D's 256 mm plate.
 export function cornerStripPrintPlan(units) {
   const bottom = FRAME.capHeight, length = FRAME.slotBase + units * MICROLAB.unit + FRAME.capGap - bottom;
-  const plan = cornerStripPlan({ bottom, length });
+  const plan = cornerStripPlan({ bottom, length, clearance: STRIP.clearance + STRIP.play });
   const move = (position, rotation = [0, 0, 0]) => ({ id: `place-strip-${plan.operations.length}`, type: "transform", target: "strip", position, rotation, relative: true });
   plan.operations = [];
   // Bevel face down, as in calibrationPlan: a quarter turn about Z, then about X, then onto the bed.
@@ -2332,7 +2387,7 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
   };
   let n = 0;
   for (const level of plan.levels) {
-    if (level.blank) continue;
+    if (level.blank || level.gap) continue;
     const device = DEVICES[level.id], name = `${device.name} (size dummy)`;
     if (level.generated) {
       const front = STARTER_TRAY.front + TRAY_WALL + clearance;
