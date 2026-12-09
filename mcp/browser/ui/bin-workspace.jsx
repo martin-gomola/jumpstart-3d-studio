@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { matrixForTransform } from "../plans/plan-geometry.js";
 import { numberValid } from "./field-text.js";
-import { Labelled, MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress, SidebarRail, SidebarToggle } from "./controls.jsx";
+import { Labelled, LivePreview, MagnetControls, NumberField, WallControls, LabelWallControl, PreviewProgress, SidebarRail, SidebarToggle } from "./controls.jsx";
 import { FingerScoopControl, PartDividerPositions, ThicknessFields } from "./part-options.jsx";
 import { createPartPlanner, PART_LIMITS, partFit, partReady, partState, partSummary, templatePlan } from "./part-planner.js";
 
@@ -33,28 +33,6 @@ function binPlacement(baseplate, bin, column, row) {
     position: [matrix[12] + matrix[0] * x + matrix[4] * y, matrix[13] + matrix[1] * x + matrix[5] * y, matrix[14] + grid.baseplatePlacementZ],
     rotation: [0, 0, angle],
   };
-}
-
-function LiveBin({ preview, createPreviewView, camera, baseplateId }) {
-  const container = useRef(null), viewer = useRef(null);
-  const [fallback, setFallback] = useState(false);
-  useLayoutEffect(() => {
-    try {
-      const view = createPreviewView(preview.previewId, baseplateId, camera, viewer.current);
-      if (!viewer.current) container.current.append(view.element);
-      viewer.current = view;
-      setFallback(false);
-    } catch {
-      viewer.current?.dispose();
-      viewer.current = null;
-      setFallback(true);
-    }
-  }, [preview.previewId, baseplateId, camera, createPreviewView]);
-  useLayoutEffect(() => () => { viewer.current?.dispose(); viewer.current = null; }, []);
-  return <>
-    <div ref={container} className="ai-preview-content" />
-    {fallback && <p className="ai-template-note" role="status">The interactive 3D view is unavailable.</p>}
-  </>;
 }
 
 export function BinWorkspace({ active, hidden, printArea, request, subscribe, getDocument, getRevision, createPreviewView }) {
@@ -185,7 +163,7 @@ export function BinWorkspace({ active, hidden, printArea, request, subscribe, ge
             showEmptyPlan quiet onCommit={value => { planner.setDividerPositions(value); setNotice(null); }} />
         </div>
         <div className="bin-model" hidden={view !== "3d"}>
-          {active && shown && <LiveBin preview={shown.preview} createPreviewView={createPreviewView}
+          {active && shown && <LivePreview preview={shown.preview} createPreviewView={createPreviewView}
             camera={camera.current} baseplateId={shown.baseplateId} />}
         </div>
       </div>

@@ -419,8 +419,8 @@
 .drawer-resize { inline-size: min(30%, var(--ai-status-target)); block-size: min(40%, var(--ai-status-target)); }
 @container drawer-workspace (min-width: 52rem) {
   .sidebar-toggle { display: inline-flex; }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace).single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace) .drawer-work-area {
+  .single-stage-workbench { display: flex; flex: 1; flex-direction: column; overflow: hidden; }
+  .single-stage-workbench .drawer-work-area {
     flex: 1 1 0; min-block-size: 0;
     grid-template-columns: minmax(0,1fr) minmax(var(--ai-status-sidebarMin), var(--ai-status-sidebarShare));
     grid-template-rows: minmax(0,1fr);
@@ -451,6 +451,14 @@
   .printer-settings .printer-stage { min-block-size: 0; container-type: size; }
   .printer-stage .ai-dimension-guide svg { max-block-size: min(60cqh, var(--ai-status-templatePreviewHeight)); }
 }
+.fan-adapter-drawings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: center;
+  justify-items: center;
+}
+.fan-adapter-drawings svg { inline-size: 100%; max-inline-size: 22rem; color: var(--accent); }
+.fan-adapter-drawings text { fill: var(--ink); text-anchor: middle; font-size: 11px; }
 @container drawer-workspace (width < 52rem) {
   .bin-toolbar-end:not(:has(> :not(.sidebar-toggle))) { display: none; }
   .drawer-work-area[data-setup="true"] > .drawer-sidebar { grid-row: 1; }
@@ -469,6 +477,10 @@
   .drawer-stage .ai-preview-canvas { min-block-size: 5rem; }
   .drawer-sidebar :is(.drawer-section,button,input,summary,[tabindex]) { scroll-margin-block-start: calc(clamp(9rem, 30dvh, 16rem) + var(--ai-status-panelGap)); }
   .drawer-work-area[data-setup="true"] .drawer-sidebar :is(.drawer-section,button,input,summary,[tabindex]) { scroll-margin-block-start: var(--ai-status-gap); }
+  .fan-adapter-workspace .drawer-sidebar { grid-row: 1; }
+  .fan-adapter-workspace .drawer-work-area > .drawer-stage:has(.fan-adapter-drawings) { position: static; block-size: auto; }
+  .fan-adapter-drawings svg { max-inline-size: 16rem; }
+  .fan-adapter-workspace .drawer-sidebar :is(.drawer-section,button,input) { scroll-margin-block-start: var(--ai-status-gap); }
   .printer-stage {
     position: sticky; inset-block-start: 0; z-index: 2;
     block-size: clamp(9rem, 30dvh, 16rem); min-block-size: 0; box-sizing: border-box;

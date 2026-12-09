@@ -9,12 +9,13 @@ import { useInvalidMarks } from "./part-form.jsx";
 import { DrawerPlanner } from "./drawer-panel.jsx";
 import { BinWorkspace } from "./bin-workspace.jsx";
 import { RackWorkspace } from "./rack-workspace.jsx";
+import { FanAdapterWorkspace } from "./fan-adapter-workspace.jsx";
 import { Labelled, NumberField, DimensionGuide, SidebarToggle, revealInvalid } from "./controls.jsx";
 import { iconLabel } from "./pictograms.js";
 
-const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["settings", "Printer & settings", "gear"]];
-const HEADINGS = { drawer: "Drawer layout", bin: "Standalone bin", rack: "Mini rack", settings: "Printer & settings" };
-const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", settings: "Printer" };
+const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["fan", "Fan adapter", "pipe"], ["settings", "Printer & settings", "gear"]];
+const HEADINGS = Object.fromEntries(MODES.map(([key, title]) => [key, title]));
+const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", fan: "Fan adapter", settings: "Printer" };
 const PRINTER_FIELDS = [["width", "Print width (mm)", 1, 2000], ["depth", "Print depth (mm)", 1, 2000], ["height", "Print height (mm)", 1, 2000], ["edgeMargin", "Reserve per bed edge (mm)", 0, 20]];
 const BIN_LIMITS = { columns: { min: 1, max: GRIDFINITY_LIMITS.columns, step: 1 }, rows: { min: 1, max: GRIDFINITY_LIMITS.rows, step: 1 } };
 
@@ -91,12 +92,13 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
     return () => media.removeEventListener("change", update);
   }, []);
   const desktopContext = document.getElementById("ai-workspace-context");
-  return <section className="ai-generator" aria-label="Gridfinity">
+  return <section className="ai-generator" aria-label="Maker templates">
     <WorkflowHeader className="ai-generator-header--mobile" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={wideHeader} />
     {desktopContext && createPortal(<WorkflowHeader className="ai-generator-header--desktop" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={!wideHeader} />, desktopContext)}
     <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
     <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
     <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} getDocument={binServices.getDocument} subscribe={binServices.subscribe} createPreviewView={createPreviewView} />
+    <FanAdapterWorkspace active={active && mode === "fan"} hidden={mode !== "fan"} printArea={drawer.getPrintArea()} {...binServices} />
     <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
   </section>;
 }
@@ -104,7 +106,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
 function WorkflowHeader({ className, title, mode, drawerBusy, choose, hidden }) {
   return <div className={`ai-generator-header ${className}`} hidden={hidden}>
     <div className="ai-workflow-heading"><h3 id={!hidden ? "ai-gridfinity-title" : undefined}>{title}</h3></div>
-    <div className="ai-template-mode" role="group" aria-label="Gridfinity workflow">
+    <div className="ai-template-mode" role="group" aria-label="Maker workflow">
       {MODES.map(([key, text, icon]) => <button key={key} type="button" className={`ai-with-pictogram${key === "settings" ? " ai-settings-link" : ""}`}
         aria-label={text} aria-pressed={String(mode === key)} data-workspace-view={key} disabled={drawerBusy} onClick={() => choose(key)}>
         <Labelled icon={icon}><span className="ai-mode-label">{text}</span><span className="ai-mode-short-label">{MOBILE_LABELS[key]}</span></Labelled>
