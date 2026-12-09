@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellPlan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
+import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GRIP, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellFootprint, shellPlan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
@@ -436,6 +436,29 @@ test("generated trays build as one connected solid on the Microlab starter tray"
       const removed = base.volume - cut.volume;
       assert.ok(removed > 50 && removed < 300, `angle ${angle} removed ${removed} mm3`);
     }
+    // A side shell's grip: a notch through the plate mid-way along its bottom and top edges, half a
+    // flat hex 18 mm wide at the edge, its flanks at 60 degrees, 7.8 mm in. A front panel has none.
+    const across = (plan, z) => {
+      const compiled = buildModelPlan({ id: "grip", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, plan);
+      const body = compiled.document.bodies.find(entry => entry.id === compiled.createdBodyIds[0]);
+      const [result] = kernel.buildBodies([{ id: `grip-${Math.random()}`, rev: Math.random().toString(), node: kernel.resolveNode(body.node, compiled.document) }]);
+      assert.equal(result.ok, true, result.error);
+      assert.equal(inspectTriangleMesh(result.mesh).disconnectedComponents, 1);
+      // Body-local: the plate runs along x from z 0, its outer 1.6 mm field at y -2 to -0.4.
+      return sampleSolidIntervals(result.mesh, { axis: "x", point: [0, -1, z] }).intervals;
+    };
+    for (const angle of [0, -90]) {
+      const side = shellPlan({ ...run, side: "right" }, ids, { angle }), h = shellFootprint(run);
+      // 1 mm in from each edge, which stands 0.025 mm inside its slot line, where the notch is drawn.
+      for (const [z, edge] of [[1, "bottom"], [h - 1, "top"]]) {
+        const cut = across(side, z);
+        assert.equal(cut.length, 2, `angle ${angle} notch splits the ${edge} edge`);
+        const gap = cut[1][0] - cut[0][1], expected = GRIP.width - 2 * 1.025 / Math.sqrt(3);
+        assert.ok(Math.abs(gap - expected) < 0.1 && Math.abs(cut[0][1] + cut[1][0]) < 0.05, `angle ${angle} ${edge} notch ${gap} mm wide, expected ${expected}`);
+      }
+      for (const z of [GRIP.depth + 0.5, h - GRIP.depth - 0.5]) assert.equal(across(side, z).length, 1, `angle ${angle} notch stops ${GRIP.depth} mm in`);
+    }
+    assert.equal(across(shellPlan({ ...run, side: "front" }, ids), 1).length, 1, "a front panel has no notch");
   }
 
   // The cable panel: hex notches cut through the top edge, so a moulded plug can pass.
@@ -1225,7 +1248,8 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   // and the pads sit on the column (81.8 to 101.8 mm out) with wall left round the magnet pocket.
   const side = shellPlan(left, ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
   assert.equal(side.features.find(f => f.id === "recess").distance, FRAME_PANEL - PLATE.field + 1);
-  const inner = outline.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  // Past the grip notch's lip, which keeps the full plate round the notch mid-way along the bottom edge.
+  const inner = outline.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - 0.01);
   assert.ok(inner.every(([a]) => a >= 81.8 && a <= 89.3 - MAGNET.hole / 2 - lines(6) + 1e-9), `pad edges ${[...new Set(inner.map(p => p[0]))]}`);
   // Every magnet and both screws on each edge sit in a pad; pads closer than a wall merge.
   const spans = []; for (let i = 0; i < inner.length; i += 2) spans.push([inner[i][1], inner[i + 1][1]].sort((p, q) => p - q));
@@ -1274,7 +1298,7 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   // A Ø6 × 2 rack: wider, deeper pockets in shell and column, wider pads, and the Ø6 magnet on the list.
   const big = shellPlan(left, ids, { angle: -90, magnet: "d6" });
   assert.deepEqual(big.operations.find(op => op.id === "magnet-pockets").hole, { diameter: 6.2, depth: 2.1 });
-  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > 0 && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - 0.01);
   assert.ok(bigPads.every(([a]) => a >= 81.8 && a <= 89.3 - 6.2 / 2 - lines(6) + 1e-9), `d6 pad edges ${bigPads}`);
   assert.equal(readRackRecipe({ stack: [], magnet: "d6" }).magnet, "d6");
   assert.equal(readRackRecipe({ stack: [], magnet: "d9" }).magnet, "d4");

@@ -1,6 +1,6 @@
 {
   "name": "jumpstart-3d",
-  "version": "0.1.55",
+  "version": "0.1.56",
   "description": "Create and revise local CAD models with JumpStart MCP and its modeling and editing skills.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

@@ -827,16 +827,30 @@ export function notchCoverPlan(id, clearance = TRAY_FIT, { prefix = "", offset =
 // A 2.5 mm leg clears that arc everywhere (it reaches 2 mm along the diagonal). The cut is square
 // to the face, so a plate printed face down only gets a short straight wall on the bed.
 export const CHAMFER = 2.5;
+// A side shell held by magnets has nothing to pull on, so mid-way along its bottom and top edges it
+// has a finger notch through the whole plate: half a flat hex, `width` wide at the edge, `depth` in,
+// like the cable notches. A fingertip goes in, hooks behind the plate and peels it off the magnets.
+// Cut square to the face, so it prints as vertical walls and leaves the bed face flat; the plate keeps
+// its full 4 mm in a lip 6 lines wide round it, like the rim.
+// One on each edge, so the shell reads the same either way up and opens from whichever end is free.
+export const GRIP = { width: 18, depth: 9 * Math.sqrt(3) / 2, sides: ["left", "right"] };
+// The notch outline at edge height `z`, going `into` the plate (+1 up, -1 down), from `out` past the edge.
+function gripNotch(z, into, out) {
+  const g = GRIP.width / 2, t = g - GRIP.depth / Math.sqrt(3), deep = z + into * GRIP.depth;
+  return [[g, z - into * out], [g, z], [t, deep], [-t, deep], [-g, z], [-g, z - into * out]];
+}
 // One sketch per wall: a comb outside the plates, a bar under them, and a 45 degree tooth into the
 // corners at every plate boundary in `bounds` (rack z). Extruded through the wall's thickness, so a
 // whole wall costs one feature and no primitive. `offset` moves the wall the way a plan's own offset does.
-function wallChamfer(id, angle, bounds, offset = [0, 0, 0]) {
+function wallChamfer(id, angle, bounds, offset = [0, 0, 0], grip = false) {
   const e = SHELL.width / 2, c = CHAMFER, d = 0.5, z = [...new Set(bounds)].sort((a, b) => a - b), reach = c + d;
   const teeth = side => (side > 0 ? [...z].reverse() : z).flatMap(at => side > 0
     ? [[e + d, at + reach], [e - c, at], [e + d, at - reach]]
     : [[-e - d, at - reach], [-e + c, at], [-e - d, at + reach]]);
   const top = z.at(-1) + reach, out = e + 10, bottom = z[0] - reach - 10;
-  const points = [[out, bottom], [out, top], ...teeth(1), ...teeth(-1), [-out, top], [-out, bottom]];
+  // The grip notch rises from the bar under the plates into the lowest one, between the corner teeth.
+  const notch = grip ? gripNotch(z[0], 1, reach) : [];
+  const points = [[out, bottom], [out, top], ...teeth(1), ...notch, ...teeth(-1), [-out, top], [-out, bottom]];
   return wallSketch(id, angle, points, FRAME.panel / 2, FRAME.panel + 2, offset);
 }
 // A polygon on a wall, `depth` in from its outer face, extruded `thickness` centred there. Both XZ
@@ -1080,6 +1094,9 @@ function recessOutline(bottom, top, pads, bites = [], low = [], pad = PLATE.pad)
 export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [], chamfer = true, magnet: size } = {}) {
   const magnet = magnetSpec(size);
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
+  // shortcut: the assembled rack (chamfer: false) cuts one chamfer per wall and shows no grip notch;
+  // pass each shell's bottom to that wall's chamfer if the rack view must show them.
+  const grip = chamfer && GRIP.sides.includes(run.side), gripLip = [0, GRIP.width / 2 + lines(6), GRIP.depth + lines(6)];
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const at = ([x, y], z) => { const [tx, ty] = turn([x, y], angle); return [tx + offset[0], ty + offset[1], z + offset[2]]; };
@@ -1093,7 +1110,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   if (recess) {
     // From the field's back face to 1 mm past the inner face, so no skin is left on it.
     const pads = [middle - up, middle + up, ...magnetLevels(run.z, run.units).map(slot)];
-    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, bites, run.ports ? cableBites(run.ports) : [], padFor(magnet)), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
+    const cut = wallSketch(`${prefix}recess`, angle, recessOutline(bottom, top, pads, [...bites, ...(grip ? [gripLip] : [])], [...(run.ports ? cableBites(run.ports) : []), ...(grip ? [gripLip] : [])], padFor(magnet)), PLATE.field + (FRAME.panel - PLATE.field + 1) / 2, FRAME.panel - PLATE.field + 1, offset);
     sketches.push(cut.sketch); features.push(cut.feature);
     operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
   }
@@ -1135,9 +1152,16 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
     layout: { type: "points", points: rows.flatMap(b => [[-across, b], [across, b]]), up: "+z" }, hole: SCREW_SINK });
   // The assembly passes chamfer: false and cuts every part of a wall with that wall's one chamfer.
   if (!chamfer) return { name: `Microlab panel · ${run.side} ${run.units}U`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches, features };
-  const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset);
+  const corners = wallChamfer(`${prefix}chamfer`, angle, [slot(run.z), slot(run.z + run.units)], offset, grip);
   operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
-  return { name: `Microlab panel · ${run.side} ${run.units}U${run.io ? " sockets" : ""}`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches: [...sketches, corners.sketch], features: [...features, corners.feature] };
+  sketches.push(corners.sketch); features.push(corners.feature);
+  // The chamfer's comb is open over the plates, so the top notch is its own cut.
+  if (grip) {
+    const cut = wallSketch(`${prefix}grip-top`, angle, gripNotch(slot(run.z + run.units), -1, 1), FRAME.panel / 2, FRAME.panel + 2, offset);
+    sketches.push(cut.sketch); features.push(cut.feature);
+    operations.push({ id: `cut-${cut.id}`, type: "combine", target, tool: cut.id, operation: "cut" });
+  }
+  return { name: `Microlab panel · ${run.side} ${run.units}U${run.io ? " sockets" : ""}`.slice(0, 80), mode: "advanced", source: source("shellPlan"), primitives, operations, sketches, features };
 }
 
 // Wall screws are M3 countersunk (ISO 10642 / DIN 7991, head 6 mm nominal, 90 degrees), sunk from
