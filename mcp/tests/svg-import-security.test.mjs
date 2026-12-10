@@ -1,28 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizeSVGTree } from '../../src/importers.js';
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const element = (name, attrs = {}, children = [], namespaceURI = SVG_NS) => ({
-  nodeType: 1,
-  localName: name,
-  namespaceURI,
-  attributes: Object.entries(attrs).map(([attrName, value]) => ({ name: attrName, value })),
-  children,
-});
+import { parseSVGTree } from '../../src/importers.js';
 
 test('SVG import keeps only supported geometry and inert geometry attributes', () => {
-  const tree = sanitizeSVGTree(element('svg', {
-    width: '20mm', viewBox: '0 0 20 20', onload: 'run()', style: 'background:url(https://example.invalid/x)',
-  }, [
-    element('script', {}, [element('path', { d: 'M0 0 L20 20' })]),
-    element('foreignObject', {}, [element('div', {}, [])]),
-    element('g', { transform: 'translate(1 2)', onclick: 'run()' }, [
-      element('path', { d: 'M0 0 L10 10', fill: 'red', 'xlink:href': 'javascript:run()' }),
-      element('image', { href: 'https://example.invalid/image.svg' }),
-      element('path', { d: 'M1 1 L2 2' }, [], 'http://www.w3.org/1999/xhtml'),
-    ]),
-  ]));
+  const tree = parseSVGTree(`<?xml version="1.0"?>
+    <svg xmlns="http://www.w3.org/2000/svg" width="20mm" viewBox="0 0 20 20" onload="run()" style="background:url(https://example.invalid/x)">
+      <script><path d="M0 0 L20 20"/></script>
+      <foreignObject><div><path d="M0 0 L20 20"/></div></foreignObject>
+      <g transform="translate(1 2)" onclick="run()">
+        <path d="M0 0 L10 10" fill="red" xlink:href="javascript:run()"/>
+        <image href="https://example.invalid/image.svg"/>
+        <path xmlns="http://www.w3.org/1999/xhtml" d="M1 1 L2 2"/>
+      </g>
+    </svg>`);
 
   assert.equal(tree.tag, 'svg');
   assert.deepEqual(Object.keys(tree.attrs), ['width', 'viewBox']);
@@ -35,6 +25,8 @@ test('SVG import keeps only supported geometry and inert geometry attributes', (
 });
 
 test('SVG import rejects non-SVG roots and foreign namespaces', () => {
-  assert.equal(sanitizeSVGTree(element('html')), null);
-  assert.equal(sanitizeSVGTree(element('svg', {}, [], 'http://www.w3.org/1999/xhtml')), null);
+  assert.throws(() => parseSVGTree('<html/>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('<svg xmlns="http://www.w3.org/1999/xhtml"/>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('<!DOCTYPE svg [<!ENTITY x "boom">]><svg/>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('<svg><g></svg>'), /doesn't look like an SVG/);
 });

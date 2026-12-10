@@ -7,17 +7,95 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const SVG_TAGS = new Set(["svg", "g", "a", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]);
 const SVG_ATTRS = new Set(["viewBox", "width", "height", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "points", "d", "transform"]);
 
-// Rebuild only the geometry subset used below; parsed markup never enters the live document.
-export function sanitizeSVGTree(root) {
-  if (!root || root.localName?.toLowerCase() !== "svg" || (root.namespaceURI && root.namespaceURI !== SVG_NS)) return null;
-  const copy = (node) => {
-    const tag = node.localName?.toLowerCase();
-    if (node.nodeType !== 1 || !SVG_TAGS.has(tag) || (node.namespaceURI && node.namespaceURI !== SVG_NS)) return null;
-    const attrs = Object.create(null);
-    for (const attr of node.attributes) if (SVG_ATTRS.has(attr.name)) attrs[attr.name] = attr.value;
-    return { tag, attrs, children: [...node.children].map(copy).filter(Boolean) };
+function svgEntities(value) {
+  let out = "";
+  for (let i = 0; i < value.length;) {
+    if (value[i] !== "&") { if (value[i] === "<") throw new Error("That file doesn't look like an SVG drawing."); out += value[i++]; continue; }
+    const end = value.indexOf(";", i + 1);
+    if (end < 0) throw new Error("That file doesn't look like an SVG drawing.");
+    const name = value.slice(i + 1, end);
+    const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+    if (Object.hasOwn(named, name)) out += named[name];
+    else if (/^#\d+$/.test(name) || /^#x[0-9a-f]+$/i.test(name)) {
+      const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      if (!(code === 9 || code === 10 || code === 13 || (code >= 0x20 && code <= 0xd7ff) || (code >= 0xe000 && code <= 0xfffd) || (code >= 0x10000 && code <= 0x10ffff))) throw new Error("That file doesn't look like an SVG drawing.");
+      out += String.fromCodePoint(code);
+    } else throw new Error("That file doesn't look like an SVG drawing.");
+    i = end + 1;
+  }
+  return out;
+}
+
+// Parse only XML structure and keep the geometry subset used below; file text never enters a DOM parser.
+export function parseSVGTree(text) {
+  if (typeof text !== "string") throw new Error("That file doesn't look like an SVG drawing.");
+  let at = text.charCodeAt(0) === 0xfeff ? 1 : 0, root = null, rootClosed = false;
+  const stack = [];
+  const invalid = () => { throw new Error("That file doesn't look like an SVG drawing."); };
+  const spaces = () => { while (/\s/.test(text[at] || "")) at++; };
+  const name = () => {
+    const start = at;
+    while (/[A-Za-z0-9_.:-]/.test(text[at] || "")) at++;
+    const result = text.slice(start, at);
+    if (!/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(result)) invalid();
+    return result;
   };
-  return copy(root);
+  const until = (marker) => { const end = text.indexOf(marker, at); if (end < 0) invalid(); at = end + marker.length; };
+  while (at < text.length) {
+    if (text[at] !== "<") { const end = text.indexOf("<", at); const content = text.slice(at, end < 0 ? text.length : end); if (rootClosed && content.trim()) invalid(); at = end < 0 ? text.length : end; continue; }
+    if (text.startsWith("<!--", at)) { at += 4; until("-->"); continue; }
+    if (text.startsWith("<![CDATA[", at)) { if (!stack.length || rootClosed) invalid(); at += 9; until("]]>"); continue; }
+    if (text.startsWith("<?", at)) { at += 2; until("?>"); continue; }
+    if (text.startsWith("<!", at)) invalid(); // no DTDs or entity declarations
+    at++;
+    if (text[at] === "/") {
+      at++;
+      const closing = name(); spaces();
+      if (text[at++] !== ">" || !stack.length || stack.at(-1).name !== closing) invalid();
+      stack.pop();
+      if (!stack.length) rootClosed = true;
+      continue;
+    }
+    const tagName = name();
+    if (tagName.includes(":")) invalid();
+    const attrs = new Map();
+    let selfClosing = false;
+    while (at < text.length) {
+      spaces();
+      if (text.startsWith("/>", at)) { at += 2; selfClosing = true; break; }
+      if (text[at] === ">") { at++; break; }
+      const key = name();
+      if (attrs.has(key)) invalid();
+      spaces();
+      if (text[at++] !== "=") invalid();
+      spaces();
+      const quote = text[at++];
+      if (quote !== '"' && quote !== "'") invalid();
+      const end = text.indexOf(quote, at);
+      if (end < 0) invalid();
+      attrs.set(key, svgEntities(text.slice(at, end)));
+      at = end + 1;
+    }
+    if (at > text.length) invalid();
+    const tag = tagName.toLowerCase(), parent = stack.at(-1);
+    const namespace = attrs.get("xmlns") ?? parent?.namespace ?? null;
+    const supported = SVG_TAGS.has(tag) && (!namespace || namespace === SVG_NS);
+    let keep = supported && (!parent || parent.keep);
+    let node = null;
+    if (!parent) {
+      if (root || rootClosed || tag !== "svg" || !supported) invalid();
+      node = { tag, attrs: Object.create(null), children: [] };
+      root = node;
+    } else if (keep) {
+      node = { tag, attrs: Object.create(null), children: [] };
+      parent.node.children.push(node);
+    }
+    if (node) for (const [key, value] of attrs) if (SVG_ATTRS.has(key)) node.attrs[key] = value;
+    if (!selfClosing) stack.push({ name: tagName, namespace, keep, node });
+    else if (!parent) rootClosed = true;
+  }
+  if (!root || !rootClosed || stack.length) invalid();
+  return root;
 }
 
 function svgElement(tree) {
@@ -90,10 +168,7 @@ function subpathCurves(segs, closed, out) {
   flush();
 }
 export function parseSVG(text) {
-  const doc = new DOMParser().parseFromString(text, "application/xml");
-  const root = doc.documentElement;
-  const tree = doc.doctype ? null : sanitizeSVGTree(root);
-  if (!tree) throw new Error("That file doesn't look like an SVG drawing.");
+  const tree = parseSVGTree(text);
   // put it on the page (out of sight) so the browser works out every transform
   const host = document.createElement("div");
   host.style.cssText = "position:absolute;left:-10000px;top:0;width:10px;height:10px;overflow:hidden;visibility:hidden";
