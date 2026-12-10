@@ -244,6 +244,22 @@ export function rackDrawing({ height, shelves, placements, view }) {
     return `<div class="box3d" style="transform:translateY(${(-cyShelf).toFixed(1)}px)">${plate}${shelfInside(e, s)}</div>`;
   }
 
+  // The Mini rack panel's parts (view.pick maps a region to a part id, rack-parts.js rackPartAt): a
+  // transparent hit area per part, drawn top-most, and a blue outline around the picked one.
+  function pickAreas(kind) {
+    const areas = [];
+    const add = (region, x, yy, w, h) => { const ref = view.pick(region); if (ref) areas.push({ ref, x, yy, w, h }); };
+    add("lid", -106, 0, 212, PLATE);
+    add("cap-top", -106, TOP - GAP - CAP, 212, CAP);
+    const slots = kind === "front" ? shelves.map(entry => ({ type: "shelf", entry })) : sidePlacements(kind).map(entry => ({ type: "wall", side: kind, entry }));
+    for (const region of slots) add(region, -100, y((region.entry.z + region.entry.units) * U), 200, region.entry.units * U);
+    for (const x of [-106, 100]) add("corner", x, TOP, 6, SLOTS);
+    add("cap-bottom", -106, BOTTOM + GAP, 212, CAP);
+    add("floor", -106, HEIGHT - PLATE, 212, PLATE);
+    return areas.map(a => r(a.x, a.yy, a.w, a.h, "transparent", `class="pick" data-part="${a.ref}"`)).join("")
+      + areas.filter(a => a.ref === view.picked).map(a => r(a.x - .8, a.yy - .8, a.w + 1.6, a.h + 1.6, "none", 'class="picked" rx="1.5" stroke="var(--blue)" stroke-width="1.4"')).join("");
+  }
+
   return {
     HEIGHT,
     // Percent from the top of the 2D drawing for a slot height z (in mm), for the labels beside it.
@@ -253,6 +269,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
       const sel = shelves[view.sel];
       let body = kind === "front" ? shelves.map(shellFront).join("") : kind === "back" ? backWall()
         : kind === "right" ? `<g transform="scale(-1 1)">${sideWall("right")}</g>` : sideWall("left");
+      if (view.pick) return `<svg viewBox="${VB.join(" ")}" role="img" aria-label="Rack ${kind} view">${frame(body)}${pickAreas(kind)}</svg>`;
       if (kind === "front") {
         // A transparent hit area per shelf: click to select it (an empty slot shows a dashed outline).
         body += shelves.map((e, i) => r(-100, y((e.z + e.units) * U), 200, e.units * U, "transparent", `class="hit${e.kind === "free" ? " free" : ""}" data-slot="${i}"`)).join("");

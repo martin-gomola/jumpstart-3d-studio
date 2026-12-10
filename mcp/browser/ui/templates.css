@@ -775,8 +775,28 @@
   :root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager button.rm-btn.rm-primary:not(:disabled):hover, :root:not([data-ui="contrast"]) .ai-setup-panel button.ai-template-primary:not(:disabled):hover { background: #0062c4; color: #fff; }
 }
 :root:not([data-ui="contrast"]) .ai-setup-panel :is(.ai-template-mode, .bin-view-switch) button:not([aria-pressed="true"]) { color: light-dark(#5e5e63, #c7c7cc); }
-/* The part row's add button: a small round pill (DESIGN.md pictogram button, dense row size). */
-.ai-setup-panel .rack-manager .rm-part button.rm-add { flex: none; inline-size: 28px; block-size: 28px; min-block-size: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent); cursor: pointer; }
-@media (hover: hover) { :root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-part button.rm-add:not(:disabled):hover { background: #0071e3; color: #fff; } }
-.ai-setup-panel .rack-manager .rm-part button.rm-add:disabled { opacity: .4; cursor: default; }
-.ai-setup-panel .rack-manager .rm-part button.rm-add:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Picking a part (rack-workspace.jsx): hit areas on the drawing, the selection card, the stage note with Undo. */
+.ai-setup-panel .rack-manager .rm-overview { width: min(100%, 340px); border-radius: 12px; }
+.ai-setup-panel .rack-manager .rm-overview:focus-visible { outline: 2px solid var(--blue); outline-offset: 6px; }
+.ai-setup-panel .rack-manager .rm-overview .pick { cursor: pointer; transition: fill .12s; }
+@media (hover: hover) { .ai-setup-panel .rack-manager .rm-overview .pick:hover { fill: rgba(0,113,227,.12); } }
+.ai-setup-panel .rack-manager .rm-overview .picked { pointer-events: none; }
+.ai-setup-panel .rack-manager .rm-sides button { flex: none; padding: 5px 12px; font-size: 12px; }
+.ai-setup-panel .rack-manager .rm-stage { position: relative; }
+.ai-setup-panel .rack-manager .rm-back { position: absolute; top: 14px; left: 14px; z-index: 1; }
+.ai-setup-panel .rack-manager .rm-toast { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100% - 32px); padding: 6px 6px 6px 16px; border-radius: 999px; background: var(--rm-surface); box-shadow: var(--rm-shadow); font-size: 13px; color: var(--rm-ink); }
+.ai-setup-panel .rack-manager .rm-toast .rm-btn { height: 26px; }
+.ai-setup-panel .rack-manager .rm-chip { flex: none; padding: 3px 10px; border-radius: 999px; background: var(--rm-fill); color: var(--rm-ink-2); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.ai-setup-panel .rack-manager .rm-chip.rm-on { background: rgba(52,199,89,.14); color: light-dark(#1b6e31, #30d158); }
+.ai-setup-panel .rack-manager .rm-variant { display: grid; gap: 6px; }
+.ai-setup-panel .rack-manager .rm-variant > span { font-size: 12px; color: var(--rm-ink-2); }
+.ai-setup-panel .rack-manager .rm-variant > small { font-size: 12px; color: var(--rm-ink-3); }
+.ai-setup-panel .rack-manager .rm-inspect-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.ai-setup-panel .rack-manager .rm-inspect-actions > .rm-btn:first-child { flex: 1; height: 36px; }
+.ai-setup-panel .rack-manager .rm-btn.rm-icon { flex: none; inline-size: 36px; block-size: 36px; padding: 0; display: grid; place-items: center; }
+.ai-setup-panel .rack-manager .rm-bar .rm-btn.rm-icon { inline-size: 30px; block-size: 30px; }
+.ai-setup-panel .rack-manager .rm-inspect-actions .rack-part-id { flex: none; min-block-size: 0; height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--rm-fill); color: var(--rm-ink-2); font-size: 12px; }
+.ai-setup-panel .rack-manager .rm-inspect-actions .rack-part-id code { font-size: 12px; }
+.ai-setup-panel .rack-manager .rm-part[data-selected="true"] .rm-part-open b { color: var(--blue); }
+.ai-setup-panel .rack-manager .rm-plated { flex: none; font-size: 12px; color: light-dark(#1b6e31, #30d158); }

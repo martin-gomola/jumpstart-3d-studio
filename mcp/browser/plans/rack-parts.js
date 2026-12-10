@@ -29,6 +29,39 @@ export function rackPartGroups(plan) {
 }
 export const rackPartRows = plan => rackPartGroups(plan).flatMap(group => group.rows);
 
+// The part a region of the Mini rack drawing shows (rack-builder-draw.js `view.pick`), or null. A
+// region is { type: "shelf", entry } for a front shelf, { type: "wall", side, entry } for a placement
+// on a side or the back, or one of "lid", "floor", "cap-top", "cap-bottom", "corner".
+export function rackPartAt(plan, region) {
+  const rows = rackPartRows(plan), has = ref => rows.some(row => row.ref === ref) ? ref : null;
+  const byFile = file => rows.find(row => row.kind === "corner" && row.part.file === file)?.ref ?? null;
+  const shellAt = (side, z) => plan.shells.find(run => run.side === side && run.z === z)?.id ?? null;
+  const fixed = { lid: "corner-lid", floor: "corner-floor", "cap-top": "corner-cap-top", "cap-bottom": "corner-cap", corner: "corner-column" };
+  if (typeof region === "string") return has(fixed[region]);
+  const { entry } = region;
+  if (region.type === "shelf") {
+    if (entry.kind === "free") return null;
+    if (entry.kind === "pi") return byFile(PI_TRAY_FILE);
+    if (entry.kind === "blank") return shellAt("front", entry.z);
+    return has(`tray-${entry.id}`);
+  }
+  if (entry.cables) return plan.passthrough?.id ?? null;
+  if (entry.shell || entry.io) return shellAt(region.side, entry.z) ?? plan.passthrough?.id ?? null;
+  return entry.file ? byFile(entry.file) : null;
+}
+const PI_TRAY_FILE = "Tray-0.5U-RPi4x2";
+
+// The rack parts on the plate: part id to the ids of the bodies the panel's Add put there. A part
+// added alone is built by rackPartPlan, whose plan name every body it makes keeps (body.mcpSource).
+export function platedParts(document, plan) {
+  const plated = new Map();
+  for (const row of rackPartRows(plan)) {
+    const ids = document.bodies.filter(body => body.mcpSource?.plan === rackPrintName(row.ref)).map(body => body.id);
+    if (ids.length) plated.set(row.ref, ids);
+  }
+  return plated;
+}
+
 const catalog = part => MINIRACK_PARTS.find(entry => entry.id === part.id && entry.file === part.file);
 // The STEP and STL files a row's plan imports.
 export function rackPartFiles(row) {

@@ -7,6 +7,7 @@ import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
 import { compileFramePlan } from "./plans/frame-plan.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
+import { deleteBodies } from "../../src/ops.js";
 import { applyFeaturePatterns, resizeBodyDocument } from "./plans/model-plan.js";
 import { assertJointEndpointsPreserved, jointSummary } from "./plans/operations/add-joint.js";
 import { componentLinkError } from "../../src/components.js";
@@ -1066,8 +1067,10 @@ export function initMcp(app) {
     }
     return previewViewer(meshes, cameraState);
   };
+  // The Mini rack panel takes a part off the plate as the editor's own Delete does: one undoable edit.
+  const removeBodies = (ids, label) => { deleteBodies(ids, label); app.select(app.sel.filter((id) => !ids.includes(id))); };
   const templates = initTemplatePanel({ request: localRequest, subscribe: listener => store.on(listener), createPreviewView,
-    getDocument: () => store.doc, getRevision: currentRevision });
+    getDocument: () => store.doc, getRevision: currentRevision, removeBodies });
   const openWorkspace = view => { templates?.show(view); workspace.open(); };
   // Arriving from a builder page (/rack): read its hand-off, open the design it was made for (when that
   // is not the one open), and give the settings to that builder's panel. The record and the id in the
