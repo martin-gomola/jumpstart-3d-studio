@@ -5,6 +5,28 @@ import { DEFAULT_MAGNET_POCKETS } from "../../shared/gridfinity-magnets.js";
 import { numberValid } from "./field-text.js";
 import { pictogramSvg } from "./pictograms.js";
 
+export function LivePreview({ preview, createPreviewView, camera, baseplateId }) {
+  const container = useRef(null), viewer = useRef(null);
+  const [fallback, setFallback] = useState(false);
+  useLayoutEffect(() => {
+    try {
+      const view = createPreviewView(preview.previewId, baseplateId, camera, viewer.current);
+      if (!viewer.current) container.current.append(view.element);
+      viewer.current = view;
+      setFallback(false);
+    } catch {
+      viewer.current?.dispose();
+      viewer.current = null;
+      setFallback(true);
+    }
+  }, [preview.previewId, baseplateId, camera, createPreviewView]);
+  useLayoutEffect(() => () => { viewer.current?.dispose(); viewer.current = null; }, []);
+  return <>
+    <div ref={container} className="ai-preview-content" />
+    {fallback && <p className="ai-template-note" role="status">The interactive 3D view is unavailable.</p>}
+  </>;
+}
+
 // The parent element carries the `ai-with-pictogram` class.
 export function Labelled({ icon, children }) {
   return <>
