@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BACK_PORTS, CABLE, SCREW_FINISH, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackDrop, stackMove, stackOpen } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, FANS, PI_LAYOUTS, SCREW_FINISH, fanSpec, setPiLayout, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackDrop, stackMove, stackOpen } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -97,7 +97,7 @@ function Builder() {
   const shelves = shelvesOf(plan, height);
   const sel = Math.min(view.sel, shelves.length - 1), entry = shelves[sel];
   const solo = view.solo !== null && shelves[view.solo]?.kind !== "free" ? view.solo : null;
-  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, vents: settings.vents, fan: settings.fan, clearance: settings.clearance } });
+  const drawing = rackDrawing({ height, shelves, placements: plan.placements, view: { ...view, sel, solo, vents: settings.vents, fan: settings.fan, fanSize: settings.fanSize, grip: settings.grip, clearance: settings.clearance } });
   const editStack = (next, select) => { if (next !== settings.stack) { change({ stack: next }); if (select !== undefined) ui({ sel: select }); } };
   const blocked = next => next === settings.stack ? "limit" : planFor(next).errors[0] ?? "";
 
@@ -205,7 +205,8 @@ function Builder() {
   const cables = plan.placements.find(e => e.cables)?.cables ?? 0, sockets = plan.placements.find(e => e.io)?.io;
   const socketText = io => [io.iec !== "none" ? IEC[io.iec] : "", io.lan ? `${io.lan} × LAN` : ""].filter(Boolean).join(" · ");
   const caption = { front: "Front · drawn to scale", left: `Left side · ${wallName} · front edge on the right`, right: `Right side · ${wallName} · front edge on the left`,
-    back: `Back · ${cables ? `${cables} × 22 mm cable notch on the seam` : sockets ? socketText(sockets) : "no port panel"} · solid panels` }[view.view];
+    back: `Back · ${cables ? `${cables} × 22 mm cable notch on the seam` : sockets ? socketText(sockets) : "no port panel"} · solid panels`,
+    top: `Top · ${settings.fan ? `${settings.fanSize} mm fan grille` : "slotted lid"} · bevelled corners`, bottom: "Bottom · floor grille and rubber feet · bevelled corners" }[view.view];
   const mountText = mount => MOUNTS[mount].toLowerCase();
   const backLabels = view.view !== "back" ? [] : plan.placements.filter(e => e.side === "back").map(e => ({ z: (e.z + e.units / 2) * U,
     name: e.cables ? "Cable passthrough" : e.io ? "Sockets" : "Back panel", note: `${units(e.units)} · ${e.cables ? `${e.cables} × 22 mm hex notch · ` : e.io ? `${socketText(e.io)} · ` : ""}${mountText(e.mount)}` }));
@@ -247,7 +248,7 @@ function Builder() {
     <header className="bar">
       <div className="crumb" title="Saved in this browser"><b>Home lab rack</b> Saved</div>
       <div className="seg" role="group" aria-label="View">
-        {[["front", "Front"], ["left", "Left"], ["right", "Right"], ["back", "Back"], ["3d", "3D"]].map(([id, name]) =>
+        {[["front", "Front"], ["left", "Left"], ["right", "Right"], ["back", "Back"], ["top", "Top"], ["bottom", "Bottom"], ["3d", "3D"]].map(([id, name]) =>
           <button key={id} type="button" aria-pressed={String(view.view === id)} onClick={() => ui({ view: id })}>{name}</button>)}
       </div>
       <div className="actions">
@@ -275,7 +276,7 @@ function Builder() {
             <div className="cap">Drag to turn · {solo !== null ? "face plate, tray and device to scale" : "hide walls to see the trays inside"}</div>
           </> : <>
             <div dangerouslySetInnerHTML={{ __html: drawing.flat(view.view) }} style={{ display: "contents" }} />
-            {Array.from({ length: height }, (_, n) => <span key={n} className="u" style={{ top: drawing.pct((n + .5) * U) }}>{n + 1}U</span>)}
+            {!["top", "bottom"].includes(view.view) && Array.from({ length: height }, (_, n) => <span key={n} className="u" style={{ top: drawing.pct((n + .5) * U) }}>{n + 1}U</span>)}
             {view.view === "front" && shelves.map((e, i) => <div key={i} role="button" tabIndex={0} aria-pressed={String(i === sel)} onKeyDown={event => slotKey(event, i)}
               aria-label={e.kind === "free" ? `Empty slot, ${units(e.units)} at ${e.z}U` : `${e.name}, ${e.z}U to ${e.z + e.units}U. Arrow up or down moves it`}
               className={`lbl${i === sel ? " sel" : ""}${e.kind === "free" ? " free" : ""}`} data-slot={i} style={{ top: drawing.pct((e.z + e.units / 2) * U) }}><b>{e.name}</b>{e.note}</div>)}
@@ -295,6 +296,8 @@ function Builder() {
             : entry.kind !== "free" ? <>
               <h2>{entry.name} <small>{units(entry.units)}</small></h2>
               <p className="inspect-sub">{entry.note === units(entry.units) ? "" : `${entry.note} · `}{entry.z}U to {entry.z + entry.units}U from the floor</p>
+              {entry.layout && <div style={{ marginTop: 12 }}><Seg label="Pi shelf" value={entry.layout} options={Object.entries(PI_LAYOUTS).map(([id, l]) => [id, l.short])}
+                onChange={id => editStack(settings.stack.map((e, i) => i === entry.at ? setPiLayout(e, id) : e))} /></div>}
               <div className="inspect-actions">
                 <div><Act label={solo === sel && is3d ? "Show whole rack" : "View on its own in 3D"} icon="cube" aria-pressed={String(solo === sel && is3d)}
                   onClick={() => solo === sel && is3d ? ui({ solo: null }) : ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
@@ -359,8 +362,9 @@ function Builder() {
           <div className={count("blank") ? "row" : "row off"}><span className="swatch" style={{ background: SWATCH.blank }} /><div className="t"><b>Blank panel</b><span>+ adds 0.5U; pick 1U from an empty slot</span></div>
             <div className="step" role="group" aria-label="Blank panels"><button type="button" aria-label="One fewer" disabled={!count("blank")} onClick={() => editStack(lessOf("blank"))}>−</button><output>{count("blank")}</output>
               <button type="button" aria-label="One more" disabled={!!blocked(moreOf("blank"))} onClick={() => editStack(moreOf("blank"))}>+</button></div></div>
-          <div className="row"><span className="swatch" style={{ background: SWATCH.fan }} /><div className="t"><b>Noctua NF-A12x25 5V PWM</b><span>120 mm lid fan · 1.5 W</span></div>
+          <div className="row"><span className="swatch" style={{ background: SWATCH.fan }} /><div className="t"><b>{fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}</b><span>{settings.fanSize} mm lid fan · {fanSpec(settings.fanSize).max} W</span></div>
             <button type="button" className="switch" role="switch" aria-checked={String(settings.fan)} aria-label="Lid fan" onClick={() => change({ fan: !settings.fan })} /></div>
+          {settings.fan && <Seg label="Lid fan size" value={settings.fanSize} options={Object.keys(FANS).map(size => [Number(size), `${size} mm`])} onChange={size => change({ fanSize: size })} />}
         </div>
 
         <div className="card" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== "build"}>
@@ -372,6 +376,8 @@ function Builder() {
             {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>
               <svg viewBox="-100 -89 200 178" dangerouslySetInnerHTML={{ __html: ventSwatch(id) }} /><b>{name}</b></button>)}
           </div>
+          <div className="group">Finger notches</div>
+          <Seg label="Finger notches in the side panels" value={settings.grip ? "on" : "off"} options={[["on", "On"], ["off", "Off"]]} onChange={id => change({ grip: id === "on" })} />
           <div className="group">Magnets</div>
           <Seg label="Magnet size" value={settings.magnet} options={Object.entries(MAGNETS).map(([id, m]) => [id, `${m.name} mm`])} onChange={magnet => change({ magnet })} />
           <div className="group">Left wall</div>

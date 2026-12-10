@@ -791,6 +791,7 @@
 .ai-setup-panel .rack-manager .rm-chip.rm-on { background: rgba(52,199,89,.14); color: light-dark(#1b6e31, #30d158); }
 .ai-setup-panel .rack-manager .rm-variant { display: grid; gap: 6px; }
 .ai-setup-panel .rack-manager .rm-variant > span { font-size: 12px; color: var(--rm-ink-2); }
+.ai-setup-panel .rack-manager .rm-variant .rm-seg button { padding-inline: 8px; white-space: nowrap; }
 .ai-setup-panel .rack-manager .rm-variant > small { font-size: 12px; color: var(--rm-ink-3); }
 .ai-setup-panel .rack-manager .rm-inspect-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .ai-setup-panel .rack-manager .rm-inspect-actions > .rm-btn:first-child { flex: 1; height: 36px; }
@@ -800,3 +801,96 @@
 .ai-setup-panel .rack-manager .rm-inspect-actions .rack-part-id code { font-size: 12px; }
 .ai-setup-panel .rack-manager .rm-part[data-selected="true"] .rm-part-open b { color: var(--blue); }
 .ai-setup-panel .rack-manager .rm-plated { flex: none; font-size: 12px; color: light-dark(#1b6e31, #30d158); }
+
+/* One control scale for the Maker header and the Mini rack panel (DESIGN.md Controls and Type).
+   Before this the panel mixed 30, 36, 40 and 46 px controls at 12 to 16 px: the editor's button
+   min-height stretched them, and `font: 500 13px/1 inherit` is not valid CSS, so it never applied.
+   Bar: 30 px pills and circles. Stage and selection card: 36 px. Segments: one inset track, 13 / 500.
+   High contrast keeps the editor's own styles. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager {
+  --rm-bar-h: 30px; --rm-act-h: 36px; --rm-seg-h: 28px;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager :is(.rm-btn, .rack-part-id, .rm-seg button) {
+  min-block-size: 0; font-family: inherit; font-size: 13px; font-weight: 500; line-height: 1; letter-spacing: 0; white-space: nowrap;
+}
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-bar :is(.rm-btn, .sidebar-toggle) { block-size: var(--rm-bar-h); min-block-size: 0; padding-inline: 14px; font-size: 13px; font-weight: 500; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-bar .rm-btn.rm-icon { inline-size: var(--rm-bar-h); padding: 0; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-title b { font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.2; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-title span { margin-block-start: 2px; font-size: 12px; color: var(--rm-ink-2); }
+/* Segmented controls: the side switcher and every variant share one track and one size. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-seg { padding: 3px; gap: 2px; border-radius: 11px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-seg button { block-size: var(--rm-seg-h); padding: 0 12px; border-radius: 8px; color: var(--rm-ink-2); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-seg button[aria-pressed="true"] { color: #fff; font-weight: 600; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-seg button:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+/* The stage: its side switcher top left like a title, the drawing as large as the stage allows. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-empty { position: relative; box-sizing: border-box; block-size: 100%; min-block-size: 0; grid-template-rows: minmax(0, 1fr) auto; padding: 64px 24px 20px; overflow: hidden; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-sides { position: absolute; top: 16px; left: 16px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-overview { width: auto; max-inline-size: 100%; block-size: 100%; min-block-size: 0; display: grid; place-items: center; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-overview svg { inline-size: auto; block-size: 100%; max-block-size: 560px; max-inline-size: 100%; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-empty > p { font-size: 12px; color: var(--rm-ink-3); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-back { block-size: var(--rm-bar-h); }
+/* The selection card's actions: one row, one height. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-inspect-actions > * { block-size: var(--rm-act-h); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-inspect-actions .rm-btn.rm-icon { inline-size: var(--rm-act-h); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-inspect-actions .rack-part-id { padding-inline: 12px; font-size: 12px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-toast .rm-btn { block-size: 26px; }
+/* Cards: titles, the group label and the rows at DESIGN.md sizes. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-card h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; line-height: 1.3; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-card h2 .rm-chip { line-height: 1.4; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager h3.rm-group { margin: 12px 0 2px; font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.3; text-transform: uppercase; letter-spacing: .06em; color: var(--rm-ink-3); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-part-open { padding: 8px 0; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-part-open b { font-size: 13px; font-weight: 500; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-part-open span { font-size: 12px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .ai-template-field span { font-size: 12px; color: var(--rm-ink-2); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .ai-template-field input { min-block-size: 0; block-size: 30px; border: 0; border-radius: 8px; background: var(--rm-fill); font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; }
+
+/* The Maker header: the workflow switcher is the segmented control of DESIGN.md at every width. On a
+   desktop the heading beside it, which repeated the chosen workflow and ran under the switcher, is for
+   screen readers only; the desktop header lives in the editor's top bar and shows from 90rem. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header .ai-template-mode { padding: 3px; gap: 2px; border: 0; border-radius: 11px; background: light-dark(#e3e3e8, #0b0b0c); box-shadow: inset 0 1px 2px rgba(0,0,0,.1); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header .ai-template-mode button { min-block-size: 0; block-size: 28px; padding-inline: 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header .ai-template-mode button + button::before { display: none; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header .ai-template-mode button[aria-pressed="true"] { background: #0071e3; color: #fff; font-weight: 600; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header .ai-workflow-heading h3 { font-size: 15px; font-weight: 600; }
+@media (min-width: 90rem) {
+  :root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header--desktop .ai-workflow-heading {
+    position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; padding: 0; }
+  :root:not([data-ui="contrast"]) .ai-setup-panel .ai-generator-header--desktop { justify-content: flex-end; }
+}
+
+/* The same scale in every Maker workspace (Drawer layout, Standalone bin, Mini rack, Components,
+   Printer & settings): their controls size themselves from the editor's tokens, so the Maker area
+   sets those tokens to DESIGN.md's sizes (30 px controls, 13 px text) instead of 40 px and 16 px.
+   The AI connection tab and the editor keep theirs. On touch screens and phones controls stay
+   touch-sized (DESIGN.md Layout). */
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates {
+  --ai-status-controlHeight: 30px; --ai-status-workspaceControlHeight: 30px; --ai-status-workspaceActionHeight: 36px;
+  --ai-status-bodyFont: 13px; --ai-status-font: 13px; --ai-status-typeInteraction: 13px; --ai-status-sectionTitle: 15px;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  :root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates { --ai-status-controlHeight: 40px; --ai-status-workspaceControlHeight: 40px; }
+}
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates :is(button, input, textarea) { font-family: inherit; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates button:not([class*="rm-"]):not(.drawer-bin) { font-size: 13px; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea) { font-size: 13px; font-variant-numeric: tabular-nums; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .ai-template-field > span:first-child { font-size: 12px; color: var(--ink-2); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates :is(h3, h4) { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+/* Disclosure rows, small choice groups and the printer sidebar at the same scale and in the same shapes. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates summary { min-block-size: 30px; font-size: 13px; font-weight: 500; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .ai-template-shapes[role="group"]:not(:has(.ai-shape-choice, .ai-wall-choice)) {
+  display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 11px; background: var(--seg-track); box-shadow: inset 0 1px 2px rgba(0,0,0,.1); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .ai-template-shapes[role="group"]:not(:has(.ai-shape-choice, .ai-wall-choice)) > button {
+  flex: 1; min-block-size: 0; block-size: 28px; padding-inline: 12px; border-radius: 8px; background: transparent; color: var(--ink-2); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .ai-template-shapes[role="group"]:not(:has(.ai-shape-choice, .ai-wall-choice)) > button[aria-pressed="true"] {
+  background: var(--seg-on); color: #fff; font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .printer-sidebar > fieldset { margin: 0; border: 0; border-radius: 14px; padding: 18px; background: var(--panel); box-shadow: var(--card-shadow); }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .printer-sidebar > fieldset > legend { float: left; inline-size: 100%; margin-block-end: 10px; padding: 0; font-size: 15px; font-weight: 600; justify-content: flex-start; text-align: start; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .printer-sidebar > fieldset > legend + * { clear: both; }
+:root:not([data-ui="contrast"]) .ai-setup-panel .ai-templates .printer-sidebar { gap: 16px; }
+
+/* The selection card stays at the top of the sidebar while the parts list scrolls under it, so a
+   part picked low in the list shows its card at once. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-side > #rack-selection { position: sticky; top: 0; z-index: 1; }
+/* The sidebar's top padding stays page-coloured above the pinned card, so no list row shows through. */
+:root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-side > #rack-selection::before { content: ""; position: absolute; inset: -24px -8px auto; block-size: 24px; background: var(--paper); pointer-events: none; }

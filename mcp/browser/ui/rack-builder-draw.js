@@ -2,7 +2,7 @@
 // for the front, sides, back and lid, and CSS boxes for the 3D view. Plain functions, no DOM: the
 // page puts the strings into its own containers. What is drawn comes from planRack: `shelves` from
 // its levels, the walls from its placements, so the picture and the generated parts agree.
-import { DEVICES, SOCKETS, TRAY_FIT, faceWindowWidth, panelVentFields, ventFields } from "../../shared/minirack.js";
+import { BRIDGE, CHAMFER, CORNER, DEVICES, GRIP, MICROLAB, FEET as RUBBER_FEET, HEX, fanGrilleReach, fanSpec, SOCKETS, TRAY_FIT, faceWindowWidth, floorGrillePoints, panelVentFields, ventFields } from "../../shared/minirack.js";
 
 export const U = 44.5;
 
@@ -10,7 +10,7 @@ export const U = 44.5;
 export const SHORT = { lrs75: "Mean Well LRS-75-5", flexMini: "UniFi Flex Mini", macMiniM4: "Mac Mini M4", zboxCI325: "Zotac ZBOX CI325 nano" };
 export const KIND = { rpi4b: "pi", flexMini: "flex", lrs75: "psu", blank: "blank" };
 export const NOTE = { psu: "closed face", flex: "window and vent cover", pi: "stock tray", device: "generated tray" };
-const nameOf = (id, devices) => id === "rpi4b" ? `${devices} × Raspberry Pi 4` : id === "blank" ? "Blank panel" : SHORT[id] ?? DEVICES[id].name;
+const nameOf = (id, devices, layout) => id === "rpi4b" ? (layout === "plain" ? "Plain Pi tray" : layout === "centre" ? "Raspberry Pi 4, centred" : `${devices} × Raspberry Pi 4`) : id === "blank" ? "Blank panel" : SHORT[id] ?? DEVICES[id].name;
 export const units = u => `${u}U`;
 
 // The rack's shelves bottom up, as the drawings and the inspector use them; open gaps and a short
@@ -20,7 +20,7 @@ export function shelvesOf(plan, height) {
   const list = plan.levels.map(level => {
     if (level.gap) return freeSlot(level.z, level.units, level.at);
     const kind = KIND[level.id] ?? "device";
-    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, mount: level.mount, name: nameOf(level.id, level.devices),
+    return { at: level.at, id: level.id, kind, z: level.z, units: level.units, devices: level.devices, mount: level.mount, ...(level.layout ? { layout: level.layout } : {}), name: nameOf(level.id, level.devices, level.layout),
       note: kind === "blank" ? units(level.units) : `${units(level.units)} · ${NOTE[kind]}` };
   });
   const top = plan.levels.reduce((z, level) => Math.max(z, level.z + level.units), 0);
@@ -36,6 +36,11 @@ const SLOT_BASE = 25.15;                                       // minirack.js FR
 export const rackHeightMm = units => 2 * (PLATE + CAP + GAP) + units * U;
 
 const r = (x, yy, w, h, fill, extra = "") => `<rect x="${x}" y="${yy}" width="${w}" height="${h}" fill="${fill}" ${extra}/>`;
+// A wall plate's face: its four corners cut at 45 degrees by CHAMFER (minirack.js), as every printed plate is.
+const plate = (x, yy, w, h, fill, extra = "", c = CHAMFER) => `<path d="M ${x + c} ${yy} H ${x + w - c} L ${x + w} ${yy + c} V ${yy + h - c} L ${x + w - c} ${yy + h} H ${x + c} L ${x} ${yy + h - c} V ${yy + c} Z" fill="${fill}" ${extra}/>`;
+// A side shell's finger notch (GRIP), half a flat hex into the plate from an edge at `edge`, `into` +1 down, -1 up.
+const gripNotch = (edge, into) => { const g = GRIP.width / 2, t = g - GRIP.depth / Math.sqrt(3), d = edge + into * GRIP.depth;
+  return `<path d="M ${g} ${edge} L ${t.toFixed(2)} ${d.toFixed(2)} H ${(-t).toFixed(2)} L ${-g} ${edge} Z" fill="var(--cavity)"/>`; };
 const hex = (cx, cy, flats, sideways) => {
   const R = flats / Math.sqrt(3), pts = sideways
     ? [[R, 0], [R / 2, flats / 2], [-R / 2, flats / 2], [-R, 0], [-R / 2, -flats / 2], [R / 2, -flats / 2]]
@@ -58,31 +63,40 @@ function lidOutline(inset) {
   const h = 106 - inset, c = 212 - LID.bevel - inset * Math.SQRT2, k = c - h;
   return [[k, h], [h, k], [h, -k], [k, -h], [-k, -h], [-h, -k], [-h, k], [-k, h]].map(p => p.map(v => v.toFixed(2)).join(",")).join(" ");
 }
-function grillePoints() {
-  const row = LID.grillePitch * Math.sqrt(3) / 2, room = LID.grilleReach - LID.grilleHex / Math.sqrt(3), pts = [];
+function grillePoints(reach = LID.grilleReach) {
+  const row = LID.grillePitch * Math.sqrt(3) / 2, room = reach - LID.grilleHex / Math.sqrt(3), pts = [];
   for (let i = -8; i <= 8; i++) for (let j = -8; j <= 8; j++) {
     const x = i * row, v = (j + (i % 2 ? .5 : 0)) * LID.grillePitch;
     if (Math.hypot(x, v) <= room) pts.push([x, v]);
   }
   return pts;
 }
-// The lid from above. With the fan: the 120 mm grille (through hexes) showing the fan under it.
-// Without: the stock slotted top (Top-Panel-Slots), drawn as its plate.
-function lidTop(fan) {
+// The lid from above. With a fan: its grille (through hexes, inside the fan's frame) showing the fan
+// under it, and its four screws at the frame's pitch. Without: the stock slotted top (Top-Panel-Slots).
+function lidTop(fan, size = 120) {
+  const spec = fanSpec(size), half = spec.size[0] / 2, k = half / 60, pitch = spec.pitch;
   let out = `<polygon points="${lidOutline(0)}" fill="var(--print)" stroke="var(--edge)" stroke-width=".4"/>`;
   if (fan) {
-    const holes = grillePoints().map(([x, v]) => hex(x, v, LID.grilleHex, true)).join("");
-    const blades = Array.from({ length: 7 }, (_, k) => `<path d="M 0 -20 C 24 -26 46 -18 57 -4 C 40 -12 22 -10 8 -2 Z" fill="#4a4a4e" transform="rotate(${k * 360 / 7})"/>`).join("");
+    const holes = grillePoints(fanGrilleReach(size)).map(([x, v]) => hex(x, v, LID.grilleHex, true)).join("");
+    const blades = Array.from({ length: 7 }, (_, n) => `<path d="M 0 -20 C 24 -26 46 -18 57 -4 C 40 -12 22 -10 8 -2 Z" fill="#4a4a4e" transform="rotate(${n * 360 / 7}) scale(${k.toFixed(3)})"/>`).join("");
     out = `<defs><clipPath id="lid-grille">${holes}</clipPath></defs>` + out
-      + `<g clip-path="url(#lid-grille)"><rect x="-62" y="-62" width="124" height="124" fill="var(--cavity)"/>${blades}<circle r="20" fill="#3a3a3c"/></g>`;
+      + `<g clip-path="url(#lid-grille)"><rect x="${-half - 2}" y="${-half - 2}" width="${2 * half + 4}" height="${2 * half + 4}" fill="var(--cavity)"/>${blades}<circle r="${(20 * k).toFixed(1)}" fill="#3a3a3c"/></g>`;
   } else {
     for (let k = -6; k <= 6; k++) out += r(-60, k * 12 - 2.5, 120, 5, "var(--cavity)", 'rx="2.5"');
   }
   out += `<path d="M ${lidOutline(LID.accentInset)} Z M ${lidOutline(LID.accentInset + LID.accentWidth)} Z" fill="var(--pattern)" fill-rule="evenodd"/>`;
   for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
     out += screw(sx * LID.cornerScrew, sy * LID.cornerScrew);
-    if (fan) out += `<circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * LID.fan.pitch / 2}" cy="${sy * LID.fan.pitch / 2}" r="3.4" fill="var(--screw, var(--metal))" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * LID.fan.pitch / 2, sy * LID.fan.pitch / 2, 2, true)}`;
+    if (fan) out += `<circle cx="${sx * pitch / 2}" cy="${sy * pitch / 2}" r="${LID.fan.sink / 2}" fill="var(--print-2)"/><circle cx="${sx * pitch / 2}" cy="${sy * pitch / 2}" r="3.4" fill="var(--screw, var(--metal))" stroke="var(--edge)" stroke-width=".3"/>${hex(sx * pitch / 2, sy * pitch / 2, 2, true)}`;
   }
+  return out;
+}
+
+// The floor from below (rack part corner-floor): its honeycomb field and the rubber feet at the corners.
+function floorBottom() {
+  let out = `<polygon points="${lidOutline(0)}" fill="var(--print)" stroke="var(--edge)" stroke-width=".4"/>`;
+  out += floorGrillePoints().map(([x, v]) => hex(x, v, HEX.width, true)).join("");
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) out += `<circle cx="${sx * BRIDGE.at}" cy="${sy * BRIDGE.at}" r="${RUBBER_FEET.diameter / 2}" fill="#2c2c2e"/>`;
   return out;
 }
 
@@ -104,19 +118,19 @@ export function rackDrawing({ height, shelves, placements, view }) {
   const TOP_Z = HEIGHT - PLATE, RACK_H = HEIGHT;               // 3D frame, minirack.js: Z 0 under the bottom cap
   const screwRows = (z0, units) => Array.from({ length: Math.round(units / 0.5) }, (_, k) => [-HOLE_X, HOLE_X].map(x => screw(x, y(z0 + FIRST + k * PITCH))).join("")).join("");
   // A stock panel face: 199.8 wide, 0.05 short of its slots so neighbours butt.
-  const panel = (z0, units, inner = "") => r(-100, y(z0 + units * U - 0.05), 199.8, units * U - 0.05, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner + screwRows(z0, units);
+  const panel = (z0, units, inner = "") => plate(-100, y(z0 + units * U - 0.05), 199.8, units * U - 0.05, "var(--print)", 'stroke="var(--edge)" stroke-width=".35"') + inner + screwRows(z0, units);
 
-  function piTray(z0, devices = 2) {
-    // Cut-outs of Tray-0.5U-RPi4x2.step, measured on its front face: two USB stacks open to the top, then the RJ45.
-    const top = y(z0 + PITCH - 0.05);
+  function piTray(z0, devices = 2, layout = devices === 2 ? "pair" : "edge") {
+    // Cut-outs of the stock Pi trays, measured on their front faces: each board's two USB stacks
+    // open to the top, then its RJ45. The printed tray closes the USB windows with a flush skin
+    // (minirack.js PI_BLANK: only Ethernet is used), so only the RJ45 windows show: both on the
+    // dual tray (a free right one when it holds one Pi), one in the middle of the single tray, and
+    // none on a plain tray, which closes them too.
+    const windows = layout === "plain" ? [] : layout === "centre" ? [[9.4, 26.1, true]] : [[-36.6, -19.9, true], [55.2, 71.9, layout === "pair"]];
     let out = "";
-    for (const [a, b] of [[-72.65, -57.45], [-54.45, -39.6], [19.15, 34.35], [37.35, 52.2]]) {
-      out += r(a, top, b - a, y(z0 + 5.95) - top, "var(--cavity)");
-      if (a < 0 || devices > 1) for (const k of [0, 1]) out += r(a + 1.05, y(z0 + 6.6 + (k + 1) * 6.9), b - a - 2.1, 5.9, "var(--metal)", 'rx=".4"') + r(a + 2.6, y(z0 + 6.6 + (k + 1) * 6.9) + 3.4, b - a - 5.2, 1.6, "var(--cavity)");
-    }
-    for (const [a, b] of [[-36.6, -19.9], [55.2, 71.9]]) {
+    for (const [a, b, jack] of windows) {
       out += r(a, y(z0 + 19.66), b - a, 14.21, "var(--cavity)", 'rx=".5"');
-      if (a < 0 || devices > 1) out += r(a + 1, y(z0 + 18.6), b - a - 2, 12.4, "var(--metal)", 'rx=".5"') + r(a + 3, y(z0 + 15.6), b - a - 6, 8, "var(--cavity)", 'rx=".4"');
+      if (jack) out += r(a + 1, y(z0 + 18.6), b - a - 2, 12.4, "var(--metal)", 'rx=".5"') + r(a + 3, y(z0 + 15.6), b - a - 6, 8, "var(--cavity)", 'rx=".4"');
     }
     return panel(z0, 0.5, out);
   }
@@ -142,7 +156,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
   }
   function shellFront(entry) {
     const z0 = entry.z * U;
-    if (entry.kind === "pi") return piTray(z0, entry.devices ?? 2);
+    if (entry.kind === "pi") return piTray(z0, entry.devices ?? 2, entry.layout);
     if (entry.kind === "flex") return flexTray(z0);
     if (entry.kind === "device") return deviceTray(z0, entry);
     if (entry.kind === "free") return "";                       // open: the rack's interior shows
@@ -150,16 +164,17 @@ export function rackDrawing({ height, shelves, placements, view }) {
     return shell(z0, entry.units, () => "", entry.mount);
   }
   // A printed panel, screwed at its top and bottom pads unless it hangs on magnets alone.
-  const shell = (z0, units, inner = () => "", mount = "both") => {
+  const shell = (z0, units, inner = () => "", mount = "both", grip = false) => {
     const h = units * U - .05, top = y(z0 + units * U - .025);
-    let out = r(-99.8, top, 199.6, h, "var(--print)", 'rx=".6" stroke="var(--edge)" stroke-width=".35"') + inner(top, h);
+    let out = plate(-99.8, top, 199.6, h, "var(--print)", 'stroke="var(--edge)" stroke-width=".35"') + inner(top, h);
+    if (grip) out += gripNotch(top, 1) + gripNotch(top + h, -1);
     if (mount !== "magnets") for (const z of [...new Set([z0 + PITCH / 2, z0 + units * U - PITCH / 2])]) for (const x of [-HOLE_X, HOLE_X]) out += screw(x, y(z));
     return out;
   };
   const sidePlacements = side => placements.filter(entry => entry.side === side);
   function sideWall(side) {
     return sidePlacements(side).map(e => e.shell
-      ? shell(e.z * U, e.units, (top, h) => hexes(panelVentFields(view.vents, e, e.wall), 0, top + h / 2), e.mount)
+      ? shell(e.z * U, e.units, (top, h) => hexes(panelVentFields(view.vents, e, e.wall), 0, top + h / 2), e.mount, view.grip !== false && GRIP.sides.includes(side))
       : panel(e.z * U, e.units)).join("");
   }
   // The back as planRack lays it out: the port panel (cable notches on its top seam, lined with a
@@ -193,8 +208,14 @@ export function rackDrawing({ height, shelves, placements, view }) {
       cap(TOP - GAP - CAP), cap(BOTTOM + GAP),
       `<path d="M -106 ${PLATE} V 1 L -105 0 H 105 L 106 1 V ${PLATE} Z" fill="var(--print-2)"/>`, `<path d="M -106 ${HEIGHT - PLATE} V ${HEIGHT - 1} L -105 ${HEIGHT} H 105 L 106 ${HEIGHT - 1} V ${HEIGHT - PLATE} Z" fill="var(--print-2)"/>`,   // the lid and the floor, their outer edges chamfered 1 mm (minirack.js LID_EDGE)
       body,
+      bevels,
     ].join("");
   }
+  // The rack's four vertical corners are bevelled (CORNER.bevel, minirack.js cornerTrim): seen square
+  // on, each side's outer 4.9 mm is the 45° face, drawn in shade with a hairline where it starts.
+  const bevelAt = MICROLAB.footprint - CORNER.bevel - MICROLAB.footprint / 2;
+  const bevels = [-1, 1].map(s => r(s > 0 ? bevelAt : -106, 0, 106 - bevelAt, HEIGHT, "rgba(0,0,0,.16)")
+    + `<path d="M ${s * bevelAt} 0 V ${HEIGHT}" stroke="var(--edge)" stroke-width=".3"/>`).join("");
   const face = (cls, viewBox, inner) => `<div class="face ${cls}"><svg viewBox="${viewBox}" preserveAspectRatio="none">${inner}</svg></div>`;
   const outline = entry => r(-101.5, y((entry.z + entry.units) * U) - 1, 203, entry.units * U + 1.9, "none", 'rx="2" stroke="var(--blue)" stroke-width="1.4"');
 
@@ -214,7 +235,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
     if (e.kind === "pi") {
       let out = box(0, -106 + 91.1 / 2, base, 199.8, 91.1, 2.6, "var(--print-2)", s);
       // Pi 4 boards, USB and Ethernet edge to the face, on their 2.5 mm standoffs.
-      for (const x of [-46, 45.5].slice(0, e.devices ?? 2))
+      for (const x of (e.layout === "centre" ? [0] : [-46, 45.5]).slice(0, e.devices ?? 2))
         out += box(x, front + 85.6 / 2, base + 5, 56.5, 85.6, 1.6, "var(--pcb)", s, true) + box(x, front + 11, base + 6.6, 53, 21, 15.6, "var(--port)", s, true);
       return out;
     }
@@ -230,7 +251,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) out += box(sx * 91.875, sy * 91.875, 5, 20.15, 20.15, columnHeight, "var(--print)", s);   // corner columns
     for (const e of shelves) out += shelfInside(e, s);
     // The fan is screwed to the lid, so hiding the lid takes it along and opens the top shelf to view.
-    if (view.fan && view.show.lid) out += box(0, 0, capTop, 120, 120, 25, "var(--fan)", s, true);
+    if (view.fan && view.show.lid) { const [w, d, h] = fanSpec(view.fanSize).size; out += box(0, 0, capTop, w, d, h, "var(--fan)", s, true); }
     // A hidden wall takes its cap bands with it, so the caps stay readable as bars.
     const bars = { left: [-104, 0, 4, 212], right: [104, 0, 4, 212], back: [0, 104, 212, 4] };
     for (const [side, [x, yc, w, d]] of Object.entries(bars)) if (!view.show[side])
@@ -264,11 +285,18 @@ export function rackDrawing({ height, shelves, placements, view }) {
     HEIGHT,
     // Percent from the top of the 2D drawing for a slot height z (in mm), for the labels beside it.
     pct: v => `${((y(v) - VB[1]) / VB[3] * 100).toFixed(2)}%`,
-    // The 2D view: front, left, right (the left mirrored, as printed) or back, all to scale.
+    // The 2D view: front, left, right (the left mirrored, as printed), back, top (the lid) or bottom (the floor), all to scale.
     flat(kind) {
       const sel = shelves[view.sel];
       let body = kind === "front" ? shelves.map(shellFront).join("") : kind === "back" ? backWall()
         : kind === "right" ? `<g transform="scale(-1 1)">${sideWall("right")}</g>` : sideWall("left");
+      if (kind === "top" || kind === "bottom") {
+        // Seen from above or below: the lid with its fan grille, or the floor with its grille and feet.
+        const ref = view.pick?.(kind === "top" ? "lid" : "floor");
+        const pick = !ref ? "" : `<polygon class="pick" data-part="${ref}" points="${lidOutline(0)}" fill="transparent"/>`
+          + (ref === view.picked ? `<polygon class="picked" points="${lidOutline(-1.2)}" fill="none" stroke="var(--blue)" stroke-width="1.4"/>` : "");
+        return `<svg viewBox="-108 -108 216 216" role="img" aria-label="Rack ${kind} view">${kind === "top" ? lidTop(view.fan, view.fanSize) : floorBottom()}${pick}</svg>`;
+      }
       if (view.pick) return `<svg viewBox="${VB.join(" ")}" role="img" aria-label="Rack ${kind} view">${frame(body)}${pickAreas(kind)}</svg>`;
       if (kind === "front") {
         // A transparent hit area per shelf: click to select it (an empty slot shows a dashed outline).
@@ -284,7 +312,7 @@ export function rackDrawing({ height, shelves, placements, view }) {
       const body = solo ? soloScene(solo, s)
         : face("f", tall, frame(shelves.map(shellFront).join("") + (sel ? outline(sel) : ""), false))
           + (shown.left ? face("l", tall, frame(sideWall("left"), false)) : "") + (shown.right ? face("r", tall, frame(sideWall("right"), false)) : "")
-          + (shown.back ? face("b", tall, frame(backWall(), false)) : "") + (shown.lid ? face("t", "-106 -106 212 212", lidTop(view.fan)) : "") + interior(s);
+          + (shown.back ? face("b", tall, frame(backWall(), false)) : "") + (shown.lid ? face("t", "-106 -106 212 212", lidTop(view.fan, view.fanSize)) : "") + interior(s);
       return `<div class="scene${solo ? " solo" : ""}" style="--rx:${view.rx}deg;--ry:${view.ry}deg;--h:${HEIGHT}"><div class="cube">${body}</div></div>`;
     },
   };

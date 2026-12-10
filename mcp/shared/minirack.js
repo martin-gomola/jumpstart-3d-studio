@@ -19,7 +19,7 @@ export const MICROLAB = {
 // the bottom cap. Columns sit 4.2 mm inside the cap edge, 5 mm deep in each cap; the first slot
 // starts 0.35 mm above the cap. The column files model the (-X, -Y) corner.
 const FRAME = { capHeight: 24.8, columnCentre: 91.8, columnBase: 5, slotBase: 25.15, capGap: 0.35, panel: 4,
-  depth: { "Tray-0.5U-RPi4x2": 91.1, "Tray-1U-Template-Starter-2": 104 } };
+  depth: { "Tray-0.5U-RPi4x2": 91.1, "Tray-0.5U-RPi4": 91.1, "Tray-1U-Template-Starter-2": 104, "Tray-0.5U-Template-Starter": 7 } };
 // Every plan names the code that built it, so an agent looking at a rack body lands in the right function.
 const source = fn => `mcp/shared/minirack.js#${fn}`;
 // One model plan holds at most MCP_PLAN_LIMITS.primitives primitives (mcp/browser/plans/plan-input.js).
@@ -56,7 +56,37 @@ export const DEVICES = {
 
 // Catalog order for the UI and for the stack.
 export const DEVICE_IDS = Object.keys(DEVICES).sort((a, b) => DEVICES[a].order - DEVICES[b].order);
-export const FAN = { name: "Noctua NF-A12x25 5V PWM (120 mm)", size: [120, 120, 25], peak: 1.5, max: 2, power: "5 V from the LRS-75-5; leave PWM open for full speed or drive it from a Pi GPIO" };
+// What a Pi shelf holds (stack entry `layout`, Raspberry Pi 4 only), measured on the stock trays:
+// pair and edge print Tray-0.5U-RPi4x2 (edge leaves its right board position free, as stock), centre
+// prints Tray-0.5U-RPi4 (one board in the middle), plain the dual tray with every window closed.
+export const PI_LAYOUTS = {
+  pair: { name: "2 Pis", short: "2 Pis", devices: 2 },
+  edge: { name: "1 Pi, left", short: "1 left", devices: 1 },
+  centre: { name: "1 Pi, centred", short: "1 centred", devices: 1, file: "Tray-0.5U-RPi4" },
+  plain: { name: "Plain tray", short: "Plain", devices: 0 },
+};
+// A Pi shelf set to `layout`, with the device count that layout holds.
+export const setPiLayout = (entry, layout) => ({ ...entry, layout, devices: PI_LAYOUTS[layout].devices });
+// The part id a Pi shelf of `layout` prints (rack-parts.js rows).
+export const piTrayRef = layout => layout === "plain" ? "pi-tray-plain" : `chamfer-${PI_LAYOUTS[layout].file ?? "Tray-0.5U-RPi4x2"}`;
+// A shelf's layout: the one it names when its device count matches, else the count's own.
+export const piLayout = entry => PI_LAYOUTS[entry?.layout]?.devices === entry?.devices ? entry.layout : entry?.devices === 2 ? "pair" : entry?.devices === 0 ? "plain" : "edge";
+// A device count a stack entry may hold: a Pi shelf may hold none when it is a plain tray.
+const devicesOk = entry => Number.isInteger(entry.devices) && entry.devices >= (entry.id === "rpi4b" && entry.layout === "plain" ? 0 : 1) && entry.devices <= DEVICES[entry.id].perTray;
+export const FAN = { name: "Noctua NF-A12x25 5V PWM (120 mm)", size: [120, 120, 25], pitch: 105, peak: 1.5, max: 2, power: "5 V from the LRS-75-5; leave PWM open for full speed or drive it from a Pi GPIO" };
+// The lid fans, by frame size (mm). pitch is the square screw-hole spacing of that frame size; peak
+// and max are Noctua's typical and maximum input power (W) for the 5 V PWM model. The 120 mm lid is
+// the stock Top-Panel-Fan-120; the others are cut into the stock slotted top (bevelledPlan, fan).
+export const FANS = {
+  80: { name: "Noctua NF-A8 5V PWM (80 mm)", size: [80, 80, 25], pitch: 71.5, peak: 0.74, max: 0.75, power: FAN.power },
+  92: { name: "Noctua NF-A9 5V PWM (92 mm)", size: [92, 92, 25], pitch: 82.5, peak: 1.07, max: 1.3, power: FAN.power },
+  120: FAN,
+  140: { name: "Noctua NF-A14 5V PWM (140 mm)", size: [140, 140, 25], pitch: 124.5, peak: 0.99, max: 1.3, power: FAN.power },
+};
+export const fanSpec = size => FANS[size] ?? FAN;
+// The lid's file and the fan size it cuts itself (0: the stock fan lid or no fan).
+export const lidFile = plan => plan.fan && fanSpec(plan.fanSize) === FAN ? "Top-Panel-Fan-120" : "Top-Panel-Slots";
+const lidFan = plan => plan.fan && fanSpec(plan.fanSize) !== FAN ? plan.fanSize : 0;
 
 const PANELS = [[2, "Panel-2U-Solid"], [1, "Panel-1U-Solid"], [0.5, "Panel-0.5U-Solid"]];
 // Our own passthrough: a stock solid panel with hexagonal cable openings cut through it, so it
@@ -198,12 +228,15 @@ export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 
 export function readRackRecipe(input) {
   if (!input || !Array.isArray(input.stack)) return null;
   const known = entry => entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : entry?.id === "gap" ? isGapUnits(entry.units)
-    : DEVICES[entry?.id] && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= DEVICES[entry.id].perTray;
+    : DEVICES[entry?.id] && devicesOk(entry);
   if (!input.stack.every(known)) return null;
   const pick = (value, ok, fallback) => ok(value) ? value : fallback;
   return {
-    stack: input.stack.map(entry => entry.id === "gap" ? { id: "gap", units: entry.units } : entry.id === "blank" ? { id: "blank", units: entry.units, ...(readMount(entry.mount) ? { mount: readMount(entry.mount) } : {}) } : { id: entry.id, devices: entry.devices }),
+    stack: input.stack.map(entry => entry.id === "gap" ? { id: "gap", units: entry.units } : entry.id === "blank" ? { id: "blank", units: entry.units, ...(readMount(entry.mount) ? { mount: readMount(entry.mount) } : {}) }
+      : { id: entry.id, devices: entry.devices, ...(entry.id === "rpi4b" && ["centre", "plain"].includes(piLayout(entry)) ? { layout: piLayout(entry) } : {}) }),
     fan: pick(input.fan, v => typeof v === "boolean", true),
+    fanSize: pick(input.fanSize, v => Number.isInteger(v) && Object.hasOwn(FANS, v), 120),
+    grip: pick(input.grip, v => typeof v === "boolean", true),
     // Only the 4U corner column prints on a 25 x 25 cm bed; the 6U needs a joint between two pieces first.
     columns: "4U",
     vents: pick(input.vents, v => Object.hasOwn(VENT_STYLES, v), VENT.style),
@@ -294,12 +327,12 @@ export const RACK_COLORS = { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a1
 // `stack` is the user's own order, bottom up: `{ id, devices }` shelves and `{ id: "blank", units }` cover
 // panels. It sets the counts too. Without it the counts stack heaviest first (rackStack).
 // Every level keeps `at`, its index in the stack, so a UI can move or remove it.
-export function planRack({ counts = {}, stack = null, fan = true, columns = "auto", printArea = false, walls = {}, back = DEFAULT_BACK, screws: finish = "silver", magnet: size = "d4" } = {}) {
+export function planRack({ counts = {}, stack = null, fan = true, fanSize = 120, grip = true, columns = "auto", printArea = false, walls = {}, back = DEFAULT_BACK, screws: finish = "silver", magnet: size = "d4" } = {}) {
   const errors = [], warnings = [];
   const entries = stack ?? [];
   const valid = entries.map((entry, i) => {
     const device = DEVICES[entry?.id];
-    if (entry?.id === "gap" ? isGapUnits(entry.units) : entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : device && Number.isInteger(entry.devices) && entry.devices >= 1 && entry.devices <= device.perTray) return true;
+    if (entry?.id === "gap" ? isGapUnits(entry.units) : entry?.id === "blank" ? BLANK_UNITS.includes(entry.units) : device && devicesOk(entry)) return true;
     errors.push(entry?.id === "blank" ? `Blank panel at shelf ${i + 1}: choose ${BLANK_UNITS.join(" or ")}U.` : `Shelf ${i + 1}: unknown device or count.`);
     return false;
   });
@@ -314,8 +347,9 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     if (entry.id === "gap") return { id: "gap", at, gap: true, units: entry.units, devices: 0, part: null, generated: null, label: `Open ${entry.units}U` };
     if (entry.id === "blank") return { id: "blank", at, blank: true, units: entry.units, mount: entry.mount ?? DEFAULT_MOUNT, devices: 0, part: null, generated: null, label: `Blank panel ${entry.units}U` };
     const device = DEVICES[entry.id];
-    return { id: entry.id, at, units: device.units, devices: entry.devices, part: device.tray ?? null, generated: device.generated ?? null,
-      label: entry.devices > 1 ? `${entry.devices} × ${device.name}` : device.name };
+    const layout = entry.id === "rpi4b" ? piLayout(entry) : null;
+    return { id: entry.id, at, units: device.units, devices: entry.devices, part: PI_LAYOUTS[layout]?.file ?? device.tray ?? null, generated: device.generated ?? null,
+      ...(layout ? { layout } : {}), label: layout === "plain" ? "Plain Pi tray" : entry.devices > 1 ? `${entry.devices} × ${device.name}` : device.name };
   });
   const used = levels.reduce((sum, level) => sum + level.units, 0);
   const column = columns === "auto" ? MICROLAB.columns.find(entry => entry.units >= used) : MICROLAB.columns.find(entry => `${entry.units}U` === columns);
@@ -329,8 +363,8 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const railIds = DEVICE_IDS.filter(id => DEVICES[id].peak !== undefined && !DEVICES[id].external);
   const externalIds = DEVICE_IDS.filter(id => DEVICES[id].external && n[id] > 0);
   const power = {
-    peak: sum(railIds, "peak") + (fan ? FAN.peak : 0),
-    max: sum(railIds, "max") + (fan ? FAN.max : 0),
+    peak: sum(railIds, "peak") + (fan ? fanSpec(fanSize).peak : 0),
+    max: sum(railIds, "max") + (fan ? fanSpec(fanSize).max : 0),
     supply: n.lrs75 ? DEVICES.lrs75.supply : 0,
     external: { peak: sum(externalIds, "peak"), max: sum(externalIds, "max") },
     outlets: externalIds.filter(id => DEVICES[id].external === "mains").reduce((total, id) => total + n[id], 0)
@@ -359,7 +393,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   for (const level of levels) {
     if (level.gap) continue;
     if (level.blank) { place(null, "front", level.z, level.units); Object.assign(placements.at(-1), { shell: "solid", blank: true, at: level.at, mount: level.mount }); }
-    else if (level.part) place(level.part, "front", level.z, level.units);
+    else if (level.part) { place(level.part, "front", level.z, level.units); if (level.layout === "plain") placements.at(-1).blanks = "all"; }
     else { generated.set(level.id, (generated.get(level.id) || 0) + 1); place(null, "front", level.z, level.units); placements.at(-1).generated = level.id; }
   }
   back = readBack(back);
@@ -403,11 +437,15 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     if (entry.shell || entry.cables) screws += entry.mount !== "magnets" ? (entry.units > 0.5 ? 4 : 2) : 0;
     else if (entry.side === "front") screws += 4 * entry.units;
   }
-  const bom = new Map(), add = (file, qty = 1) => bom.set(file, (bom.get(file) || 0) + qty);
-  for (const entry of placements) if (entry.file) add(entry.file);
+  // One part per stock file, and one more for the plain Pi tray: the same file with every window closed.
+  const bom = new Map(), add = key => bom.set(key, (bom.get(key) || 0) + 1);
+  for (const entry of placements) if (entry.file) add(`${entry.file}|${entry.blanks ?? ""}`);
   // Every stock wall part is printed with the chamfered corners, so none is printed as downloaded.
-  const chamfered = [...bom].map(([file, qty]) => ({ id: `chamfer-${file}`, file, qty, chamfer: true, units: placements.find(entry => entry.file === file).units,
-    name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}` }));
+  const chamfered = [...bom].map(([key, qty]) => {
+    const [file, blanks] = key.split("|"), units = placements.find(entry => entry.file === file).units;
+    return blanks ? { id: "pi-tray-plain", file, blanks, qty, chamfer: true, units, name: "Plain Pi tray 0.5U", note: `${file} with its USB and RJ45 windows closed, chamfered corners, print ${printSide(file)}` }
+      : { id: `chamfer-${file}`, file, qty, chamfer: true, units, name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}` };
+  });
   const parts = [];
   const trays = [...generated].map(([id, qty]) => ({ id, qty, name: `${DEVICES[id].name} tray` }));
   const covers = [...generated].filter(([id]) => coverSize(id)).map(([id, qty]) => ({ id: `cover-${id}`, device: id, qty, name: `${DEVICES[id].name} notch cover` }));
@@ -416,6 +454,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   const shells = placements.filter(entry => entry.shell).map(entry => ({
     id: `shell-${entry.side}-${entry.z}`, side: entry.side, z: entry.z, units: entry.units, mount: entry.mount, ...(entry.at !== undefined ? { at: entry.at } : {}),
     ...(entry.wall ? { wall: entry.wall } : {}), ...(entry.ports ? { ports: entry.ports } : {}), ...(entry.io ? { io: entry.io } : {}), ...(entry.blank ? { blank: true } : {}),
+    ...(GRIP.sides.includes(entry.side) && !grip ? { grip: false } : {}),
     name: `${entry.io ? `Back sockets, ${socketName(entry.io)}` : entry.blank ? `Front cover ${entry.units}U` : `${title(entry.side)} panel ${entry.units}U`}${entry.mount === "both" ? "" : `, ${MOUNTS[entry.mount].toLowerCase()}`}`,
   }));
   // A printed panel is printed flat, so its whole face has to land on the bed.
@@ -453,7 +492,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
     ...(socketPanel?.io.iec === "switched" ? [{ id: "iec", item: "IEC C14 inlet with fuse holder and switch, snap-in, 47 × 27.5 mm cutout in a 1.6 mm panel, back sockets", qty: 1 }] : []),
     ...(socketPanel?.io.iec === "plain" ? [{ id: "iec", item: "IEC C14 inlet, snap-in, 27.5 × 19.5 mm cutout in a 1.6 mm panel, back sockets", qty: 1 }] : []),
     ...(socketPanel?.io.lan ? [{ id: "keystone", item: "RJ45 keystone coupler (Cat 6, snap-in, 14.8 × 16.3 mm cutout), back sockets", qty: socketPanel.io.lan }] : []),
-    ...(fan && column ? [{ id: "fan", item: FAN.name, qty: 1 },
+    ...(fan && column ? [{ id: "fan", item: fanSpec(fanSize).name, qty: 1 },
       // The lid's 90° countersink (8.1 mm) takes a DIN 7991 head; 2 mm lid + 27 mm fan at its pads + 3.2 mm nut.
       { id: "screw-fan", item: `M4 × ${JOINTS.fan.length} countersunk screw (DIN 7991, ${shown}), fan through the lid`, qty: 4 },
       { id: "nut-fan", item: "M4 hex nut (ISO 4032 / DIN 934), fan screws", qty: 4 }] : []),
@@ -468,8 +507,9 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
       note: `the bevelled corner, slides down the column's groove before the top cap goes on, print bevel face down${column.units * MICROLAB.unit > 200 ? ", corner to corner on the plate" : ""}` });
     corners.push(...CAPS.map(cap => ({ ...cap,
       note: `${cap.feet ? "M4 nut seats for the feet and " : ""}M3 flange screw holes, print as modelled, ${cap.printPose}` })));
-    corners.push({ id: "corner-lid", file: fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots", qty: 1, accent: true,
-      name: "Lid", note: `${fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots"}, accent inlay in its first 3 layers (assemble both bodies, inlay on the accent filament), print top face down` });
+    const lid = { fan, fanSize }, file = lidFile(lid), cut = lidFan(lid);
+    corners.push({ id: "corner-lid", file, qty: 1, accent: true, ...(cut ? { fan: cut } : {}),
+      name: "Lid", note: `${cut ? `Top-Panel-Slots with a ${cut} mm fan grille and screw holes` : file}, accent inlay in its first 3 layers (assemble both bodies, inlay on the accent filament), print top face down` });
     corners.push({ id: "corner-floor", file: "Top-Panel-Slots", qty: 1, feet: true, name: "Floor", note: "Top-Panel-Slots, bevelled, hex grille across the field, M4 holes for the feet, print top face down" });
   }
   corners.push(...chamfered);
@@ -478,7 +518,7 @@ export function planRack({ counts = {}, stack = null, fan = true, columns = "aut
   // in one hex. Under a stock panel (classic walls) only the cable panel has a notch.
   const halves = shells.some(run => run.ports) ? 2 : 1;
   if (cablePanel) corners.push({ id: "cable-grommet", qty: halves * cablePanel.cables, grommet: true, name: "Cable grommet", note: `${halves > 1 ? "one for each half of every cable opening" : "lines each cable notch"}, squeeze to click in, print flat in the accent colour, flange down` });
-  return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, walls: resolvedWalls, back, cables: ports, power, warnings, errors, parts, trays, covers, shells, passthrough, hardware, placements };
+  return { levels, counts: n, used, height, size: rackSize(height), orderWarning, column: column?.file ?? null, corners, fan, grip, fanSize: fanSpec(fanSize) === FAN ? 120 : fanSize, walls: resolvedWalls, back, cables: ports, power, warnings, errors, parts, trays, covers, shells, passthrough, hardware, placements };
 }
 
 // M3 socket head screw (ISO 4762 / DIN 912), countersunk screw (ISO 10642 / DIN 7991, from the
@@ -833,6 +873,7 @@ export const CHAMFER = 2.5;
 // Cut square to the face, so it prints as vertical walls and leaves the bed face flat; the plate keeps
 // its full 4 mm in a lip 6 lines wide round it, like the rim.
 // One on each edge, so the shell reads the same either way up and opens from whichever end is free.
+// A rack can leave them out (recipe grip: false); a side shell then has a plain edge (run.grip false).
 export const GRIP = { width: 18, depth: 9 * Math.sqrt(3) / 2, sides: ["left", "right"] };
 // The notch outline at edge height `z`, going `into` the plate (+1 up, -1 down), from `out` past the edge.
 function gripNotch(z, into, out) {
@@ -862,7 +903,7 @@ function wallSketch(id, angle, points, depth, thickness, offset = [0, 0, 0]) {
     feature: { id, type: "extrude", sketch: `${id}-profile`, mode: "sym", distance: thickness } };
 }
 // A stock wall part (solid panel or stock tray) with the chamfered corners, front pose, z from 0.
-export function chamferedPlan(file, assetIds, units) {
+export function chamferedPlan(file, assetIds, units, { blanks = stockBlanks(file) } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const depth = FRAME.depth[file] ?? FRAME.panel, corners = wallChamfer("chamfer", 0, [0, units * MICROLAB.unit]);
@@ -871,8 +912,8 @@ export function chamferedPlan(file, assetIds, units) {
   // screw grid stockSinks cuts. Stock trays have filleted roots.
   const flares = isSolidPanel(file) ? bossFlares("boss-flare", "part", [-PANEL.spanX / 2, -MICROLAB.footprint / 2 + FRAME.panel - BOSS.height, STOCK_HOLES.first], [0, 1, 0],
     [["X", 2, PANEL.spanX], ["Z", Math.round(units / 0.5), PANEL.pitchZ]]) : { primitives: [], operations: [] };
-  const blank = file === PI_TRAY_FILE ? piBlank("usb-blank") : null;
-  return { name: `Microlab ${file} · chamfered`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive, ...flares.primitives, ...(blank ? [blank.primitive] : [])],
+  const blank = blanks ? piBlank("usb-blank", [0, 0, 0], blanks) : null;
+  return { name: `Microlab ${file} · chamfered${blanks === "all" ? ", plain" : ""}`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive, ...flares.primitives, ...(blank ? blank.primitives : [])],
     operations: [{ id: "part", type: "import", assetId: id, position: [0, -MICROLAB.footprint / 2 + depth / 2, 0], rotation: [0, 0, isSolidPanel(file) ? PANEL.flip : 0] },
       ...flares.operations, ...(blank ? [...blank.operations, { id: "join-usb-blank", type: "combine", target: "part", tool: blank.tool, operation: "join" }] : []),
       { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }, ...sinks.operations] };
@@ -1105,7 +1146,7 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   if (!(run.units >= 0.5)) throw new Error("A shell run must cover at least 0.5U.");
   // shortcut: the assembled rack (chamfer: false) cuts one chamfer per wall and shows no grip notch;
   // pass each shell's bottom to that wall's chamfer if the rack view must show them.
-  const grip = chamfer && GRIP.sides.includes(run.side), gripLip = [0, GRIP.width / 2 + lines(6), GRIP.depth + lines(6)];
+  const grip = chamfer && GRIP.sides.includes(run.side) && run.grip !== false, gripLip = [0, GRIP.width / 2 + lines(6), GRIP.depth + lines(6)];
   const half = MICROLAB.footprint / 2;
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const at = ([x, y], z) => { const [tx, ty] = turn([x, y], angle); return [tx + offset[0], ty + offset[1], z + offset[2]]; };
@@ -1483,6 +1524,25 @@ function capFlangeBores(prefix, target) {
   ];
   return { primitive, operations };
 }
+// A fan lid's grille stays inside the fan's frame, `rim` mm short of its edge, as the 120 mm one does
+// (59.5 of 60), so every hex opens onto the fan and none onto the frame's corners.
+export const FAN_GRILLE = { rim: 0.5 };
+export const fanGrilleReach = size => fanSpec(size).size[0] / 2 - FAN_GRILLE.rim;
+// The fan's four M4 holes through a cut lid, at its frame's pitch: a 90° countersink from the top face
+// for the DIN 7991 head (FAN_SINK.mouth, as the stock 120 mm lid's 8.1 mm), flush like the corner screws.
+// Top face down on the bed the countersink widens toward the bed: its cone is the 45° overhang limit.
+export const FAN_SINK = { hole: 4.3, mouth: 8.1, proud: 0.5 };
+function fanSinks(id, position, size) {
+  const at = fanSpec(size).pitch / 2, top = position[2] + FRAME.panel, s = FAN_SINK;
+  const mouth = s.mouth / 2 + s.proud, tip = s.hole / 2;
+  const ring = source => ({ id: `${source}-ring`, type: "pattern", source, mode: "circular", axis: "Z", count: 4, angle: 360, origin: [position[0], position[1], 0] });
+  const primitives = [
+    { id: `${id}-hole`, kind: "cylinder", parameters: { w: s.hole, d: s.hole, h: FRAME.panel + 2 }, position: [position[0] + at, position[1] + at, position[2] - 1] },
+    { id: `${id}-cone`, kind: "cone", parameters: { w: 2 * mouth, d: 2 * mouth, h: mouth - tip, top: tip / mouth }, position: [position[0] + at, position[1] + at, top + s.proud], rotation: [180, 0, 0] },
+  ];
+  const operations = [ring(`${id}-hole`), ring(`${id}-cone`), { id: `${id}-cuts`, type: "group", members: [`${id}-hole-ring`, `${id}-cone-ring`], operation: "union" }];
+  return { primitives, operations, cuts: `${id}-cuts` };
+}
 function lidSinks(prefix, bottom) {
   const id = `${prefix}lid-sink`, s = LID_SINK, at = BRIDGE.at, top = bottom + FRAME.panel;
   const proud = 0.5, mouth = SCREW_SINK.countersinkDiameter / 2 + proud, tip = s.hole / 2 - 0.3;
@@ -1504,8 +1564,8 @@ function lidSinks(prefix, bottom) {
 // top face, so the pattern finds one flat face. The walls' honeycomb (HEX, 8 mm on 10 mm, the 2 mm
 // web) gives the fan its open area, about 6000 mm². Top face down the hexes are through holes.
 export const LID_GRILLE = { file: "Top-Panel-Fan-120", fill: 61.5, reach: 59.5, plate: 2, width: HEX.width };
-export function lidGrillePoints() {
-  const row = HEX_ROW, room = LID_GRILLE.reach - LID_GRILLE.width / Math.sqrt(3), points = [];
+export function lidGrillePoints(reach = LID_GRILLE.reach) {
+  const row = HEX_ROW, room = reach - LID_GRILLE.width / Math.sqrt(3), points = [];
   const cols = Math.ceil(room / row), rows = Math.ceil(room / HEX.pitch) + 1;
   for (let i = -cols; i <= cols; i++) for (let j = -rows; j <= rows; j++) {
     const x = i * row, y = (j + (i % 2 ? 0.5 : 0)) * HEX.pitch;
@@ -1528,7 +1588,7 @@ export function floorGrillePoints() {
 }
 // A stock part trimmed to the bevelled corners, placed in rack coordinates. The lid (accent) gets
 // countersunk corner screws, so it needs no bridges.
-export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, feet = false } = {}) {
+export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0], rotation = [0, 0, 0], accent = false, feet = false, fan = 0 } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const target = `${prefix}part`, trim = `${prefix}corner-trim`;
@@ -1574,6 +1634,18 @@ export function bevelledPlan(file, assetIds, { prefix = "", position = [0, 0, 0]
         position: [position[0], position[1], position[2] + FRAME.panel - LID_GRILLE.plate] });
       operations.push({ id: `join-${fill}`, type: "combine", target, tool: fill, operation: "join" },
         { id: `${prefix}grille`, type: "holePattern", target, face: "+z", shape: "hex", width: LID_GRILLE.width, layout: { type: "points", points: lidGrillePoints(), up: "+y" } });
+    } else if (fan) {
+      // Another fan size in the slotted top: its slots filled flush with the 2 mm field, as the floor's
+      // are, then the same honeycomb cut back inside the fan's frame and its four countersunk M4 holes.
+      const fill = `${prefix}grille-fill`, [sx, sy] = FLOOR_GRILLE.slots, points = lidGrillePoints(fanGrilleReach(fan));
+      primitives.push({ id: fill, kind: "box", parameters: { w: 2 * sx + 1, d: 2 * sy + 1, h: LID_GRILLE.plate },
+        position: [position[0], position[1], position[2] + FRAME.panel - LID_GRILLE.plate] });
+      operations.push({ id: `join-${fill}`, type: "combine", target, tool: fill, operation: "join" });
+      for (let k = 0; k * VENT.max < points.length; k++) operations.push({ id: `${prefix}grille${k ? `-${k + 1}` : ""}`, type: "holePattern", target, face: "+z", shape: "hex", width: LID_GRILLE.width,
+        layout: { type: "points", points: points.slice(k * VENT.max, (k + 1) * VENT.max), up: "+y" } });
+      const holes = fanSinks(`${prefix}fan-sink`, position, fan);
+      primitives.push(...holes.primitives);
+      operations.push(...holes.operations, { id: `cut-${holes.cuts}`, type: "combine", target, tool: holes.cuts, operation: "cut" });
     }
   }
   if (cap) {
@@ -2322,10 +2394,10 @@ export function columnPlan(file, assetIds, { prefix = "", angle = 0, magnets = t
 // Every part that reaches a vertical rack edge, where it sits, and how many to print.
 function edgeParts(plan) {
   const top = FRAME.slotBase + plan.height * MICROLAB.unit + FRAME.capGap + FRAME.capHeight;
-  const lid = plan.fan ? "Top-Panel-Fan-120" : "Top-Panel-Slots";
+  const lid = lidFile(plan);
   return [
     ...CAPS.map(cap => ({ ...cap, position: [0, 0, cap.top ? top : 0], rotation: [cap.top ? 180 : 0, 0, 0] })),
-    { file: lid, position: [0, 0, top], accent: true },
+    { file: lid, position: [0, 0, top], accent: true, fan: lidFan(plan) },
     { file: "Top-Panel-Slots", position: [0, 0, -FRAME.panel], feet: true },
   ];
 }
@@ -2351,15 +2423,32 @@ export const PI_TRAY = { standoff: 4.2, holes: [49, 58], boardX: 45.88, boardY: 
 // windows, so the skin is 2 extrusion lines (print-design asks 1.0 mm for a wall held on its edges:
 // this one is held on three, carries nothing, and a thicker one would meet the jacks). Check the jacks
 // clear `skin` before printing.
-const PI_TRAY_FILE = "Tray-0.5U-RPi4x2";
-export const PI_BLANK = { x: [-72.55, -39.5], z: [6, 22.2], pitch: 91.8, face: -106, skin: lines(2) };
-// The skin for both boards as one tool, in the tray's front pose moved by `offset`.
-function piBlank(id, offset = [0, 0, 0]) {
-  const b = PI_BLANK, w = b.x[1] - b.x[0] + 0.1, h = b.z[1] - b.z[0] + 0.1;
-  return { primitive: { id, kind: "box", parameters: { w, d: b.skin, h }, position: [(b.x[0] + b.x[1]) / 2 + offset[0], b.face + b.skin / 2 + offset[1], b.z[0] - 0.1 + offset[2]] },
-    operations: [{ id: `${id}-pair`, type: "pattern", source: id, mode: "linear", axis: "X", count: 2, spacing: b.pitch },
-      { id: `${id}-set`, type: "group", members: [`${id}-pair`], operation: "union" }], tool: `${id}-set` };
+const PI_TRAY_FILE = "Tray-0.5U-RPi4x2", PI_SINGLE_FILE = "Tray-0.5U-RPi4";
+// The windows, measured on the stock faces in the editor's kernel: each board's two USB stacks
+// (`x`, open to the top edge) and its RJ45 (`rj45`, a closed window). The single tray's board sits
+// `single` mm right of the dual tray's left one (its USB at -26.5 to 6.5, RJ45 at 9.5 to 26).
+export const PI_BLANK = { x: [-72.55, -39.5], z: [6, 22.2], rj45: { x: [-36.6, -19.9], z: [5.45, 19.66] }, pitch: 91.8, single: 46, face: -106, skin: lines(2) };
+// The skins one stock Pi tray gets, as one tool in its front pose moved by `offset`: the dual tray's
+// USB windows for both boards (`usb`), the single tray's for its one (`single`), or for a plain tray
+// both boards' USB and RJ45 windows (`all`). A closed RJ45 window is held on all four sides, so its
+// 2-line skin is as safe as the USB one.
+function piBlank(id, offset = [0, 0, 0], blanks = "usb") {
+  const b = PI_BLANK, primitives = [], members = [], operations = [];
+  const skin = (name, [x0, x1], [z0, z1], shift = 0) => {
+    primitives.push({ id: name, kind: "box", parameters: { w: x1 - x0 + 0.1, d: b.skin, h: z1 - z0 + 0.1 }, position: [(x0 + x1) / 2 + shift + offset[0], b.face + b.skin / 2 + offset[1], z0 - 0.05 + offset[2]] });
+    if (blanks === "single") { members.push(name); return; }
+    operations.push({ id: `${name}-pair`, type: "pattern", source: name, mode: "linear", axis: "X", count: 2, spacing: b.pitch });
+    members.push(`${name}-pair`);
+  };
+  skin(id, b.x, b.z, blanks === "single" ? b.single : 0);
+  if (blanks === "all") skin(`${id}-rj45`, b.rj45.x, b.rj45.z);
+  // The single tray's one skin is a body of its own; a group needs two.
+  if (blanks === "single") return { primitives, operations, tool: id };
+  operations.push({ id: `${id}-set`, type: "group", members, operation: "union" });
+  return { primitives, operations, tool: `${id}-set` };
 }
+// The skins a stock file takes when the part does not say: both boards' USB, or the single board's.
+const stockBlanks = file => file === PI_TRAY_FILE ? "usb" : file === PI_SINGLE_FILE ? "single" : null;
 
 // Mounting holes from each maker's own drawing, so a dummy shows whether a screw lands where the
 // rack expects one. Positions are [x, y] from the box centre, with the box as the rack holds it.
@@ -2409,13 +2498,14 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
         holes.rows.forEach((row, i) => hole(id, `${id}-hole-${i + 1}`, [centre[0] + row.x, centre[1] + row.y, bottom], holes.diameter, holes.depth, row.spacing));
         if (holes.flange) hole(id, `${id}-flange`, [centre[0] + holes.flange.x, centre[1] + holes.flange.y, bottom], holes.flange.diameter, holes.depth);
       }
-    } else if (level.id === "rpi4b") {
-      const [w, d, h] = device.size, y = (PI_TRAY.boardY[0] + PI_TRAY.boardY[1]) / 2;
+    } else if (level.id === "rpi4b" && level.devices > 0) {
+      // The single tray's board sits PI_BLANK.single right of the dual tray's left one.
+      const [w, d, h] = device.size, y = (PI_TRAY.boardY[0] + PI_TRAY.boardY[1]) / 2, x0 = -PI_TRAY.boardX + (level.layout === "centre" ? PI_BLANK.single : 0);
       // Long side front to back: the box is 56.5 wide and 85.6 deep.
       const id = `device-${++n}`, bottom = slot(level.z) + PI_TRAY.standoff, holes = DEVICE_HOLES.rpi4b;
-      box(id, name, [d, w, h], [-PI_TRAY.boardX, y, bottom]);
+      box(id, name, [d, w, h], [x0, y, bottom]);
       // Cut before the pair pattern below, so the second board copies the holes.
-      holes.rows.forEach((along, i) => hole(id, `${id}-hole-${i + 1}`, [-PI_TRAY.boardX - holes.across / 2, y + along, bottom], holes.diameter, h, holes.across));
+      holes.rows.forEach((along, i) => hole(id, `${id}-hole-${i + 1}`, [x0 - holes.across / 2, y + along, bottom], holes.diameter, h, holes.across));
       if (level.devices > 1) operations.push({ id: `device-${n}-pair`, type: "pattern", source: `device-${n}`, mode: "linear", axis: "X", count: 2, spacing: PI_TRAY.boardX * 2 });
     }
   }
@@ -2428,9 +2518,9 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
   if (plan.fan) {
     // The lid's grille underside is 2 mm above its bottom face, inside a 192 mm recess the fan sits in.
     const grille = slot(plan.height) + FRAME.capGap + FRAME.capHeight + 2;
-    box("device-fan", `${FAN.name} (size dummy)`, FAN.size, [0, 0, grille - FAN.size[2]]);
-    const { diameter, pitch } = DEVICE_HOLES.fan;
-    for (const [i, y] of [-pitch / 2, pitch / 2].entries()) hole("device-fan", `device-fan-hole-${i + 1}`, [-pitch / 2, y, grille - FAN.size[2]], diameter, FAN.size[2], pitch);
+    const spec = fanSpec(plan.fanSize), { diameter } = DEVICE_HOLES.fan, pitch = spec.pitch;
+    box("device-fan", `${spec.name} (size dummy)`, spec.size, [0, 0, grille - spec.size[2]]);
+    for (const [i, y] of [-pitch / 2, pitch / 2].entries()) hole("device-fan", `device-fan-hole-${i + 1}`, [-pitch / 2, y, grille - spec.size[2]], diameter, spec.size[2], pitch);
   }
   return primitives.length <= room ? { primitives, operations } : { primitives: [], operations: [], skipped: primitives.length };
 }
@@ -2456,7 +2546,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
   for (const part of edgeParts(plan)) {
     const placement = { prefix: `edge-${++n}-`, position: part.position, rotation: part.rotation };
     take(part.id ? minirackPartPlan(part, assetIds, placement)
-      : bevelledPlan(part.file, assetIds, { ...placement, accent: part.accent, feet: part.feet }));
+      : bevelledPlan(part.file, assetIds, { ...placement, accent: part.accent, feet: part.feet, fan: part.fan }));
   }
 
   // Every corner has the same pockets, traps and strip groove in its own local frame.
@@ -2477,7 +2567,7 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
   // alone, as it prints, it always has its recess).
   let recesses = MCP_PLAN_LIMITS.sketches - sketches.length - new Set(plan.placements.map(entry => entry.side)).size;
   const recess = () => recesses-- > 0;
-  let piTray;
+  const piTrays = new Map();   // one body per Pi tray variant (file and skins); its other shelves are instances
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
     if (entry.generated) {
@@ -2501,19 +2591,20 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
     const position = [...turn([0, -half + depth / 2], angle), slot(entry.z)];
     const rotation = [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)];
-    if (entry.file === PI_TRAY_FILE && piTray) {
+    const blanks = entry.blanks ?? stockBlanks(entry.file), variant = `${entry.file}|${blanks}`;
+    if (blanks && piTrays.has(variant)) {
       // Include this shelf's seam in the shared wall cutter for its neighbours.
       wall(entry);
-      instances.push({ id: `part-${++n}`, type: "addInstance", definitionBodyId: piTray, name: PI_TRAY_FILE, position, rotation });
+      instances.push({ id: `part-${++n}`, type: "addInstance", definitionBodyId: piTrays.get(variant), name: entry.file, position, rotation });
       continue;
     }
     put(entry.file, position, rotation);
     wall(entry, `part-${n}`);
     // Pi trays only ever sit on the front, unturned.
-    if (entry.file === PI_TRAY_FILE) {
-      piTray = `part-${n}`;
-      const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)]);
-      primitives.push(blank.primitive);
+    if (blanks) {
+      piTrays.set(variant, `part-${n}`);
+      const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)], blanks);
+      primitives.push(...blank.primitives);
       operations.push(...blank.operations, { id: `join-part-${n}-usb-blank`, type: "combine", target: `part-${n}`, tool: blank.tool, operation: "join" });
     }
     const sinks = stockSinks(`part-${n}-screw-sinks`, `part-${n}`, { angle, bottom: slot(entry.z), units: entry.units });
@@ -2584,7 +2675,7 @@ function shareCornerTrim(primitives, operations) {
 }
 
 export function assemblyFiles(plan) {
-  const files = new Set([`${CAP_FILE}.step`, ...columnFiles(plan.column), plan.fan ? "Top-Panel-Fan-120.step" : "Top-Panel-Slots.step", "Top-Panel-Slots.step"]);
+  const files = new Set([`${CAP_FILE}.step`, ...columnFiles(plan.column), `${lidFile(plan)}.step`, "Top-Panel-Slots.step"]);
   for (const entry of plan.placements) {
     if (entry.cables) continue;
     else if (entry.generated) { files.add(STARTER_TRAY.file); for (const panel of trayFacePanels(entry.generated)) files.add(`${panel.file}.step`); }

@@ -39,9 +39,16 @@ test("the Mini rack drawing lets every printed part be picked, each on its own s
     const refs = new Set(rackPartRows(plan).map(row => row.ref));
     for (const ref of picked) assert.ok(refs.has(ref), `${ref} is a part of this rack`);
     // Accessories, strips and clip-in covers have no face of their own in the drawing; they stay in the list.
-    const listOnly = row => row.kind === "cover" || row.part.strip || row.part.frame || row.part.grommet;
+    // The starting points are frames of no rack, so they are in the list only too.
+    const listOnly = row => row.kind === "cover" || row.part.strip || row.part.frame || row.part.grommet || row.part.optional;
     for (const row of rackPartRows(plan).filter(row => !listOnly(row))) assert.ok(picked.has(row.ref), `${row.ref} can be picked on the drawing`);
     assert.equal((drawing.flat("front").match(/class="picked"/g) || []).length, 1, "the picked part is outlined once");
+    // From above and below: the lid with its grille, the floor with its grille and feet, each one part.
+    assert.deepEqual([...drawing.flat("top").matchAll(/data-part="([^"]+)"/g)].map(m => m[1]), ["corner-lid"]);
+    assert.deepEqual([...drawing.flat("bottom").matchAll(/data-part="([^"]+)"/g)].map(m => m[1]), ["corner-floor"]);
+    assert.match(drawing.flat("top"), /class="picked"/, "the picked lid is outlined from above");
+    // The rack's bevelled vertical corners show on every side: the 45° face from 101.1 mm out.
+    for (const kind of ["front", "left", "right", "back"]) assert.match(drawing.flat(kind), /<path d="M 101\.1 0 V/, `${kind} shows the bevel`);
   }
 });
 
@@ -53,4 +60,31 @@ test("a part is on the plate when a body its own plan made is in the document", 
     { id: "c", mcpSource: { plan: "Microlab 2", ref: "edge-1-part" } }, { id: "d" },
   ] };
   assert.deepEqual([...platedParts(document, plan)], [["corner-lid", ["a", "b"]]]);
+});
+
+test("the side panels' finger notches are an option, and the drawing shows what prints", async () => {
+  const { rackDrawing, shelvesOf } = await import("../browser/ui/rack-builder-draw.js");
+  const { readRackRecipe } = await import("../shared/minirack.js");
+  assert.equal(readRackRecipe({ stack: DEFAULT_STACK }).grip, true, "on unless a recipe says otherwise");
+  for (const grip of [true, false]) {
+    const plan = planRack({ stack: DEFAULT_STACK, grip });
+    const left = rackPartRows(plan).find(row => row.ref === "shell-left-0");
+    const built = rackPartPlan(left, fakeIds(left), { clearance: 0.1, vents: "triangle" });
+    assert.equal(built.sketches.some(sketch => sketch.id.includes("grip-top")), grip, `grip ${grip}: the part's notch`);
+    const drawing = rackDrawing({ height: plan.height, shelves: shelvesOf(plan, plan.height), placements: plan.placements, view: { sel: -1, solo: null, show: {}, vents: "triangle", fan: true, grip } });
+    // Two notches per side panel, top and bottom edge, drawn as the cavity.
+    assert.equal((drawing.flat("left").match(/<path d="M 9 [^"]*" fill="var\(--cavity\)"\/>/g) || []).length, grip ? 2 : 0, `grip ${grip}: the drawing's notches`);
+  }
+  // The front shell never has one.
+  const front = rackPartRows(planRack({ stack: DEFAULT_STACK })).find(row => row.ref === "shell-front-3");
+  assert.ok(!rackPartPlan(front, fakeIds(front), { clearance: 0.1, vents: "triangle" }).sketches.some(sketch => sketch.id.includes("grip")));
+});
+
+test("the drawing shows a Pi tray as it prints: USB windows closed, RJ45 open, plates with chamfered corners", async () => {
+  const { rackDrawing, shelvesOf } = await import("../browser/ui/rack-builder-draw.js");
+  const plan = planRack({ stack: [{ id: "rpi4b", devices: 2 }] });
+  const front = rackDrawing({ height: plan.height, shelves: shelvesOf(plan, plan.height), placements: plan.placements, view: { sel: -1, solo: null, show: {}, vents: "triangle", fan: true } }).flat("front");
+  assert.ok(!/x="-72\.65"/.test(front), "no open USB window");
+  assert.ok(/x="-36\.6"/.test(front), "the RJ45 window is open");
+  assert.ok(!/rx="\.6" stroke/.test(front), "no rounded plate corners");
 });

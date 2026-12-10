@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BACK_PORTS, MAGNETS, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
+import { BACK_PORTS, FANS, MAGNETS, PI_LAYOUTS, fanSpec, piTrayRef, setPiLayout, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -124,8 +124,11 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const change = fn => { fn(); setPreview(null); setStatus({ text: "", error: false }); };
   // One part alone, built the way MCP builds it for an agent (rack-parts.js), checked to be one piece.
   // replace rebuilds bodies already on the plate in one undoable edit; show:false keeps the stage as it is.
+  // Picks can come faster than a part builds: only the latest shown preview reaches the stage.
+  const previewSeq = useRef(0);
   async function previewPart(row, { use = settings, replace = [], show = true } = {}) {
     if (row.fits && !clearanceValid) return null;
+    const seq = show ? ++previewSeq.current : 0;
     setBusy(true); if (show) setPreview(null); setStatus({ text: "", error: false });
     try {
       const importAssets = await Promise.all(rackPartFiles(row).map(partAsset));
@@ -139,6 +142,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${row.name} did not come out as one connected part.`);
       const shown = { id: row.ref, previewId: result.previewId, name: rackPrintName(row.name) };
+      if (show && seq !== previewSeq.current) return null;
       if (show) { setPreview(shown); setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false }); }
       return shown;
     } catch (failure) { setStatus({ text: failure.message, error: true }); return null; }
@@ -222,8 +226,9 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const togglePlate = row => onPlate(row) ? removePart(row) : addPart(row);
   // A variant changes the recipe; every part on the plate whose build changes with it is rebuilt there.
   const buildKey = (row, use) => JSON.stringify(rackPartPlan(row, Object.fromEntries(rackPartFiles(row).map(file => [file, file])), { clearance: perSide, vents: use.vents, magnet: use.magnet }));
-  async function setVariant(row, variant, next) {
+  async function setVariant(row, variant, next, follow = row.ref) {
     if (busy) return;
+    const showing = preview && preview.id !== "rack";
     const before = settings, nextRows = rackPartRows(planRack({ ...next, printArea: savedPrintArea(globalThis.localStorage) }));
     const stale = rows.filter(old => plated.has(old.ref)).map(old => [old, nextRows.find(entry => entry.ref === old.ref)])
       .filter(([old, now]) => now && buildKey(old, before) !== buildKey(now, next));
@@ -235,12 +240,22 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       steps++;
     }
     remember(steps ? `${variant} changed; ${steps === 1 ? `${rackPrintName(stale[0][1].name)} rebuilt` : `${steps} parts rebuilt`} on the plate.` : `${variant} changed.`, steps, before);
+    // The part on the stage is shown again as it now builds.
+    const shownRow = showing && nextRows.find(entry => entry.ref === follow);
+    if (shownRow) await previewPart(shownRow, { use: next });
   }
   // The variants a part has, as segmented choices. scope says which other parts follow the same choice.
-  function variantsOf(row) {
-    const list = [], seg = (label, options, value, set, scope) => list.push({ label, options: Object.entries(options), value, set, scope });
-    if (row.ref === "corner-lid") seg("Top", { fan: "Fan 120", slots: "Slots" }, settings.fan ? "fan" : "slots", id => ({ ...settings, fan: id === "fan" }));
+  function variantsOf(row, { all = true } = {}) {
+    const list = [], seg = (label, options, value, set, scope, follow) => list.push({ label, options: Object.entries(options), value, set, scope, follow });
+    // Every Pi tray card sets every Pi shelf: a shelf moves to another part when its layout changes.
+    const piShelves = plan.levels.filter(level => level.layout);
+    if (all && ["chamfer-Tray-0.5U-RPi4x2", "chamfer-Tray-0.5U-RPi4", "pi-tray-plain"].includes(row.ref)) for (const level of piShelves)
+      seg(piShelves.length > 1 ? `Pi shelf at ${level.z}U` : "Pi shelf", Object.fromEntries(Object.entries(PI_LAYOUTS).map(([id, l]) => [id, l.short])), level.layout,
+        id => ({ ...settings, stack: settings.stack.map((entry, i) => i === level.at ? setPiLayout(entry, id) : entry) }), null, piTrayRef);
+    if (row.ref === "corner-lid") seg("Lid", { fan: "Fan", slots: "Slots" }, settings.fan ? "fan" : "slots", id => ({ ...settings, fan: id === "fan" }));
+    if (row.ref === "corner-lid" && settings.fan) seg("Fan size", Object.fromEntries(Object.keys(FANS).map(size => [size, `${size} mm`])), String(settings.fanSize), id => ({ ...settings, fanSize: Number(id) }));
     if (row.kind === "shell" && setPanelMount(settings, plan, row.part, "both")) seg("Mount", MOUNTS, row.part.mount, id => setPanelMount(settings, plan, row.part, id));
+    if (row.kind === "shell" && (row.part.side === "left" || row.part.side === "right")) seg("Finger notch", { on: "On", off: "Off" }, settings.grip ? "on" : "off", id => ({ ...settings, grip: id === "on" }), "Both side panels, top and bottom edge");
     if (row.kind === "shell" && row.part.side !== "front") seg("Vents", VENT_STYLES, settings.vents, id => ({ ...settings, vents: id }), "Every side and back panel");
     if (row.kind === "passthrough" || row.part.ports) seg("Back", BACK_PORTS, settings.back.kind, id => ({ ...settings, back: { ...settings.back, kind: id } }));
     if (row.part.column || row.kind === "shell" || row.kind === "passthrough") seg("Magnets", Object.fromEntries(Object.entries(MAGNETS).map(([id, m]) => [id, m.name])), settings.magnet, id => ({ ...settings, magnet: id }), "Every column and panel");
@@ -248,13 +263,22 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   }
 
   const shelves = shelvesOf(plan, plan.height ?? 4);
-  const sides = ["front", ...["left", "right", "back"].filter(side => plan.placements?.some(entry => entry.side === side))];
+  const sides = ["front", ...["left", "right", "back"].filter(side => plan.placements?.some(entry => entry.side === side)), "top", "bottom"];
   const drawing = !error && rackDrawing({ height: plan.height, shelves, placements: plan.placements,
-    view: { sel: -1, solo: null, show: {}, vents: settings.vents, fan: settings.fan, clearance: perSide, pick: region => rackPartAt(plan, region), picked } });
-  const sideOf = row => row.kind === "shell" ? row.part.side : row.kind === "passthrough" ? "back" : "front";
-  const select = row => { setPicked(row?.ref ?? null); setPreview(null); if (row && sides.includes(sideOf(row))) setSide(sideOf(row)); };
+    view: { sel: -1, solo: null, show: {}, vents: settings.vents, fan: settings.fan, fanSize: settings.fanSize, grip: settings.grip, clearance: perSide, pick: region => rackPartAt(plan, region), picked } });
   const shownSide = sides.includes(side) ? side : "front";
-  const pickable = drawing ? [...new Set([...drawing.flat(shownSide).matchAll(/data-part="([^"]+)"/g)].map(m => m[1]))] : [];
+  const partsOn = kind => drawing ? [...new Set([...drawing.flat(kind).matchAll(/data-part="([^"]+)"/g)].map(m => m[1]))] : [];
+  const pickable = partsOn(shownSide);
+  // A part picked in the list shows on the side the drawing is on when it is there, else on the first side that has it.
+  // This panel is for the parts (the whole rack's look is the Rack builder's): a pick on the drawing
+  // or in the list shows that part alone in 3D, in its print pose. Back to rack returns to the
+  // drawing on the side that has it, still picked.
+  const select = row => {
+    setPicked(row?.ref ?? null); setPreview(null);
+    if (!row) return;
+    if (!pickable.includes(row.ref)) { const other = sides.find(kind => partsOn(kind).includes(row.ref)); if (other) setSide(other); }
+    previewPart(row);
+  };
   function stageKey(event) {
     if (event.key === "Escape") { select(null); return; }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -302,20 +326,22 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
             aria-describedby="rack-selection" onKeyDown={stageKey}
             onClick={event => { const ref = event.target.closest?.("[data-part]")?.dataset.part; select(ref ? rows.find(row => row.ref === ref) : null); }}
             dangerouslySetInnerHTML={{ __html: drawing.flat(shownSide) }} />}
-          <p hidden={!!toast}>{saved || plated.size ? "Click a part to select it." : "This design has no rack yet. Plan one in the Rack builder; this is the example rack."}</p>
+          <p hidden={!!toast}>{saved || plated.size ? "Click a part to see it on its own." : "This design has no rack yet. Plan one in the Rack builder; this is the example rack."}</p>
         </div>}
         {toast && <div className="rm-toast" role="status"><span>{toast.text}</span><button type="button" className="rm-btn" disabled={busy} onClick={undoLast}>Undo</button></div>}
       </div>
       <aside id="rack-sidebar" className="drawer-sidebar rm-side" aria-label="Rack parts">
         <section className="rm-card" id="rack-selection" aria-label="Selection" aria-live="polite">
+          <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
           {!pickedRow ? <><h2>Nothing selected</h2><p className="rm-note">Click a part on the rack or in the list.</p></> : <>
             <h2>{rackPrintName(pickedRow.name)} <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span></h2>
             <p className="rm-note">{pickedRow.optional ? "Optional" : `Print ${pickedRow.qty}`}, {pickedRow.note}.</p>
+            {pickedRow.ref === "corner-lid" && settings.fan && <p className="rm-note">Fan: {fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}, {fanSpec(settings.fanSize).size.join(" × ")} mm, {fanSpec(settings.fanSize).max} W, screwed through the lid at a {fanSpec(settings.fanSize).pitch} mm hole pitch.</p>}
             {variantsOf(pickedRow).map(variant => <div key={variant.label} className="rm-variant">
               <span id={`rack-variant-${variant.label}`}>{variant.label}</span>
               <div className="rm-seg" role="group" aria-labelledby={`rack-variant-${variant.label}`}>
                 {variant.options.map(([id, name]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(variant.value === id)} disabled={busy}
-                  onClick={() => variant.value !== id && setVariant(pickedRow, variant.label, variant.set(id))}>{name}</button>)}</div>
+                  onClick={() => { if (variant.value === id) return; const follow = variant.follow?.(id); setVariant(pickedRow, variant.label, variant.set(id), follow); if (follow) setPicked(follow); }}>{name}</button>)}</div>
               {variant.scope && <small>{variant.scope}</small>}
             </div>)}
             <div className="rm-inspect-actions">
@@ -327,9 +353,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
             {pickedRow.fits && !clearanceValid && <p className="rm-note rm-warn">Set a tray fit between {CLEARANCE.min} and {CLEARANCE.max} mm first.</p>}
           </>}
         </section>
-        <section className="rm-card" aria-label="This rack">
+        {(saved || grams > 0) && <section className="rm-card" aria-label="This rack">
           <h2>This rack {saved ? <small>In this document</small> : <small>Not in this document yet</small>}</h2>
-          <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
           {saved && <p id="rack-recipe" className="rm-note">{partCount("owned")} parts from the planner{partCount("detached") ? `, ${partCount("detached")} edited in CAD and kept as they are` : ""}{partCount("deleted") ? `, ${partCount("deleted")} deleted` : ""}.</p>}
           {edited.length > 0 && <ul id="rack-edited" className="rm-edited" aria-label="Parts edited in CAD">
             {edited.map(part => <li key={part.bodyId}><span>{part.name}{part.removed ? <small>no longer in the recipe</small> : null}</span>
@@ -337,7 +362,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
                 onClick={() => toggleReset(part.bodyId)}>{part.removed ? "Delete on update" : "Reset to generated"}</button></li>)}
           </ul>}
           {grams > 0 && <p className="rm-note">Filament for the whole rack: about {Math.round(grams)} g of {densityMaterial} (15 % infill, ±25 %).</p>}
-        </section>
+        </section>}
         {!error && <section className="rm-card" aria-label="Parts">
           <h2>Parts <small>{plated.size} of {rows.length} on the plate</small></h2>
           {rackPartGroups(plan).map(group => <div key={group.title}>
@@ -345,7 +370,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
             <ul className="rm-parts" aria-label={group.title}>
               {group.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(picked === row.ref)}>
                 <button type="button" className="rm-part-open" aria-pressed={String(picked === row.ref)} onClick={() => select(picked === row.ref ? null : row)}>
-                  <b>{rackPrintName(row.name)}</b><span>{row.optional ? "Optional" : `Print ${row.qty}`} · {row.note}</span>
+                  <b>{rackPrintName(row.name)}</b><span>{[row.optional ? "Optional" : `Print ${row.qty}`, ...variantsOf(row, { all: false }).map(v => v.options.find(([id]) => id === v.value)?.[1])].filter(Boolean).join(", ")}</span>
                 </button>
                 {onPlate(row) && <span className="rm-plated">On plate</span>}
               </li>)}

@@ -169,7 +169,7 @@ test("rack settings from a page or document are validated before the planner see
   assert.deepEqual(readRackRecipe({ stack: DEFAULT_STACK }).stack, DEFAULT_STACK);
   assert.equal(readRackRecipe({ stack: [], columns: "6U" }).columns, "4U"); // the 6U column has no bed-sized joint yet
   const fixed = readRackRecipe({ stack: [{ id: "rpi4b", devices: 2, extra: "x" }], cables: 9, vents: "honeycomb", fan: false });
-  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, columns: "4U", vents: "triangle", magnet: "d4", walls: {}, back: { kind: "cables", cables: 1, iec: "switched", lan: 2 },
+  assert.deepEqual(fixed, { stack: [{ id: "rpi4b", devices: 2 }], fan: false, fanSize: 120, grip: true, columns: "4U", vents: "triangle", magnet: "d4", walls: {}, back: { kind: "cables", cables: 1, iec: "switched", lan: 2 },
     clearance: 0.1, material: "petg", screws: "silver", colors: { body: "#8e959d", strip: "#8e959d", pattern: "#ff6a13" } });
   // Black screws reach the shopping list's spec; an unknown finish reads silver.
   assert.equal(readRackRecipe({ stack: [], screws: "gold" }).screws, "silver");
