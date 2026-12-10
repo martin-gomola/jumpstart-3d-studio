@@ -11,8 +11,9 @@ import { CHISEL_TUTORIALS } from "./tutorial_chisel.js";
 import { LAMP_TUTORIALS } from "./tutorial_lamps.js";
 import { PROJECT_TUTORIALS } from "./tutorial_projects.js";
 import { TOOL_TUTORIALS } from "./tutorial_tools.js";
+import { MARBLE_TUTORIALS } from "./tutorial_marble.js";
 import { landArrays, GROUND, PLANTS } from "./archland.js";
-const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...TOOL_TUTORIALS];
+const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...CHISEL_TUTORIALS, ...TOOL_TUTORIALS, ...MARBLE_TUTORIALS];
 import { store } from "./store.js";
 import { el } from "./util.js";
 import { ICON } from "./icons.js";
@@ -148,6 +149,36 @@ export function initTutorials(app) {
     planes: () => store.doc.planes || [],
     sectionOn: () => !!(app.section && app.section.info),
     exported: (ext) => !!cur && cur.exported.has(ext),
+    // the Marble Run Maker
+    mr: () => (app.marble && app.marble.active ? app.marble._ui() : null),
+    mrRun: () => (T.mr() && T.mr().run) || store.doc.marbleRun || { pieces: [], signs: [], decor: [], marbles: [] },
+    mrHas(type, n = 1, f) { const P = app.marble._lib.PIECES; return T.mrRun().pieces.filter((q) => q.type === type && (!f || f({ ...P[type].p, ...q.p }))).length >= n; },
+    mrLanes: () => T.mrRun().lanes,
+    mrMarbles: () => (T.mrRun().marbles || []).length,
+    mrView: (m) => !!T.mr() && T.mr().mode === m,
+    mrState: () => { const u = T.mr(); return u && u.mode === "test" && u.sim ? u.sim.state : null; },
+    mrRace: (n = 1) => { const s = T.mrState(); return !!s && s.running && s.order.length >= n; },
+    mrDone: () => { const s = T.mrState(); return !!s && s.done; },
+    mrGateOpen: () => { const s = T.mrState(), u = T.mr(); return !!s && !!u && u.lay.items.some((it) => it.pc.type === "gate" && s.gates.get(it.pc.id)); },
+    mrTarget: () => { const u = T.mr(); return !!u && !!u.target; },
+    mrUnder: () => T.mrRun().pieces.some((q) => q.port === 1 && T.mrRun().pieces.some((r) => r.id === q.parent && r.type === "trapdoor")),
+    mrSigns: () => (T.mrRun().signs || []).length,
+    mrSign: (f) => { const l = T.mrRun().signs || []; return l.length > 0 && !!f(l[l.length - 1]); },
+    mrDecor: (kind, f) => (T.mrRun().decor || []).some((d) => d.kind === kind && (!f || f(d))),
+    mrPrinter: () => T.mrRun().printer,
+    mrMaxLen: () => T.mrRun().maxLen || 0,
+    mrCuts: () => { const u = T.mr(); return u ? [...u.lay.cuts.values()].filter((c) => c.secs).length : 0; },
+    mrProblems: () => { const u = T.mr(); return u ? u.lay.problems.length : 0; },
+    mrSent: () => T.bodies().some((b) => b.marble),
+    mrPicked: () => { const u = T.mr(); return !!u && !!u.sel; },
+    mrViewMoved: () => { const u = T.mr(); return !!u && (Math.abs(u.view.az + Math.PI * 0.62) > 0.3 || Math.abs(u.view.el - 0.62) > 0.2); },
+    mrRoot: () => T.mrRun().pieces.find((q) => !q.parent) || {},
+    mrRootTurned: () => Math.abs(T.mrRoot().h || 0) > 0.01,
+    mrRootMoved: () => Math.abs(T.mrRoot().x || 0) > 0.01 || Math.abs(T.mrRoot().y || 0) > 0.01,
+    mrLift: () => T.mrRun().lift || 0,
+    mrSpeed: () => { const u = T.mr(); return u ? u.speed : 0; },
+    mrFollow: () => { const u = T.mr(); return !!u && u.follow; },
+    mrPausedOnce: () => { const u = T.mr(); return !!u && !!u.wasPaused; },
     // the Floor Planner (Architect → Floor Planner): its rooms, items, mode… (sizes in feet)
     fpOpen: () => !!(app.floorplan && app.floorplan.isOpen),
     fp: () => (app.floorplan && app.floorplan.state()) || { rooms: [], items: [], levels: [0], roof: {}, views: [], dl: [], done: {}, total: 0, r3: 0, shots: 0 },
@@ -173,6 +204,17 @@ export function initTutorials(app) {
       if (rem) rem.hidden = m === "plan";
       if (fpn) fpn.hidden = m !== "plan";
       list.innerHTML = "";
+      if (m === "mechlab") {
+        // MechLab's own tutorial studio: the 25 principles and build challenges, Easy to Expert
+        for (const { lv, name, desc, n } of app.mechlab.counts()) {
+          const blurb = desc + ": " + n + " tutorials";
+          list.append(el("button", { class: "tut-card", id: "tut-ml-" + lv, onclick: () => { back.remove(); app.mechlab.open("tutorials"); } },
+            el("div", { class: "tut-card-top" }, el("span", { class: "tut-level " + lv }, name), el("span", { class: "tut-time" }, "MechLab")),
+            el("div", { class: "tut-tags" }, el("span", { class: "tut-tag" }, "Grades 7–10"), el("span", { class: "tut-tag" }, "Mechanisms")),
+            el("b", {}, "MechLab: " + name), el("p", {}, blurb), el("div", { class: "tut-learn" }, "Simulators, checked steps, questions, Build challenges, XP and trophies")));
+        }
+        return;
+      }
       const items = TUTORIALS.filter((t) => t.mode === m).sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
       for (const t of items) {
         const prog = lsGet("p." + t.id);
@@ -186,9 +228,11 @@ export function initTutorials(app) {
           doneN ? el("div", { class: "tut-prog" }, doneN >= t.steps.length ? "✓ Finished before" : `${doneN} of ${t.steps.length} steps done`) : null));
       }
     };
-    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
+    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["chisel", "Chisel"], ["arch", "Architect"], ["marble", "Marble Run"], ["mechlab", "MechLab"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
     const modal = el("div", { class: "modal tut-modal", role: "dialog", "aria-label": "Tutorials" },
-      el("header", {}, el("h2", {}, "Tutorials"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
+      el("header", {}, el("h2", {}, "Tutorials"),
+        el("button", { class: "btn tut-academy", id: "tut-academy", title: "JumpStart Academy: your profile, your grade's course, XP and QR codes for your teacher", onclick: () => { back.remove(); app.academy.open(); } }, app.academy && app.academy.profile() ? `🎓 Academy · ${app.academy.profile().avatar} ${app.academy.profile().first}` : "🎓 Academy"),
+        el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
       el("div", { class: "mbody" },
         el("p", { class: "tut-intro" }, "Pick a project. Each one walks you through real tools to make a real, printable item. The short ones take 5-10 minutes and the bigger projects 10-15. The largest Advanced and Expert projects make several parts with many tools and take 18-28 minutes."),
         el("div", { class: "tut-remind" }, el("b", {}, "Always start by naming your design: "), "Last name, First name, Item name ", el("span", { class: "tut-eg" }, "(Lopez, Maria, Keychain)"),
@@ -213,6 +257,16 @@ export function initTutorials(app) {
       // Floor Planner projects happen in the planner (in Architect); the design isn't touched
       if (app.mode !== "arch") app.setMode("arch");
       if (!resume) lsSet("p." + id, null);
+    } else if (tut.mode === "marble") {
+      // Marble Run projects: a fresh design in Beginner (or Advanced), with an empty run (or the example) waiting
+      if (app.marble && app.marble.active) app.marble.close();
+      if (!resume) {
+        const m = app.mode === "advanced" ? "advanced" : "beginner";
+        if (app.mode !== m) app.setMode(m);
+        app.projects.newDesign(m);
+        app.marble.prepare(tut.marbleStart || "empty");
+        lsSet("p." + id, null);
+      }
     } else if (!resume) {
       // a fresh design for the project (the current one is already saved), in the right mode
       if (app.mode !== tut.mode) app.setMode(tut.mode);
@@ -221,7 +275,7 @@ export function initTutorials(app) {
     }
     // Chisel tutorials use the Easy tools
     if (tut.mode === "chisel" && app.chisel && app.chisel.setLevel) setTimeout(() => { try { app.chisel.setLevel("easy"); } catch (e) {} }, 600);
-    cur = { tut, i: prog ? Math.min(prog.i || 0, tut.steps.length - 1) : 0, done: new Set(prog ? prog.done || [] : []), startVer: app.projects.version(), exported: new Set() };
+    cur = { tut, i: prog ? Math.min(prog.i || 0, tut.steps.length - 1) : 0, done: new Set(prog ? prog.done || [] : []), verified: new Set(prog ? prog.verified || [] : []), startVer: app.projects.version(), exported: new Set() };
     lsSet("active", { id, doc: store.doc.id });
     buildPanel();
     render();
@@ -229,7 +283,7 @@ export function initTutorials(app) {
     timer = setInterval(tick, 700);
     setTimeout(() => showMe(false), 350);
   }
-  function save() { if (cur) lsSet("p." + cur.tut.id, { i: cur.i, done: [...cur.done] }); }
+  function save() { if (cur) lsSet("p." + cur.tut.id, { i: cur.i, done: [...cur.done], verified: [...cur.verified] }); }
   function close(quiet) {
     clearInterval(timer);
     hideSpot();
@@ -243,7 +297,11 @@ export function initTutorials(app) {
     if (!cur || !panel) return;
     if (cur.tut.mode !== app.mode && app.mode !== "chisel") { /* the student switched modes: keep going */ }
     let changed = false;
-    cur.tut.steps.forEach((s, k) => { if (k <= cur.i && !cur.done.has(k) && passes(s)) { cur.done.add(k); changed = true; } });
+    // every step the design shows is done is "verified" (even working ahead); ticked up to the current one
+    cur.tut.steps.forEach((s, k) => {
+      if (cur.verified.has(k) && (k > cur.i || cur.done.has(k))) return;
+      if (passes(s)) { if (!cur.verified.has(k)) { cur.verified.add(k); changed = true; } if (k <= cur.i && !cur.done.has(k)) { cur.done.add(k); changed = true; } }
+    });
     if (changed) { save(); render(); if (cur.done.has(cur.i)) cheer(); }
   }
   function cheer() {
@@ -380,14 +438,53 @@ export function initTutorials(app) {
       i < n - 1
         ? el("button", { class: "btn primary" + (isDone ? " ready" : ""), id: "tut-next", onclick: () => { cur.done.add(i); go(i + 1); } }, "Next →")
         : el("button", { class: "btn primary" + (isDone ? " ready" : ""), id: "tut-next", onclick: () => finish() }, "Finish ✓")));
+    if (app.academy && app.academy.profile() && tut.mode !== "plan") panel.append(el("button", { class: "btn tut-acheck", id: "tut-acheck", title: "JumpStart Academy: check your design against every step of this tutorial", onclick: () => checkWork() }, "🎓 Check my work"));
     // the checklist of every step
     const list = el("ol", { class: "tut-list", id: "tut-list" });
     tut.steps.forEach((s, k) => list.append(el("li", { class: (k === i ? "cur " : "") + (cur.done.has(k) ? "done" : "") },
       el("button", { onclick: () => go(k) }, el("span", { class: "tut-box", "aria-hidden": "true" }, cur.done.has(k) ? "✓" : ""), s.title))));
     panel.append(el("details", { class: "tut-check", open: !innerWidth || innerWidth > 700 }, el("summary", {}, `Checklist · ${doneN} of ${n} done`), list));
   }
+  // ---------------------------------------------------------------- checking the work (Academy)
+  // Every step with a check is checked again now, on the design as it is. Some checks are about
+  // something the student did (saving, exporting, testing, a window being open) rather than the
+  // design itself: those count if the app saw them happen during the tutorial.
+  const STATE_T = new Set("near doc bodies nameOk prim box groups childKinds countHoles hasHole countMods hasMod hasCombine sketches sketchCircle sketchLines sketchOn sketchRect feat extrudeMod turned planes arch archLevel archWalls archBox archRect archRaised archOpens archPreset archInside archOpenAt archRoof archRoofs archSlab archLand archLandArr archLandRange archLandWater archPainted archPlants archFloorRaised archFinished archUnitsPicked mrRun mrHas mrLanes mrMarbles mrUnder mrSigns mrSign mrDecor mrPrinter mrMaxLen mrSent mrRoot mrRootTurned mrRootMoved mrLift".split(" "));
+  const kindOf = (step) => {
+    if (!step.check) return "manual";
+    const names = [...String(step.check).matchAll(/\.\s*([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]).filter((n) => n in T);
+    return names.some((n) => !STATE_T.has(n)) ? "process" : "state";
+  };
+  const plain = (h) => { const d = document.createElement("div"); d.innerHTML = h || ""; return d.textContent.trim(); };
+  // A step passes if the design shows it now, or the app saw it done while the student worked
+  // (later steps, like grouping, change how earlier parts look). The last step that checks the
+  // design itself (usually the finished, grouped item) must pass now: if it doesn't, the design
+  // has changed since and no longer matches the tutorial.
+  function evaluate() {
+    if (!cur) return null;
+    const kinds = cur.tut.steps.map(kindOf), lastState = kinds.lastIndexOf("state");
+    const steps = cur.tut.steps.map((s, k) => {
+      const kind = kinds[k], now = s.check ? passes(s) : false;
+      if (now) cur.verified.add(k);
+      let status;
+      if (kind === "manual") status = cur.done.has(k) ? "manual" : "todo";
+      else if (now) status = "ok";
+      else if (cur.verified.has(k)) status = k === lastState ? "changed" : "auto";
+      else status = "todo";
+      return { k, title: s.title, status, kind, how: (s.how || []).map(plain).filter((x) => x && x.length < 400).slice(0, 4).join(" "), when: plain(s.when) };
+    });
+    return { tut: cur.tut, steps, ok: steps.every((s) => s.status !== "todo" && s.status !== "changed") };
+  }
+  function checkWork() {
+    const rep = evaluate(); if (!rep) return;
+    for (const s of rep.steps) if (s.status === "ok" || s.status === "auto") cur.done.add(s.k);
+    save(); render();
+    const passed = app.academy.report(rep, { fix: (k) => { if (cur) go(k); } });
+    if (passed) close();
+  }
   function finish() {
     if (!cur) return;
+    if (app.academy && app.academy.profile() && cur.tut.mode !== "plan") { cur.done.add(cur.i); save(); checkWork(); return; }
     cur.done.add(cur.i); save();
     const t = cur.tut, all = cur.done.size >= t.steps.length;
     close();
@@ -472,5 +569,5 @@ export function initTutorials(app) {
     const a = lsGet("active");
     if (a && a.doc === store.doc.id && TUTORIALS.some((t) => t.id === a.id)) start(a.id, true);
   }
-  return { open: openChooser, start, close, resumeIfAny, get current() { return cur ? { id: cur.tut.id, step: cur.i, done: [...cur.done] } : null; }, list: TUTORIALS, T };
+  return { open: openChooser, start, close, resumeIfAny, get current() { return cur ? { id: cur.tut.id, step: cur.i, done: [...cur.done], verified: [...cur.verified] } : null; }, list: TUTORIALS, T, evaluate, checkWork, kindOf };
 }

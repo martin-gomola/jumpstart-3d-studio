@@ -9,7 +9,6 @@ import { PRODUCT_NAME, STUDIO_VERSION, EDITOR_VERSION, VERSION_LABEL } from "./p
 import { initStainedGlass } from "./stainedglass.js";
 import { initBricks } from "./bricks.js";
 import { initVoxel } from "./voxel.js";
-import { initArch } from "./arch.js";
 import { initCam } from "./cam.js";
 import { initTutorials } from "./tutorials.js";
 import * as THREE from "three";
@@ -31,7 +30,6 @@ import { initBeginner } from "./beginner.js";
 import { initAdvanced } from "./advanced.js";
 import { initProjects } from "./projects.js";
 import { initFlexiGen } from "./flexigen.js";
-import { initFloorPlan } from "./floorplan.js";
 import { initMeshStep } from "./meshstep.js";
 import { initColorLitho } from "./colorlitho.js";
 import { openFlowers } from "./flowerui.js";
@@ -95,7 +93,6 @@ function engineSources() {
 function boot() {
   $("mode-beginner").onclick = () => app.switchMode("beginner");
   $("mode-advanced").onclick = () => app.switchMode("advanced");
-  $("mode-arch").onclick = () => app.switchMode("arch");
   const vpEl = $("viewport");
   const vp = (app.vp = new Viewport(vpEl));
   // a bold origin marker: where the X (red) and Y (green) axes cross
@@ -179,7 +176,6 @@ app.voxel = initVoxel(app);
   app.onVersion = () => app.refreshUI && app.refreshUI("version");
   $("btn-save").onclick = () => app.projects.saveVersion();
   app.flexigen = initFlexiGen(app);
-  app.floorplan = initFloorPlan(app);
   app.meshstep = initMeshStep(app);
   app.colorLitho = initColorLitho(app);
   app.neon = initNeon(app);
@@ -187,7 +183,6 @@ app.voxel = initVoxel(app);
   app.flowers = { open: () => openFlowers(app) };
   app.toolSearch = initToolSearch(app);
   app.cosforge = initCosForge(app);
-  app.arch = initArch(app);
   app.cam = initCam(app);
 
   store.on((kind, message) => {
@@ -220,7 +215,7 @@ app.voxel = initVoxel(app);
     store.update((d) => { d.name = v; }, "Rename");
   });
   $("docname").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
-  $("nav-home").onclick = () => vp.setView("home", app.mode === "arch" ? app.arch.box() : scene.allBox());
+  $("nav-home").onclick = () => vp.setView("home", scene.allBox());
   $("nav-fit").onclick = () => app.fit();
   $("nav-ortho").onclick = (e) => { vp.useOrtho = !vp.useOrtho; e.currentTarget.setAttribute("aria-pressed", vp.useOrtho); vp.request(); };
   app.setLighting = (on, quiet) => { vp.setRealistic(on); $("nav-light").setAttribute("aria-pressed", !!on); if (!quiet) savePrefs(); };
@@ -389,22 +384,13 @@ app.voxel = initVoxel(app);
 
 // ------------------------------------------------------------------ modes
 app.setMode = function (mode, initial) {
+  if (mode === "arch") mode = "beginner";
   if (app.mode === mode && !initial) return;
   if (app.command) app.command.cancel();
-  const wasArch = app.mode === "arch";
   app.mode = mode;
   document.getElementById("app").dataset.mode = mode;
   $("mode-beginner").setAttribute("aria-pressed", mode === "beginner");
   $("mode-advanced").setAttribute("aria-pressed", mode === "advanced");
-  $("mode-arch").setAttribute("aria-pressed", mode === "arch");
-  if (wasArch && mode !== "arch") app.arch.leave();
-  // Architect: its own tools and panels in the same 3D view
-  if (mode === "arch") {
-    document.querySelectorAll(".popover").forEach((p) => p.remove());
-    app.arch.enter();
-    app.refreshUI("mode");
-    return;
-  }
   // panels that belong to the other mode
   $("inspector").hidden = true;
   document.querySelectorAll(".popover").forEach((p) => p.remove());
@@ -426,13 +412,14 @@ app.setMode = function (mode, initial) {
 // The top-bar switch: change modes while working. The design remembers the
 // mode it was last used in and reopens in it.
 app.switchMode = function (mode) {
+  if (mode === "arch") mode = "beginner";
   if (app.mode === mode) return;
   app.setMode(mode);
   if (store.doc.mode !== mode) {
     store.doc.mode = mode;
     app.projects.changed();
   }
-  if (mode !== "arch") app.toast(mode === "advanced" ? "Advanced mode: sketches, features and the timeline" : "Beginner mode: drag shapes, group and cut with holes");
+  app.toast(mode === "advanced" ? "Advanced mode: sketches, features and the timeline" : "Beginner mode: drag shapes, group and cut with holes");
 };
 
 // Slice (like Fusion's sketch palette option): when a sketch plane runs through a body, the part
@@ -881,7 +868,6 @@ app.select = function (ids) {
 app.selected = () => app.sel.map((id) => findBody(store.view, id)).filter(Boolean);
 
 app.fit = function () {
-  if (app.mode === "arch") { app.vp.fit(app.arch.box()); return; }
   const box = app.sel.length ? app.sel.reduce((b, id) => b.union(app.scene.bodyTightBox(id) || new THREE.Box3()), new THREE.Box3()) : app.scene.allBox();
   app.vp.fit(box.isEmpty() ? null : box);
 };
@@ -900,14 +886,12 @@ app.redo = function () {
 };
 
 app.refreshUI = function (kind) {
-  $("file-import-content").disabled = app.mode === "arch";
   $("btn-undo").disabled = $("more-undo").disabled = !store.undoStack.length;
   $("btn-redo").disabled = $("more-redo").disabled = !store.redoStack.length;
   const nameEl = $("docname");
   if (document.activeElement !== nameEl) nameEl.value = store.doc.name;
   { const v = app.projects ? app.projects.version() : 0, ve = $("docver"); ve.hidden = !v; ve.textContent = "v" + v; ve.title = v ? `Saved ${v} time${v > 1 ? "s" : ""}: the next Save makes v${v + 1}` : ""; }
-  if (app.mode === "arch") app.arch.refresh(kind);
-  else if (app.mode === "beginner") {
+  if (app.mode === "beginner") {
     if (app.sketcher.active) { app.advanced.sketchUI(kind); $("inspector").hidden = true; }
     else {
       // the sketch palette belongs to sketch editing only
@@ -974,8 +958,7 @@ app.status = function () {
   $("busy").hidden = !busy || !app.kernel.ready;
   busyText();
   let hint = "";
-  if (app.mode === "arch") hint = app.arch.hint();
-  else if (app.sketcher.active) hint = app.sketchHint();
+  if (app.sketcher.active) hint = app.sketchHint();
   else if (app.command) hint = app.command.hint ? app.command.hint() : "";
   else if (app.mode === "beginner") hint = app.vp.touchMode ? "Drag shapes onto the workplane. Drag empty space to orbit, two fingers to pan and zoom." : (IS_MAC ? "Drag shapes onto the workplane. Option-drag (or two-finger click and drag) to orbit, Option+Shift-drag to pan, pinch or scroll to zoom." : "Drag shapes onto the workplane. Right-drag to orbit, Shift+right-drag or middle-drag to pan, scroll to zoom.");
   else if (app.sel.length === 1 && !app.isLocked(app.sel[0])) hint = "Drag the white handles to scale the body. Double-click a body or timeline item to edit it.";
@@ -1130,7 +1113,6 @@ function onKey(e) {
   if (mod && k === "s") { e.preventDefault(); app.projects.saveVersion(); return; }
   if (e.key === "?") { e.preventDefault(); app.showShortcuts(); return; }
   if (!mod && e.shiftKey && k === "s" && !app.sketcher.active) { e.preventDefault(); app.setSnap(!app.snapOn); return; }
-  if (app.mode === "arch") { if (app.arch.key(e)) e.preventDefault(); return; }
   if (app.sketcher.active) {
     if (app.sketcher.typeKey(e)) return;
     if (/^[0-9.\-]$/.test(e.key) && !app.sketcher.input.root.hidden) return;

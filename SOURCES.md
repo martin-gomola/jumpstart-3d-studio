@@ -35,6 +35,13 @@ repositories is merged; changes are adapted file by file.
 - At the user's request, also adopted the archive's layout and Tablet & Pencil controls, tool search, download-save options, constraints palette, timeline playback, freehand sketch/router, Views to 3D, point-based fillets, and curved-face lattice controls. Architect now includes furniture and landscape animals; its panels retain scroll/focus, the Architect tutorials are updated, and Floor Planner can download a plan on Save. The shared Advanced source also brings its connected tool panels and required modules.
 - Preserved the local React Beginner ribbon, MCP adapters and worker operations, custom fastener implementation, and the removal of the author update checker. Chisel tutorials remain excluded. No `third_party/` files or notices changed; the Floor Planner continues using the already-pinned three.js r128.
 
+## Editor 3.0.8.62 archive update
+
+- Archive: `sources/JumpStart-3D-v3.0.8.62-full-source.zip` (user-supplied full-source archive).
+- Manifest: [`test/fixtures/upstream-v30862.json`](test/fixtures/upstream-v30862.json), SHA-256 `96a057c980b5d49cc80c0051d75e5caf9757b016236ccf5dc1c9421be59540d5`.
+- Adopted the CAD kernel updates in `src/kernel.js`, including angled and tapered extrudes, smart fillet/chamfer and feature removal, face wrapping, bending, pipe sections, mesh repair/export, and solid cleanup. Added `src/bendmath.js` and the general face patterns in `src/facepat.js`; updated shared scene picking/display support, kernel scheduling, worker error messages, and the editor-core version.
+- Kept local pocket profile offsets, packed face-mesh export, MCP analysis worker operations, and the standalone React workspace. Author UI and mode changes were not adopted; Architect and Chisel remain excluded. No changed third-party dependencies or notices were copied.
+
 ## Other sources
 
 | Source | License | What we use |

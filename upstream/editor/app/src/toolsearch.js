@@ -6,6 +6,7 @@
 // any mode (it switches to Advanced first).
 import { el } from "./util.js";
 import { STATIC_TOOLS } from "./toolindex.js";
+import { KIT_CATS, MORE_SHAPES } from "./kits.js";
 
 // a few extra words people use for tools, so a search finds them
 const ALIASES = {
@@ -16,6 +17,7 @@ const ALIASES = {
   hole: "drill screw bore counterbore countersink tapped", thread: "screw bolt nut", "split body": "cut slice divide", mirror: "symmetry flip", scale: "resize bigger smaller",
   "move/copy": "translate rotate duplicate", align: "line up center", sketch: "draw 2d profile", text: "letters words font", "3d text": "letters words font",
   printer: "bambu lab h3c h2d h2s x1c p1s p2s a1 mini prusa mk3 mk3s mk3.5 mk3.9 mk4 creality flsun qq-s qqs delta machine swaptek", "send to 3d print sim": "flower print sim slice", "export 3mf": "flower export stl 3mf pieces peg socket print", "flower studio": "flowers bouquet vase arrangement bloom petals garden robot mechanical wreath snap-in snap in petals clip",
+  "marble run maker": "marble run track race roller coaster ball rolling maze chute lanes", "marble run": "marble run track race roller coaster ball rolling maze chute lanes",
   hero: "action figure figurine poseable doll character", heroine: "action figure figurine poseable doll character", "ball joint kit": "action figure poseable joint socket",
   "sparse infill pattern": "infill pattern grid triangles crosshatch rectilinear", "sparse infill smooth factor": "smooth infill orca",
   flexigen: "articulated print in place", gears: "cog spur rack", "quick hinge": "hinge", fasteners: "bolt nut screw washer", hollow: "shell wall",
@@ -97,6 +99,10 @@ export function initToolSearch(app) {
       have.add(k);
       list.push({ id: "ix-" + (t.frame || "") + t.sel, label: t.label, title: t.title, group: t.group, run: () => runStatic(t) });
     }
+    // the shape library: every ready-made object and shape, added in the middle of the view
+    const addLib = (id) => { const go = () => app.beginner && app.beginner.addFromLibrary(id); if (app.mode !== "beginner") { app.switchMode("beginner"); setTimeout(go, 300); } else go(); };
+    for (const [, cname, items] of KIT_CATS) for (const [id, name] of items) list.push({ id: "kit-" + id, label: name, title: "Add a " + name.toLowerCase() + " (a group of shapes: Ungroup it to change the parts)", group: "Beginner › Objects › " + cname, run: () => addLib(id) });
+    for (const [id, name] of MORE_SHAPES) list.push({ id: "kit-" + id, label: name, title: "Add a " + name.toLowerCase(), group: "Beginner › Objects › More shapes", run: () => addLib(id) });
     // the modes themselves
     for (const [m, label] of [["beginner", "Beginner mode"], ["advanced", "Advanced mode"], ["chisel", "Chisel mode (sculpting)"], ["arch", "Architect mode"]]) if (m !== mode) list.push({ id: "mode-" + m, label, title: "Switch to " + label, group: "Modes", run: () => app.switchMode(m) });
     return list;

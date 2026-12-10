@@ -2,7 +2,7 @@
 // tool straight away, instead of hunting through tabs and menus. Opens from the magnifier in the
 // top bar, Ctrl+K / Cmd+K, or "/" when not typing. Works in every mode: Advanced lists every
 // ribbon tool of every workspace (Design, 3D Print Sim, Simulate), Chisel lists its brushes and
-// tools, Beginner and Architect list their toolbar buttons; Advanced tools can be found from
+// tools, and Beginner lists its toolbar buttons; Advanced tools can be found from
 // any mode (it switches to Advanced first).
 import { el } from "./util.js";
 import { STATIC_TOOLS } from "./toolindex.js";
@@ -69,7 +69,7 @@ export function initToolSearch(app) {
       if (!label) continue;
       seen.add(b.id);
       const menu = b.closest(".bb-menu");
-      out.push({ id: b.id, label: label.split(/[:(]/)[0].trim().slice(0, 40), title: b.title || "", group: (app.mode === "arch" ? "Architect" : "Beginner") + (menu ? " › " + menu.getAttribute("aria-label") : ""), run: () => document.getElementById(b.id)?.click() });
+      out.push({ id: b.id, label: label.split(/[:(]/)[0].trim().slice(0, 40), title: b.title || "", group: "Beginner" + (menu ? " › " + menu.getAttribute("aria-label") : ""), run: () => document.getElementById(b.id)?.click() });
     }
     return out;
   }
@@ -88,19 +88,21 @@ export function initToolSearch(app) {
         list = list.concat(adv);
       } catch (e) { console.error(e); }
     }
-    if (mode !== "arch") list.push({ id: "file-import-content", label: "Import into design", title: "Add a 3D model, SVG, DXF, or image", group: "Open/Export", run: () => app.insertFile("any") });
+    list.push({ id: "file-import-content", label: "Import into design", title: "Add a 3D model, SVG, DXF, or image", group: "Open/Export", run: () => app.insertFile("any") });
     // everything else, from the index: other modes, apps, Chisel's panel, the print sim's settings
     const have = new Set(list.map((t) => (t.group.split(" › ")[0] + "|" + t.label).toLowerCase()));
     for (const t of STATIC_TOOLS) {
+      if (t.sel === "#mode-arch" || t.mode === "arch" || t.mode === "plan" || /^(Architect|Floor Planner)( ›|$)/.test(t.group)) continue;
       if (["#bb-chipcarve", "#bb-lathe", "#ad-chipcarve", "#ad-lathe"].includes(t.sel)) continue;
       if (t.sel === "#btn-toolsearch" || t.sel === "#bb-import") continue;
       const k = (t.group.split(" › ")[0] + "|" + t.label).toLowerCase();
       if (have.has(k)) continue;
       have.add(k);
-      list.push({ id: "ix-" + (t.frame || "") + t.sel, label: t.label, title: t.title, group: t.group, run: () => runStatic(t) });
+      const title = t.sel === "#btn-tutorials" ? t.title.replace(/ and Architect/, "") : t.title;
+      list.push({ id: "ix-" + (t.frame || "") + t.sel, label: t.label, title, group: t.group, run: () => runStatic(t) });
     }
     // the modes themselves
-    for (const [m, label] of [["beginner", "Beginner mode"], ["advanced", "Advanced mode"], ["chisel", "Chisel mode (sculpting)"], ["arch", "Architect mode"]]) if (m !== mode) list.push({ id: "mode-" + m, label, title: "Switch to " + label, group: "Modes", run: () => app.switchMode(m) });
+    for (const [m, label] of [["beginner", "Beginner mode"], ["advanced", "Advanced mode"], ["chisel", "Chisel mode (sculpting)"]]) if (m !== mode) list.push({ id: "mode-" + m, label, title: "Switch to " + label, group: "Modes", run: () => app.switchMode(m) });
     return list;
   }
   function score(t, words) {

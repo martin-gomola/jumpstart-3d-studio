@@ -6,12 +6,10 @@ import * as THREE from "three";
 import { TUTORIALS as BASE_TUTORIALS } from "./tutorial_data.js";
 import { MORE } from "./tutorial_data_more.js";
 import { PRO_TUTORIALS } from "./tutorial_pro.js";
-import { ARCH_TUTORIALS } from "./tutorial_arch.js";
 import { LAMP_TUTORIALS } from "./tutorial_lamps.js";
 import { PROJECT_TUTORIALS } from "./tutorial_projects.js";
 import { TOOL_TUTORIALS } from "./tutorial_tools.js";
-import { landArrays, GROUND, PLANTS } from "./archland.js";
-const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...ARCH_TUTORIALS, ...TOOL_TUTORIALS.filter((t) => t.mode !== "chisel")];
+const TUTORIALS = [...BASE_TUTORIALS, ...MORE, ...PRO_TUTORIALS, ...LAMP_TUTORIALS, ...PROJECT_TUTORIALS, ...TOOL_TUTORIALS.filter((t) => t.mode !== "chisel")].filter((t) => t.mode !== "arch" && t.mode !== "plan");
 import { store } from "./store.js";
 import { el } from "./util.js";
 import { ICON } from "./icons.js";
@@ -76,46 +74,6 @@ export function initTutorials(app) {
     // a sketch extruded into a body that was already there (join or cut)
     extrudeMod(op) { let ok = false; for (const b of T.bodies()) walk(b.node, (node) => { for (const m of node.mods || []) if (m.t === "bool" && m.tool && m.tool.t === "extrude" && (m.op || "join") === op) ok = true; }); return ok; },
     saved: () => !!cur && app.projects.version() > cur.startVer,
-    // Architect: the building in the design (all sizes in mm)
-    arch: () => store.doc.arch || { levels: [], walls: [], openings: [], roofs: [], slabs: [] },
-    archLevel: (n = 1) => (T.arch().levels[n - 1] || {}).id,
-    archWalls: (n = 1) => T.arch().walls.filter((w) => w.lvl === T.archLevel(n)),
-    archBox(n = 1) {
-      const ws = T.archWalls(n);
-      if (!ws.length) return null;
-      const xs = ws.flatMap((w) => [w.a[0], w.b[0]]), ys = ws.flatMap((w) => [w.a[1], w.b[1]]);
-      return { w: Math.max(...xs) - Math.min(...xs), d: Math.max(...ys) - Math.min(...ys), n: ws.length };
-    },
-    // walls around a w × d outline (either way round), within tol mm
-    archRect(w, d, tol = 150, n = 1) { const b = T.archBox(n); return !!b && b.n >= 4 && ((Math.abs(b.w - w) < tol && Math.abs(b.d - d) < tol) || (Math.abs(b.w - d) < tol && Math.abs(b.d - w) < tol)); },
-    archRaised(h, tol = 100, n = 1) { const ws = T.archWalls(n); return ws.length > 0 && ws.every((w) => w.h > 0 && (h == null || Math.abs(w.h - h) < tol)); },
-    archOpens: (k, n = 1) => T.arch().openings.filter((o) => (!k || o.k === k) && T.archWalls(n).some((w) => w.id === o.wall)),
-    archPreset: (ids) => T.arch().openings.filter((o) => ids.includes(o.preset)),
-    // an inside wall: one that isn't on the outline of the level
-    archInside(n = 1) {
-      const ws = T.archWalls(n); if (ws.length < 5) return [];
-      const xs = ws.flatMap((w) => [w.a[0], w.b[0]]), ys = ws.flatMap((w) => [w.a[1], w.b[1]]);
-      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), on = (v, a) => Math.abs(v - a) < 1;
-      return ws.filter((w) => !((on(w.a[0], x0) && on(w.b[0], x0)) || (on(w.a[0], x1) && on(w.b[0], x1)) || (on(w.a[1], y0) && on(w.b[1], y0)) || (on(w.a[1], y1) && on(w.b[1], y1))));
-    },
-    archOpenAt: (k, s, tol = 80) => T.arch().openings.some((o) => o.k === k && Math.abs(o.s - s) < tol),
-    archRoof: (kind) => T.arch().roofs.some((r) => !kind || r.kind === kind),
-    archRoofs: () => T.arch().roofs.length,
-    archSlab: () => T.arch().slabs.length > 0,
-    archSent: () => T.bodies().some((b) => b.arch),
-    archLogs: (kind) => { const ws = T.archWalls(); return ws.length >= 4 && ws.every((w) => w.log && (!kind || w.log === kind)); },
-    archLand: () => !!T.arch().land,
-    archLandArr: () => { const L = T.arch().land; return L ? landArrays(L) : null; },
-    archLandRange(min) { const r = T.archLandArr(); if (!r) return false; let lo = Infinity, hi = -Infinity; for (const v of r.h) { lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo >= min && hi > 200; },
-    archLandWater() { const r = T.archLandArr(); return !!r && r.w.some((v) => !isNaN(v)); },
-    archPainted(ids) { const r = T.archLandArr(); if (!r) return false; const want = new Set(ids.map((id) => GROUND.findIndex((g) => g.id === id)).filter((i) => i >= 0)); let n = 0; for (const v of r.m) if (want.has(v)) n++; return n >= 6; },
-    archPlants(which) { const L = T.arch().land; if (!L) return 0; return L.plants.filter((p) => !which || (Array.isArray(which) ? which.includes(p.k) : (PLANTS.find((q) => q.id === p.k) || {}).cat === which)).length; },
-    archWeather: () => !!(app.arch && app.arch.weather && app.arch.weather.on && app.arch.weather.kind !== "clear"),
-    archFloodDone: (mode) => { const F = app.arch && app.arch.state.flood; return !!(F && F.result && !F.running && (!mode || F.mode === mode)); },
-    archFloodDry: () => { const F = app.arch && app.arch.state.flood; return !!(F && F.result && !F.running && F.mode === "rain" && !F.result.flooded && !F.result.doors.some((d) => d.over > 0)); },
-    archFloorRaised: () => T.arch().levels.some((l) => l.elev > 100),
-    archFinished: (k) => (k === "wall" ? T.archWalls() : k === "roof" ? T.arch().roofs : T.arch().slabs).filter((q) => q.fin && q.fin.tex).length,
-    archUnitsPicked: () => !!(app.arch && app.arch.state.unitsPicked),
     // Chisel (see chisel.js tut()): strokes per tool, objects, saving and exporting
     ch: () => (app.chisel && app.chisel.tut ? app.chisel.tut() : null),
     chCount: (re, n = 1) => { const c = T.ch(); return !!c && c.objs.filter((o) => o.visible && re.test(o.name)).length >= n; },
@@ -130,20 +88,12 @@ export function initTutorials(app) {
     chSaved: () => { const c = T.ch(); return !!c && c.objs.length > 0 && c.objs.every((o) => o.jsId) && (store.doc.bodies || []).some((b) => b.sculpt); },
     chExported: () => { const c = T.ch(); return !!c && c.exported > 0; },
     chEl: (s) => !!(app.chisel && app.chisel.el && app.chisel.el(s)),
-    archPlanSeen: () => !!(app.arch && app.arch.state.planSeen),
-    archSelWall: () => !!(app.arch && app.arch.state.sel && app.arch.state.sel.k === "wall"),
     // the 3D Print Sim: its state (open or not), and whether an object was turned or copied there
     psim: () => (app.advanced && app.advanced.printSim ? app.advanced.printSim.st : null),
     psimArranged: () => { const s = T.psim(); return !!s && (s.inst || []).some((q) => q.key !== q.id || !q.X.elements.every((v, i) => Math.abs(v - (i % 5 === 0 ? 1 : 0)) < 1e-9)); },
     planes: () => store.doc.planes || [],
     sectionOn: () => !!(app.section && app.section.info),
     exported: (ext) => !!cur && cur.exported.has(ext),
-    // the Floor Planner (Architect → Floor Planner): its rooms, items, mode… (sizes in feet)
-    fpOpen: () => !!(app.floorplan && app.floorplan.isOpen),
-    fp: () => (app.floorplan && app.floorplan.state()) || { rooms: [], items: [], levels: [0], roof: {}, views: [], dl: [], done: {}, total: 0, r3: 0, shots: 0 },
-    fpMode: (m) => T.fpOpen() && T.fp().mode === m,
-    fpRect: (w, d, tol = 0.05) => T.fp().rooms.find((r) => r.rect && r.dims && ((Math.abs(r.dims[0] - w) < tol && Math.abs(r.dims[1] - d) < tol) || (Math.abs(r.dims[0] - d) < tol && Math.abs(r.dims[1] - w) < tol))) || null,
-    fpItems: (f) => T.fp().items.filter(f),
   };
   const passes = (step) => { if (!step.check) return false; try { return !!step.check(T); } catch (e) { return false; } };
 
@@ -153,15 +103,14 @@ export function initTutorials(app) {
 
   // ---------------------------------------------------------------- the chooser
   function openChooser(mode) {
-    const want = mode || (app.mode === "advanced" ? "advanced" : app.mode === "arch" ? "arch" : app.mode === "chisel" ? "chisel" : "beginner");
+    const want = mode || (app.mode === "advanced" ? "advanced" : "beginner");
     const back = el("div", { class: "modal-back", onclick: (e) => { if (e.target === back) back.remove(); } });
     const list = el("div", { class: "tut-cards", id: "tut-cards" });
     const tabs = el("div", { class: "seg tut-tabs", role: "tablist" });
     const show = (m) => {
       tabs.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.m === m)));
-      const rem = back.querySelector(".tut-remind"), fpn = back.querySelector(".tut-remind-fp");
-      if (rem) rem.hidden = m === "plan";
-      if (fpn) fpn.hidden = m !== "plan";
+      const rem = back.querySelector(".tut-remind");
+      if (rem) rem.hidden = false;
       list.innerHTML = "";
       const items = TUTORIALS.filter((t) => t.mode === m).sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]);
       for (const t of items) {
@@ -176,15 +125,13 @@ export function initTutorials(app) {
           doneN ? el("div", { class: "tut-prog" }, doneN >= t.steps.length ? "✓ Finished before" : `${doneN} of ${t.steps.length} steps done`) : null));
       }
     };
-    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"], ["arch", "Architect"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
+    for (const [m, label] of [["beginner", "Beginner"], ["advanced", "Advanced"]]) tabs.append(el("button", { "data-m": m, id: "tut-tab-" + m, onclick: () => show(m) }, label));
     const modal = el("div", { class: "modal tut-modal", role: "dialog", "aria-label": "Tutorials" },
       el("header", {}, el("h2", {}, "Tutorials"), el("button", { class: "xbtn", "aria-label": "Close", html: ICON.close, onclick: () => back.remove() })),
       el("div", { class: "mbody" },
         el("p", { class: "tut-intro" }, "Pick a project. Each one walks you through real tools to make a real, printable item. The short ones take 5-10 minutes and the bigger projects 10-15. The largest Advanced and Expert projects make several parts with many tools and take 18-28 minutes."),
         el("div", { class: "tut-remind" }, el("b", {}, "Always start by naming your design: "), "Last name, First name, Item name ", el("span", { class: "tut-eg" }, "(Lopez, Maria, Keychain)"),
           el("br"), el("b", {}, "Always finish by saving "), "(Save or Ctrl+S: v1, v2…) ", el("b", {}, "and exporting an STL "), "(Export → STL)."),
-        el("div", { class: "tut-remind tut-remind-fp", hidden: true }, el("b", {}, "Floor Planner projects "), "happen in Architect → Floor Planner, on graph paper where 1 block = 1 foot. ",
-          el("b", {}, "Finish each one with Download plan "), "(PNG, JPEG or PDF) to keep it or hand it in."),
         tabs, list));
     back.append(modal);
     back.addEventListener("keydown", (e) => { if (e.key === "Escape") back.remove(); });
@@ -199,11 +146,7 @@ export function initTutorials(app) {
     if (!tut) return;
     close(true);
     const prog = resume ? lsGet("p." + id) : null;
-    if (tut.mode === "plan") {
-      // Floor Planner projects happen in the planner (in Architect); the design isn't touched
-      if (app.mode !== "arch") app.setMode("arch");
-      if (!resume) lsSet("p." + id, null);
-    } else if (!resume) {
+    if (!resume) {
       // a fresh design for the project (the current one is already saved), in the right mode
       if (app.mode !== tut.mode) app.setMode(tut.mode);
       app.projects.newDesign(tut.mode);
@@ -257,7 +200,6 @@ export function initTutorials(app) {
     panel.style.top = (small ? Math.max(60, innerHeight - 330) : Math.max(56, vpR.top + 10)) + "px";
     // Floor Planner projects: over the right side of its drawing area, clear of its toolbar,
     // its left menus and its Blueprint List
-    if (cur && cur.tut.mode === "plan" && !small) { panel.style.left = Math.max(8, innerWidth - 430 - Math.min(340, innerWidth - 16)) + "px"; panel.style.top = "170px"; }
     // Chisel: over the left of the view, clear of its tools rail and its panel on the right
     if (cur && cur.tut.mode === "chisel" && !small) { panel.style.left = "104px"; panel.style.right = "auto"; panel.style.top = "205px"; }
     // drag by the header
@@ -395,11 +337,6 @@ export function initTutorials(app) {
 
   // ---------------------------------------------------------------- "Show me": point at the tool
   function target(show) {
-    if (show.fp) {
-      // inside the Floor Planner (its window covers the page, so its coordinates are the page's)
-      if (!app.floorplan || !app.floorplan.isOpen) return show.sel ? document.querySelector(show.sel) : document.querySelector("#ar-floorplanner");
-      return app.floorplan.el(show.fp);
-    }
     if (show.tile) return app.beginner && app.beginner.showTile ? app.beginner.showTile(show.tile, !!show.hole) : null;
     const sels = show.sel.split(",").map((x) => x.trim());
     for (const s of sels) {

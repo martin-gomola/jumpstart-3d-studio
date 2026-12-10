@@ -274,9 +274,12 @@ export class KernelClient {
     this.pumpSlow();
     if (!this.ready || this.inflight || !this.queue.size) return;
     // send small batches so the screen updates progressively
-    // Imported meshes, face patterns, 3D Sketch tubes, large feature trees and large groups
-    // run alone so they cannot push several expensive requests past the request time limit.
-    const heavy = (it) => { const node = it.node; if (node && node.t === "group" && (node.children || []).length > 40) return true; const j = JSON.stringify(node); return j.length > 40000 || j.includes('"asset"') || j.includes('"t":"facepat"') || j.includes('"logs":true') || (j.includes('"pipe"') && (j.includes('"bez"') || j.includes('"bsp"'))); };
+    // heavy parts (imported meshes, face patterns, 3D Sketch tubes along free curves) go one at a time, each with
+    // its own time limit, so a few of them never add up past the limit together
+    // curved tools (sweeps, lofts, revolves) cut or joined into a body: each boolean with such a
+    // surface takes seconds, so a pattern of them gets time in proportion
+    // Large node trees and curved surfaces also need to stay inside the per-request time limit.
+    const heavy = (it) => { if (it.node && it.node.t === "group" && (it.node.children || []).length > 40) return true; const j = JSON.stringify(it.node); return j.length > 40000 || j.includes('"asset"') || j.includes('"t":"facepat"') || j.includes('"t":"wrap"') || j.includes('"t":"shell"') || j.includes('"t":"route"') || j.includes('"t":"puzzle"') || j.includes('"logs":true') || (j.includes('"pipe"') && (j.includes('"bez"') || j.includes('"bsp"'))) || curvedTools(j) >= 3; };
     const batch = [];
     // very slow bodies (one engine) wait until everything else has been built
     const order = [...this.queue].sort((a, b) => (a[1].verySlow ? 1 : 0) - (b[1].verySlow ? 1 : 0));

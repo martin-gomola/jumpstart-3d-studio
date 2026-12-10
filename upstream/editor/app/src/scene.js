@@ -154,10 +154,10 @@ class BodyView {
     if (body.locked && !style.selected && !style.hovered) { em.color.set(theme.name === "light" ? "#7c8794" : "#9aa6b2"); em.opacity = 0.9; }
     this.mesh.renderOrder = ghost ? 3 : 0;
     this.mesh.castShadow = this.mesh.receiveShadow = !ghost;
-    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base);
+    this.applyAppearance(ghost || cut || style.collide ? null : style.appearance, base, ghost || cut || style.collide || style.mono ? null : style.multi);
   }
   // colors and simulated materials (Advanced mode): the whole body and/or single faces
-  applyAppearance(ap, base) {
+  applyAppearance(ap, base, multi = null) {
     const env = ap && this.scene.vp.studioEnv ? this.scene.vp.studioEnv() : null;
     let zr = null; // the body's bottom and top, for rainbow / gradient silk
     const zRange = () => { if (!zr) { const g = this.mesh.geometry; if (!g.boundingBox) g.computeBoundingBox(); this.mesh.updateMatrixWorld(); const b = g.boundingBox.clone().applyMatrix4(this.mesh.matrixWorld); zr = [b.min.z, b.max.z]; } return zr; };
@@ -176,12 +176,29 @@ class BodyView {
       if (base.metalness !== 0.04 || base.envMap) { base.metalness = 0.04; base.roughness = 0.62; base.envMap = null; base.needsUpdate = true; }
     }
     const faces = ap && ap.faces && ap.faces.length ? ap.faces : null;
-    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : "";
+    // a multicolor group: each face in the color of the part it came from
+    const kidCols = !faces && multi && this.data && this.data.faceKids ? multi : null;
+    const sig = faces ? JSON.stringify(faces) + "|" + this.dataVer : kidCols ? "kids:" + kidCols.join(",") + "|" + this.dataVer : "";
     if (sig !== this.apSig) {
       this.apSig = sig;
       for (const m of this.mats.splice(3)) m.dispose(); // drop old face materials
       this.faceMat = null;
-      if (faces) {
+      if (kidCols) {
+        this.faceMat = new Map();
+        const byCol = new Map();
+        this.data.faceKids.forEach((k, i) => {
+          const col = k >= 0 ? kidCols[k] : null;
+          if (!col) return;
+          let mi = byCol.get(col);
+          if (mi === undefined) {
+            const m = this.mats[0].clone();
+            m.userData.fxKey = null; m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => "";
+            m.color.set(col);
+            this.mats.push(m); mi = this.mats.length - 1; byCol.set(col, mi);
+          }
+          this.faceMat.set(i, mi);
+        });
+      } else if (faces) {
         this.faceMat = new Map();
         for (const f of faces) {
           const idx = matchTextureFaces(this.data, [f]);
@@ -211,6 +228,21 @@ class BodyView {
   }
 }
 
+// area of one face of a built mesh (cached on the mesh data)
+export function faceArea(d, fi) {
+  if (!d || fi < 0 || !d.faceGroups || !d.faceGroups[fi]) return 0;
+  if (!d._fa) d._fa = new Map();
+  if (d._fa.has(fi)) return d._fa.get(fi);
+  const V = d.vertices, T = d.triangles, [s0, c] = d.faceGroups[fi];
+  let a = 0;
+  for (let k = s0; k < s0 + c; k += 3) {
+    const i = T[k] * 3, j = T[k + 1] * 3, l = T[k + 2] * 3;
+    const ux = V[j] - V[i], uy = V[j + 1] - V[i + 1], uz = V[j + 2] - V[i + 2], wx = V[l] - V[i], wy = V[l + 1] - V[i + 1], wz = V[l + 2] - V[i + 2];
+    a += Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx) / 2;
+  }
+  d._fa.set(fi, a);
+  return a;
+}
 export class SceneSync {
   constructor(vp, kernel) {
     this.vp = vp;
@@ -224,7 +256,7 @@ export class SceneSync {
     vp.world.add(this.sketchRoot);
     this.edgeHi = new THREE.Group();
     vp.world.add(this.edgeHi);
-    this.state = { selected: new Set(), hovered: null, faces: new Map(), edges: [], hoverEdge: null, ghost: new Set(), pre: new Set(), tools: new Set(), hideSketch: null, mode: "advanced", pose: new Map(), simHide: new Set(), collide: new Set() };
+    this.state = { selected: new Set(), hovered: null, faces: new Map(), edges: [], hoverEdge: null, ghost: new Set(), pre: new Set(), tools: new Set(), hideSketch: null, mode: "advanced", pose: new Map(), simHide: new Set(), collide: new Set(), iso: null };
     // construction planes
     this.planeRoot = new THREE.Group();
     vp.world.add(this.planeRoot);
@@ -299,7 +331,7 @@ export class SceneSync {
       const pose = this.state.pose.get(b.id);
       if (pose) v.group.matrix.premultiply(pose);
       v.group.matrixWorldNeedsUpdate = true;
-      v.group.visible = !b.hidden && !this.state.simHide.has(b.id);
+      v.group.visible = !b.hidden && !this.state.simHide.has(b.id) && (!this.state.iso || this.state.iso.has(b.id));
       if (v.mesh) {
         // while a resized primitive rebuilds, stretch the old mesh so the drag feels immediate
         let k = [1, 1, 1], off = [0, 0, 0];
@@ -341,6 +373,7 @@ export class SceneSync {
       mono: false,
       collide: !!(s.collide && s.collide.has(b.id)),
       appearance: s.mode === "advanced" && s.appearance !== false && b.appearance && !b.hole ? b.appearance : null,
+      multi: b.node && b.node.t === "group" && b.node.multi && !b.hole ? b.node.children.map((c) => (c.hole ? null : c.color || b.color)) : null,
     };
   }
 
@@ -381,21 +414,46 @@ export class SceneSync {
   }
   pickFace(e, filter) {
     const hits = this.vp.pick(e, this.meshes(filter));
-    for (const h of hits) {
-      const v = h.object.userData.bodyView;
-      if (v.body.hole && filter && !filter.allowHoles) { /* fallthrough allowed */ }
-      const idx = h.faceIndex * 3;
-      const groups = v.data.faceGroups;
-      let lo = 0, hi = groups.length - 1, face = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        const [s, c] = groups[mid];
-        if (idx < s) hi = mid - 1; else if (idx >= s + c) lo = mid + 1; else { face = mid; break; }
-      }
-      const nWorld = h.face.normal.clone().transformDirection(v.group.matrix);
-      return { body: v.body.id, face, point: h.point.clone(), normal: nWorld, info: v.data.faceInfo[face], view: v, distance: h.distance };
+    if (!hits.length) return null;
+    // a slow body still building shows an earlier step see-through: its faces aren't the real
+    // ones yet, and a click must not go through it to a body behind
+    const h = this.preferHit(hits, (x) => x.object.userData.bodyView.body.id, (x) => this.faceOfHit(x.object.userData.bodyView.data, x.faceIndex));
+    const v = h.object.userData.bodyView;
+    const face = this.faceOfHit(v.data, h.faceIndex);
+    const nWorld = h.face.normal.clone().transformDirection(v.group.matrix);
+    return { body: v.body.id, face, point: h.point.clone(), normal: nWorld, info: v.data.faceInfo[face], view: v, distance: h.distance };
+  }
+  faceOfHit(data, faceIndex) {
+    const idx = faceIndex * 3, groups = data.faceGroups;
+    let lo = 0, hi = groups.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const [s, c] = groups[mid];
+      if (idx < s) hi = mid - 1; else if (idx >= s + c) lo = mid + 1; else return mid;
     }
-    return null;
+    return -1;
+  }
+  // Two bodies with a face in the same place (flush bottoms, say) fight for the click: the nearest
+  // triangle wins by rounding. Among hits that tie, take a selected body, then the one asked for
+  // (prefer), then the larger face, so the same click always picks the same face.
+  preferHit(hits, bodyOf, faceOf, dataOf) {
+    const h0 = hits[0];
+    const eps = Math.max(1e-3, h0.distance * 2e-5);
+    const ties = hits.filter((h) => h.distance - h0.distance <= eps && bodyOf(h) !== bodyOf(h0));
+    if (!ties.length) return h0;
+    const all = [h0, ...ties.filter((h, i) => ties.findIndex((q) => bodyOf(q) === bodyOf(h)) === i)];
+    const pref = this.preferBodies;
+    const score = (h) => {
+      const id = bodyOf(h);
+      if (pref && pref.has(id)) return 3e12;
+      if (this.state.selected.has(id)) return 2e12;
+      const d = dataOf ? dataOf(h) : h.object.userData.bodyView.data;
+      return faceArea(d, faceOf(h)) * (h.object.matrixWorld ? Math.abs(h.object.matrixWorld.determinant()) ** (2 / 3) : 1);
+    };
+    let best = h0, bs = -1;
+    for (const h of all) { const sc = score(h); if (sc > bs) { bs = sc; best = h; } }
+    if (this.onOverlapPick) this.onOverlapPick(all.map(bodyOf));
+    return best;
   }
   pickEdge(e, filter, px = 7) {
     const [mx, my] = this.vp.local(e);
@@ -426,6 +484,8 @@ export class SceneSync {
             const depth = proj[i * 3 + 2] + (proj[i * 3 + 5] - proj[i * 3 + 2]) * t;
             // hidden edges behind the picked face don't count
             if (faceHit && depth > faceHit.distance + Math.max(0.5, faceHit.distance * 0.004)) continue;
+            // nor edges of walls faded by X-Ray
+            if (this.xrayFaded) { const wa = new THREE.Vector3(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]), wb = new THREE.Vector3(L[i * 3 + 3], L[i * 3 + 4], L[i * 3 + 5]); if (this.xrayFaded(wa.lerp(wb, t).applyMatrix4(m))) continue; }
             bd = d;
             best = { body: v.body.id, edge: ei, info: v.data.edgeInfo[ei] };
           }
@@ -550,7 +610,7 @@ export class SceneSync {
     for (const m of this.regionMeshes()) {
       const r = m.userData.region;
       const k = r.sketch + ":" + r.index;
-      const sel = selected.has(k), hov = hover === k;
+      const sel = selected.has(k), hov = hover instanceof Set ? hover.has(k) : hover === k;
       m.material.color.set(sel ? "#1f6fff" : hov ? "#e8a317" : theme.c.sketchFill);
       m.material.opacity = sel ? 0.62 : hov ? 0.45 : theme.name === "light" ? 0.18 : 0.38;
     }

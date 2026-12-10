@@ -1,5 +1,6 @@
 // Saving designs (account storage when available, plus this browser), export and import.
 import { store, newDoc, IDENTITY } from "./store.js";
+import { CONVERT } from "./convertmode.js";
 import { el, uid, debounce, makeZip, fmt } from "./util.js";
 import { ICON } from "./icons.js";
 import { initRecovery } from "./recovery.js";
@@ -314,6 +315,8 @@ export function initProjects(app) {
     app.toast("This view can't save ." + filename.split(".").pop() + " files directly, so it's inside a .zip. The downloaded JumpStart 3D file saves it unzipped.");
     await offer(filename.replace(/\.[^.]+$/, "") + ".zip", makeZip([{ name: filename, data: bytes }]));
   }
+  // for other tools (the Notebook): save any file the same way
+  app.offerFile = (filename, data) => offer(filename, data);
   async function offer(filename, data) {
     if (!downloads) {
       // running outside claude.ai (the downloaded file): use a normal browser download
@@ -377,7 +380,8 @@ export function initProjects(app) {
     ["fine", "Fine", "0.02 mm: smooth curves (best for most prints)"],
     ["extra", "Extra fine", "0.008 mm: smoothest, larger files"],
   ];
-  const exportQ = () => { let v = null; try { v = localStorage.getItem(EXPORT_Q_KEY); } catch (e) {} return EXPORT_Q.some((q) => q[0] === v) ? v : "fine"; };
+  let convertQ = null; // convert mode: the quality Class Quest asked for
+  const exportQ = () => { let v = convertQ; if (!v) try { v = localStorage.getItem(EXPORT_Q_KEY); } catch (e) {} return EXPORT_Q.some((q) => q[0] === v) ? v : "fine"; };
   // the bodies to export with their print meshes: [{ b, data, m }]
   async function exportItems() {
     const items = [];
@@ -558,6 +562,58 @@ export function initProjects(app) {
     };
     r.readAsText(file);
   }
+  // Send to Class Quest (beamsend.js): the same file an export would save, as bytes
+  // (fmt: "stl", "3mf" or "json"); the selection when there is one, otherwise every body shown
+  app.makeExportFile = async (fmt) => {
+    if (store.rollTo != null) { app.timelineRoll && app.timelineRoll.stop(); store.setRoll(null); }
+    if (fmt === "json") return { name: safeName() + ".json", bytes: new TextEncoder().encode(await projectFileText()), scope: "the whole project" };
+    exportScope = selectedSolids().length ? "sel" : "all";
+    const n = exportBodies().length, scope = (exportScope === "sel" ? "the selected " : "all ") + (n === 1 ? "body" : n + " bodies");
+    const items = await exportItems();
+    const bytes = fmt === "3mf" ? await threeMFBytes(items) : stlBytes(items);
+    return bytes ? { name: exportName() + "." + fmt, bytes, scope } : null;
+  };
+  // Convert mode (convertmode.js, for Class Quest): open a project file's text, build every body,
+  // and return the STL / 3MF that Export would save (all bodies shown), plus any bodies that failed
+  app.convertProject = async (text, formats, quality) => {
+    const j = JSON.parse(text), doc = j.doc || j;
+    if (!Array.isArray(doc.bodies) || !Array.isArray(doc.sketches)) throw new Error("That isn't a JumpStart 3D project file.");
+    if (j.built && Array.isArray(j.built.items) && app.kernel && app.kernel.seed) {
+      const list = [];
+      for (const it of j.built.items) { try { list.push({ key: it.key, ms: it.ms, mesh: await unpackMesh(it.data) }); } catch (e) {} }
+      app.kernel.seed(list);
+    }
+    app.select([]);
+    if (app.command) app.command.cancel();
+    app.exitSketch();
+    if (store.rollTo != null) store.setRoll(null);
+    // clear the workplane first, so a re-sent design (same bodies, new shapes) can't export the old shapes
+    store.load(newDoc("Untitled", doc.mode || "beginner"));
+    for (let i = 0; i < 40 && app.scene.views.size; i++) await new Promise((r) => setTimeout(r, 50));
+    store.load(doc);
+    await new Promise((r) => setTimeout(r, 300));
+    // wait until every body shown has its shape (or an error), and the engine has gone quiet
+    const t0 = Date.now(); let calm = 0;
+    while (Date.now() - t0 < 300000) {
+      await new Promise((r) => setTimeout(r, 250));
+      const busy = app.scene.busy() || app.kernel.inflight || app.kernel.queue.size || (app.kernel.slowBusy && app.kernel.slowBusy());
+      const done = allSolids().every((b) => { const v = app.scene.views.get(b.id); return (v && v.data) || app.scene.errors.has(b.id); });
+      calm = !busy && done ? calm + 1 : 0;
+      if (calm >= 3) break;
+    }
+    exportScope = "all"; convertQ = quality || null;
+    const errors = allSolids().filter((b) => app.scene.errors.has(b.id)).map((b) => b.name || "body");
+    let items;
+    try { items = await exportItems(); } finally { convertQ = null; }
+    const files = [];
+    for (const fmt of formats) {
+      const bytes = fmt === "3mf" ? await threeMFBytes(items) : stlBytes(items);
+      if (bytes) files.push({ fmt, name: exportName() + "." + fmt, bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes) });
+    }
+    return { files, bodies: allSolids().length, errors };
+  };
+  // for tools that make parts to print (the Puzzlefier): the selection straight to a file
+  app.exportSelected = (fmt) => { exportScope = "sel"; if (fmt === "stl") exportSTL(); else export3MF(); };
   const menu = $("menu-export");
   $("btn-export").onclick = () => {
     // files hold the finished design: leave the stepped-back timeline view first
@@ -576,6 +632,7 @@ export function initProjects(app) {
     if (a === "dxf") app.advanced.exportSketchesDXF(null);
     if (a === "laser-svg" || a === "laser-dxf") exportLaser(a === "laser-svg" ? "svg" : "dxf");
     if (a === "json") exportJSON();
+    if (a === "beam") app.beamSend && app.beamSend.open();
     if (a === "import") $("file-import").click();
     if (a === "savedl") {
       const on = !saveDownloads();
@@ -594,6 +651,8 @@ export function initProjects(app) {
     async saveImage(filename, blob) { await offerModel(filename, new Uint8Array(await blob.arrayBuffer())); },
     async saveModel(filename, bytes) { await offerModel(filename, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)); },
     async start() {
+      // convert mode (Class Quest): an empty design, no account, no autosave offers
+      if (CONVERT) { store.load(newDoc("Untitled", "beginner")); return; }
       const capP = capabilities();
       const last = ls.get(LS_PREF + ".last");
       let doc = last ? readJSON(LS_DOC + last, null) : null;
@@ -627,7 +686,7 @@ export function initProjects(app) {
         } catch (e) {}
       });
     },
-    changed() { dirty = true; setState("Unsaved changes"); saveSoon(); rec.touch(); },
+    changed() { if (CONVERT) return; dirty = true; setState("Unsaved changes"); saveSoon(); rec.touch(); },
     saveNow,
     saveVersion,
     versionName,

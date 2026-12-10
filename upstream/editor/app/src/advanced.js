@@ -12,7 +12,7 @@ import { parseSVG, parseDXF, curvesBounds } from "./importers.js";
 import { traceImage, curvesFor } from "./trace.js";
 import { maskBox } from "./puffy.js";
 import { cutOut, buildModel, shrink as photoShrink, colorAt as photoColorAt, PRESETS as PHOTO_PRESETS, PROFILES as PHOTO_PROFILES } from "./photo3d.js";
-import { resolveSketch, sampleCurve, d2, polyArea, makeSplineCurve } from "./regions.js";
+import { resolveSketch, sampleCurve, d2, polyArea, makeSplineCurve, pointInPoly } from "./regions.js";
 import { initViews3D } from "./views3d.js";
 import { recognize as recognizeStroke, resample as resampleStroke, smoothStroke, strokeLength } from "./strokefit.js";
 import { M4, arr, makePrimBody, frameOnFace, groupBodies, ungroupBody, deleteBodies, duplicateBodies, nextName, PRIM_DEFAULTS, transformBodies } from "./ops.js";
@@ -23,6 +23,7 @@ import { initSimulate } from "./simulate.js";
 import { readMeshFile, simplify, packMesh, meshBounds, toB64, contentId, MESH_LIMIT } from "./meshimport.js";
 import { readLayerscape, addMeshBodies } from "./lsimport.js";
 import { initMeasure } from "./measure.js";
+import { initBender } from "./bender.js";
 import { textBounds } from "./textgeo.js";
 import { initSection } from "./section.js";
 import { sketchesDXF } from "./dxf.js";
@@ -69,9 +70,18 @@ export function initAdvanced(app) {
     const b = findBody(store.doc, bodyId);
     if (!b) return null;
     const key = bodyKey(resolveNode(b.node, store.doc));
-    const r = app.kernel.get(key);
-    const out = r && r.ok ? { body: b, data: r.mesh, m: M4(b.m) } : null;
-    if (out) baseCache.set(bodyId, out);
+    let r = app.kernel.get(key);
+    // (the engine may have let go of a mesh the view still shows)
+    let shown = false;
+    if (!r) {
+      const v = scene.views.get(bodyId);
+      if (v && v.key === key && !v.tsig && v.data) r = { ok: true, mesh: v.data };
+      // a slow body still building: what is shown meanwhile (an earlier step, see-through) can be
+      // clicked, so its faces are never out of reach; it is looked up again once the body is built
+      else if (v && v.standIn && v.data) { r = { ok: true, mesh: v.data }; shown = true; }
+    }
+    const out = r && r.ok ? { body: b, data: r.mesh, m: M4(b.m), standIn: shown } : null;
+    if (out && !shown) baseCache.set(bodyId, out);
     return out;
   }
   // a face's base (for Extrude and Sketch) from a face picked in the view
@@ -115,16 +125,43 @@ export function initAdvanced(app) {
     const list = bases(filter);
     vp.ray(e);
     const hits = vp.raycaster.intersectObjects(list.map(pickMesh), false);
+    // a slow body still building (shown see-through, or not at all yet) in front of the hit: the
+    // click mustn't go through it to the body behind
+    const shown = vp.raycaster.intersectObjects(scene.meshes((b) => !b.hole && !b.cmdPreview && (!filter || filter(b))), false)[0];
+    if (shown) {
+      const sv = shown.object.userData.bodyView;
+      if (findBody(store.doc, sv.body.id) && !baseOf(sv.body.id) && (!hits.length || shown.distance < hits[0].distance - 1e-3)) { buildingPick(sv.body); return null; }
+    }
     if (!hits.length) return null;
-    const h = hits[0];
+    const h = scene.preferHit(hits, (x) => x.object.userData.base.body.id, (x) => faceIndexOf(x.object.userData.base, x.faceIndex), (x) => x.object.userData.base.data);
     const base = h.object.userData.base;
-    const idx = h.faceIndex * 3;
-    const fg = base.data.faceGroups;
-    let face = -1;
-    for (let i = 0; i < fg.length; i++) if (idx >= fg[i][0] && idx < fg[i][0] + fg[i][1]) { face = i; break; }
+    const face = faceIndexOf(base, h.faceIndex);
     const nLocal = h.face.normal.clone();
     return { body: base.body.id, base, face, info: base.data.faceInfo[face], point: h.point.clone(), normal: nLocal.clone().transformDirection(base.m), nLocal, distance: h.distance };
   }
+  function faceIndexOf(base, faceIndex) {
+    const idx = faceIndex * 3, fg = base.data.faceGroups;
+    for (let i = 0; i < fg.length; i++) if (idx >= fg[i][0] && idx < fg[i][0] + fg[i][1]) return i;
+    return -1;
+  }
+  // said once in a while, not on every pointer move
+  let buildingSaid = 0;
+  function buildingPick(b) {
+    const now = performance.now();
+    if (now - buildingSaid < 8000) return;
+    buildingSaid = now;
+    app.toast(`${b.name} is still being built, so its faces can't be picked yet (it's shown see-through until then). Wait until "Building" in the status bar finishes, then click again.`);
+  }
+  scene.onBuildingPick = buildingPick;
+  // two bodies with a face in the same place: say once which one was taken and how to get the other
+  let overlapSaid = "";
+  scene.onOverlapPick = (ids) => {
+    const k = ids.slice().sort().join();
+    if (k === overlapSaid) return;
+    overlapSaid = k;
+    const names = ids.map((id) => (findBody(store.doc, id) || {}).name).filter(Boolean);
+    if (names.length > 1) app.toast(`${names.join(" and ")} have a face in the same place here. The selected body wins: to pick the other one, select it in the browser first (or hide / isolate the one you don't want).`);
+  };
   // Sketch profiles under the pointer that can actually be seen: a profile behind a body (a sketch
   // on the far side, or inside it) doesn't take the click from the face in front, like Fusion 360
   function visibleRegionHits(e) {
@@ -132,7 +169,7 @@ export function initAdvanced(app) {
     if (!hits.length) return hits;
     const f = pickBaseFace(e, (b) => !b.hole && !b.cmdPreview);
     if (!f) return hits;
-    const lim = f.distance + Math.max(0.05, f.distance * 0.002);
+    const lim = f.distance + Math.max(0.03, f.distance * 1e-4);
     return hits.filter((h) => h.distance <= lim);
   }
   // A flat face as you see it: the face and its neighbours in the same plane that meet it along an
@@ -293,6 +330,82 @@ export function initAdvanced(app) {
   // ------------------------------------------------------------------ command framework
   // Selecting, resize handles (shared with Beginner) and window (marquee) selection
   let delegated = false, pressOn = null;
+  // ---- click an edge (Select, no command open) to measure it: a line's length and its run in X,
+  // Y and Z, a circle's diameter, radius and circumference, an arc's radius, length and angle
+  let edgeCard = null, edgeHoverT = 0, edgePicked = null;
+  function edgePts(pick) {
+    const v = scene.views.get(pick.body);
+    if (!v || !v.data || !v.data.edgeGroups[pick.edge]) return null;
+    const [st, c] = v.data.edgeGroups[pick.edge], L = v.data.lines, out = [];
+    for (let i = st; i < st + c; i++) out.push(new THREE.Vector3(L[i * 3], L[i * 3 + 1], L[i * 3 + 2]).applyMatrix4(v.group.matrix));
+    return out;
+  }
+  function circum(a, b, c) {
+    const ab = b.clone().sub(a), ac = c.clone().sub(a), n = ab.clone().cross(ac), d = 2 * n.lengthSq();
+    if (d < 1e-12) return null;
+    const ctr = a.clone().add(n.clone().cross(ab).multiplyScalar(ac.lengthSq()).add(ac.clone().cross(n).multiplyScalar(ab.lengthSq())).multiplyScalar(1 / d));
+    return { c: ctr, r: ctr.distanceTo(a) };
+  }
+  function edgeFacts(pick) {
+    const P = edgePts(pick);
+    if (!P || P.length < 2) return null;
+    let len = 0; for (let i = 1; i < P.length; i++) len += P[i].distanceTo(P[i - 1]);
+    const a = P[0], b = P[P.length - 1], closed = a.distanceTo(b) < Math.max(1e-4, len * 1e-5);
+    const t = String((pick.info && pick.info.t) || "").toUpperCase();
+    const W = (v) => withUnit(v, 2), rows = [];
+    let title = "Edge";
+    if (t === "LINE" || (P.length === 2 && !closed)) {
+      title = "Straight edge";
+      const d = b.clone().sub(a);
+      rows.push(["Length", W(len)]);
+      rows.push(["Along X · Y · Z", [d.x, d.y, d.z].map((q) => showLen(Math.abs(q), 2)).join(" · ") + (getUnit() === "in" ? " in" : " mm")]);
+      const flat = Math.hypot(d.x, d.y);
+      rows.push(["Angle to the ground", ((Math.atan2(Math.abs(d.z), flat) * 180) / Math.PI).toFixed(1) + "°"]);
+    } else if (t === "CIRCLE" || t === "ELLIPSE" && false) {
+      const k = P.length - (closed ? 1 : 0), m = Math.floor(k / 2), q = Math.floor(k / 3);
+      const fit = closed ? circum(P[0], P[q], P[2 * q]) : circum(a, P[Math.floor((P.length - 1) / 2)], b);
+      if (closed) {
+        title = "Circle";
+        const r = fit ? fit.r : len / (2 * Math.PI);
+        rows.push(["Diameter", W(2 * r)], ["Radius", W(r)], ["Circumference", W(2 * Math.PI * r)]);
+      } else {
+        title = "Arc";
+        const r = fit ? fit.r : NaN;
+        rows.push(["Radius", W(r)], ["Arc length", W(len)], ["Angle", ((len / r) * 180 / Math.PI).toFixed(1) + "°"], ["End to end", W(a.distanceTo(b))]);
+      }
+    } else {
+      title = closed ? "Curved loop" : "Curved edge";
+      rows.push(["Length", W(len)]);
+      if (!closed) rows.push(["End to end", W(a.distanceTo(b))]);
+    }
+    const body = findBody(store.doc, pick.body);
+    return { title, rows, body: body ? body.name : "", at: P[Math.floor(P.length / 2)] };
+  }
+  function hideEdgeCard() {
+    if (edgeCard) { edgeCard.remove(); edgeCard = null; }
+    if (edgePicked) { edgePicked = null; if (!app.command) scene.setEdges([], null); }
+  }
+  function showEdgeCard(pick, e) {
+    const f = edgeFacts(pick);
+    if (!f) { hideEdgeCard(); return false; }
+    hideEdgeCard();
+    edgePicked = pick;
+    scene.setEdges([{ body: pick.body, edge: pick.edge }], null);
+    edgeCard = el("div", { class: "edge-card", id: "edge-card", role: "status" },
+      el("div", { class: "ec-head" }, el("b", {}, f.title), f.body ? el("span", {}, f.body) : null, el("button", { class: "xbtn", title: "Close (Esc)", "aria-label": "Close", onclick: hideEdgeCard }, "×")),
+      ...f.rows.map(([k, v]) => el("div", { class: "ec-row" }, el("span", {}, k), el("b", {}, v))),
+      el("div", { class: "ec-foot" }, "Click another edge to measure it, or Measure for distances between things."));
+    edgeCard.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    document.body.append(edgeCard);
+    const r = vp.canvas.getBoundingClientRect(), cw = edgeCard.offsetWidth || 240, ch = edgeCard.offsetHeight || 140;
+    let x = e.clientX + 16, y = e.clientY + 12;
+    if (x + cw > r.right - 8) x = e.clientX - cw - 16;
+    if (y + ch > r.bottom - 8) y = e.clientY - ch - 12;
+    edgeCard.style.left = Math.max(r.left + 8, x) + "px"; edgeCard.style.top = Math.max(r.top + 8, y) + "px";
+    return true;
+  }
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && edgeCard) hideEdgeCard(); });
+  app.edgeMeasure = { hide: hideEdgeCard, facts: edgeFacts };
   const defaultHandler = {
     wantsTouch: (e) => !!app.beginner.pickHandle(e),
     hover(e) {
@@ -300,17 +413,28 @@ export function initAdvanced(app) {
       const f = scene.pickFace(e);
       scene.setHovered(f ? f.body : null);
       vp.canvas.style.cursor = "default";
+      // an edge near the pointer lights up (a click measures it); checked at most ~15 times a second
+      const now = performance.now();
+      if (now - edgeHoverT > 66) {
+        edgeHoverT = now;
+        const pk = scene.pickEdge(e, null, 6);
+        const cur = scene.state.hoverEdge;
+        if ((pk && (!cur || cur.body !== pk.body || cur.edge !== pk.edge)) || (!pk && cur)) scene.setEdges(scene.state.edges, pk ? { body: pk.body, edge: pk.edge } : null);
+        if (pk) vp.canvas.style.cursor = "pointer";
+      }
     },
-    leave() { scene.setHovered(null); },
+    leave() { scene.setHovered(null); if (scene.state.hoverEdge) scene.setEdges(scene.state.edges, null); },
     down(e) {
       selSketch = null;
       if (app.beginner.handleDown(e)) { delegated = true; return true; }
       const f = scene.pickFace(e);
       const add = e.shiftKey || e.ctrlKey || e.metaKey;
+      const ed = add ? null : scene.pickEdge(e, null, 6);
+      if (!f && ed) { pressOn = { id: ed.body, add, start: vp.local(e), base: app.sel.slice(), face: null, edge: ed }; return true; }
       if (f) {
         // a click selects the body; dragging from it draws a selection window instead
         // (bodies can't be dragged in Advanced, so the window can start anywhere)
-        pressOn = { id: f.body, add, start: vp.local(e), base: app.sel.slice(), face: f };
+        pressOn = { id: f.body, add, start: vp.local(e), base: app.sel.slice(), face: f, edge: ed };
       } else {
         // drag a window on empty space to select every body it touches
         app.beginner.rubberDown(e, add);
@@ -330,8 +454,9 @@ export function initAdvanced(app) {
     },
     up(e) {
       if (pressOn) {
-        const { id, add, face } = pressOn;
+        const { id, add, face, edge } = pressOn;
         pressOn = null;
+        if (edge && !add) showEdgeCard(edge, e); else hideEdgeCard();
         app.select(add ? (app.sel.includes(id) ? app.sel.filter((x) => x !== id) : [...app.sel, id]) : [id]);
         // the face clicked is remembered (and shown) so Extrude (E) can push or pull it and
         // Sketch (S) can start on it straight away, like Fusion 360 and Inventor
@@ -339,7 +464,7 @@ export function initAdvanced(app) {
         renderBrowser();
         return;
       }
-      if (delegated) { delegated = false; app.beginner.handler.up(e); renderBrowser(); }
+      if (delegated) { delegated = false; hideEdgeCard(); app.beginner.handler.up(e); renderBrowser(); }
     },
     cancel() { pressOn = null; if (delegated) { delegated = false; app.beginner.handler.cancel(); } },
     dblclick(e) {
@@ -358,6 +483,8 @@ export function initAdvanced(app) {
   }
   app.setSelFace = setSelFace;
   function openCmd(def) {
+    hideEdgeCard();
+    { const pzb = document.getElementById("pz-export"); if (pzb) pzb.remove(); }
     // a tool works on the whole design: leave the stepped-back view (and stop playing)
     if (roll.timer) { clearTimeout(roll.timer); roll.timer = null; }
     if (store.rollTo != null) { store.setRoll(null); app.toast("Back to the last step: tools work on the finished design."); }
@@ -459,9 +586,25 @@ export function initAdvanced(app) {
     closeCmd(true);
   }
   // the kernel reports preview failures asynchronously; show them in the open dialog
+  let skipSig = "";
   function showBuildErrors() {
+    // the timeline marks steps that had to be skipped
+    const sk = [...skippedSteps()].sort().join();
+    if (sk !== skipSig) { const was = skipSig; skipSig = sk; if (app.mode === "advanced") renderTimeline(); }
     const def = app.command;
     if (!def || panel.hidden) return;
+    // a later step this change breaks: said in the panel (OK still works; that step is skipped)
+    {
+      const now = new Set();
+      for (const b of store.view.bodies) { const r = b._key && app.kernel.get(b._key); for (const n of (r && r.notes) || []) if (n.startsWith("ℹskip:")) now.add(n.slice(6)); }
+      const before = skippedSteps();
+      const fresh = [...now].filter((id) => !before.has(id));
+      let wb = panel.querySelector("#cmd-skipwarn");
+      if (fresh.length && store.preview) {
+        if (!wb) { wb = el("div", { class: "hint warn-msg", id: "cmd-skipwarn", style: { padding: "6px 8px", borderRadius: "8px", background: "color-mix(in srgb, var(--danger) 10%, var(--panel-2))" } }); panel.querySelector(".body") && panel.querySelector(".body").append(wb); }
+        wb.textContent = `With this change ${fresh.length === 1 ? "a later step" : fresh.length + " later steps"} can't be made (shown with ! in the timeline). You can still press OK: ${fresh.length === 1 ? "it is" : "they are"} skipped until fixed.`;
+      } else if (wb) wb.remove();
+    }
     const doc = store.view;
     const msgs = [];
     for (const b of doc.bodies) if (scene.errors.has(b.id) && (!store.preview || store.preview === doc)) {
@@ -729,8 +872,8 @@ export function initAdvanced(app) {
         // the patterns, with little pictures
         const grid = el("div", { class: "fp-grid", id: "fp-kind" });
         for (const [k, d] of Object.entries(KINDS)) {
-          if (k === "slots" && st.geo && st.geo.curved) continue; // ribs are for flat faces
-          grid.append(el("button", { class: "fp-tile", "aria-pressed": String(st.kind === k), "data-k": k, title: d.name, onclick: () => { if (st.kind === k) return; st.kind = k; st.size = d.size; st.gap = d.g; if (k === "slots") st.edge = "clip"; refresh(); } },
+          if ((k === "slots" || k === "waves") && st.geo && st.geo.curved) continue; // ribs and waves are for flat faces
+          grid.append(el("button", { class: "fp-tile", "aria-pressed": String(st.kind === k), "data-k": k, title: d.name, onclick: () => { if (st.kind === k) return; st.kind = k; st.size = d.size; st.gap = d.g; if (k === "slots" || k === "waves") st.edge = "clip"; refresh(); } },
             el("span", { html: patSVG(k) }), el("small", {}, d.name)));
         }
         body.append(grid);
@@ -758,9 +901,9 @@ export function initAdvanced(app) {
           body.append(el("div", { class: "hint", style: { padding: 0 } }, st.wall === "shell" ? "Lattice shell: a solid body is hollowed to this skin, and the cells go through the skin only, following the curved surface (a lattice ball, lamp shade or vase). A body that is already thin there (a tube, a shelled part) is left as it is." : st.geo && st.geo.sphere ? "A solid ball can't be cut right through: choose Lattice shell, or shell the ball first." : "The cells go right through the body from this face."));
         }
         if (lat && st.geo && st.geo.sphere) body.append(el("div", { class: "hint", style: { padding: 0 } }, "On a sphere the cells follow a geodesic layout, even all over like a football: honeycomb (with twelve pentagons), triangles, circles or a square mesh. Direction turns it about the point you clicked."));
-        else if (st.kind !== "slots") body.append(row("At the edges", seg([["whole", "Whole shapes"], ["clip", "Trim at edge"]], st.edge, (v) => { st.edge = v; refresh(); }, "fp-edge")));
+        else if (st.kind !== "slots" && st.kind !== "waves") body.append(row("At the edges", seg([["whole", "Whole shapes"], ["clip", "Trim at edge"]], st.edge, (v) => { st.edge = v; refresh(); }, "fp-edge")));
         const r3b = el("div", { class: "row3" });
-        if (!lat && st.edge !== "clip" && st.kind !== "slots") r3b.append(el("label", {}, "Border", app.numField({ value: st.border, id: "fp-border", min: 0, step: 0.5, onCommit: (v) => { st.border = v; refresh(false); } })));
+        if (!lat && st.edge !== "clip" && st.kind !== "slots" && st.kind !== "waves") r3b.append(el("label", {}, "Border", app.numField({ value: st.border, id: "fp-border", min: 0, step: 0.5, onCommit: (v) => { st.border = v; refresh(false); } })));
         if (!(lat && st.geo && st.geo.sphere)) {
           r3b.append(el("label", {}, "Shift across", app.numField({ value: st.ox, id: "fp-ox", step: 0.5, onCommit: (v) => { st.ox = v; refresh(false); } })));
           r3b.append(el("label", {}, "Shift up", app.numField({ value: st.oy, id: "fp-oy", step: 0.5, onCommit: (v) => { st.oy = v; refresh(false); } })));
@@ -787,7 +930,7 @@ export function initAdvanced(app) {
           // lattice skin); on a flat face it goes right through
           if (lat && !editing) st.wall = st.geo.curved ? "shell" : "through";
           // ribs and "lines between" are for flat faces
-          if (st.geo.curved) { st.lines = false; if (st.kind === "slots") { st.kind = "hex"; st.size = KINDS.hex.size; st.gap = KINDS.hex.g; } }
+          if (st.geo.curved) { st.lines = false; if (st.kind === "slots" || st.kind === "waves") { st.kind = "hex"; st.size = KINDS.hex.size; st.gap = KINDS.hex.g; } }
           st.ox = 0; st.oy = 0;
           refresh();
           return true;
@@ -1016,6 +1159,16 @@ export function initAdvanced(app) {
     });
     normalizeSketch(sk);
   }
+  // (for Feature labels and the chat: a body's base mesh, and sketching on one of its flat faces)
+  app.featureBase = (id) => { try { return baseOf(id); } catch (e) { return null; } };
+  app.sketchOnFace = (bodyId, fi) => {
+    const base = baseOf(bodyId); if (!base) return false;
+    const info = base.data.faceInfo[fi];
+    if (!info || info.t !== "PLANE") return false;
+    const f = { body: bodyId, face: fi, info, base };
+    makeSketch(planeFromFace(f), f);
+    return true;
+  };
   function makeSketch(plane, face) {
     closeCmd(false);
     if (app.selFace) setSelFace(null);
@@ -1132,7 +1285,10 @@ export function initAdvanced(app) {
     const parts = participants(doc, st);
     const sk = findSk(doc, st.sketchId);
     if (!parts.length) return "new";
-    if (sk && sk.onBody) return (st.kind === "extrude" && st.dist < 0 && st.mode === "one") ? "cut" : "join";
+    // a negative distance (dragged into the body) cuts, one side or symmetric
+    // (symmetric goes both ways, so its sign only says "cut"; one side cuts from a face of a body)
+    if (st.kind === "extrude" && st.dist < 0 && (st.mode === "sym" || (st.mode === "one" && sk && sk.onBody))) return "cut";
+    if (sk && sk.onBody) return "join";
     // like Fusion 360: a new shape that runs into a body joins it (otherwise it would sit hidden
     // inside it, listed in the browser but nowhere to be seen)
     if (overlapping(doc, st, parts).length) return "join";
@@ -1144,7 +1300,12 @@ export function initAdvanced(app) {
   }
   function featureNode(st) {
     const base = { t: st.kind, sketch: st.sketchId, profiles: [...st.profiles.values()].map((p) => p.ref) };
-    if (st.kind === "extrude") Object.assign(base, { dist: st.dist, mode: st.mode, dist2: st.dist2 });
+    if (st.kind === "extrude") {
+      Object.assign(base, { dist: st.dist, mode: st.mode, dist2: st.dist2 });
+      // at an angle: a taper (sides lean in or out) and/or a tilt (the whole shape leans over)
+      if (Math.abs(st.taper || 0) > 1e-9) base.taper = st.taper;
+      if (Math.abs(st.tilt || 0) > 1e-9) { base.tilt = st.tilt; if (st.tiltDir) base.tiltDir = st.tiltDir; }
+    }
     else if (st.kind === "sweep") {
       Object.assign(base, { orient: st.orient, dist: st.sdist, taper: st.taper, twist: st.twist, chain: st.chain });
       // the path: sketch curves, or body edges (kept as fixed world-space segments)
@@ -1218,13 +1379,82 @@ export function initAdvanced(app) {
     const n = new THREE.Vector3(...sk.plane.n).normalize();
     return Object.keys(WORLD_AXES).filter((k) => Math.abs(n.dot(new THREE.Vector3(...WORLD_AXES[k]))) < 1e-6);
   }
+  // After Finish sketch: a small bar with the likely next steps for the shapes just drawn, so new
+  // users don't have to hunt for the tool (and the shapes are already picked when it opens).
+  // Extrude from the ribbon also starts with them picked, while that sketch is the last one finished.
+  let nextBar = null, lastSketch = null;
+  function hideNext() { if (nextBar) { nextBar.remove(); nextBar = null; } }
+  function nextStep(id) {
+    hideNext();
+    let sk = findSketch(store.doc, id);
+    if (!sk) return;
+    // small gaps where a line almost meets another (a near miss while drawing) keep a shape from
+    // closing: joined here, so it becomes a profile without hunting for the gap
+    const healed = healGaps(id);
+    if (healed) { sk = findSketch(store.doc, id); app.toast(`Closed ${healed} small gap${healed > 1 ? "s" : ""} in ${sk.name} so its shapes are closed and ready to extrude.`); }
+    const n = userLoops(sk).filter((r) => !r.text).length + regionsFor(sk).filter((r) => r.text).length;
+    if (!n) return;
+    lastSketch = { id, doc: store.doc };
+    const go = (fn) => () => { hideNext(); fn(); };
+    const onBody = !!sk.onBody || store.doc.bodies.some((b) => !b.hidden);
+    nextBar = el("div", { class: "next-bar", id: "next-bar", role: "toolbar", "aria-label": "Next step for " + sk.name },
+      el("span", { class: "nb-lab" }, `${sk.name}: ${n} closed shape${n > 1 ? "s" : ""}. Next:`),
+      el("button", { class: "btn primary", id: "nb-extrude", title: "Pull the shapes up into 3D (E)", onclick: go(() => extrudeCmd("extrude", null, { sketch: id })) }, el("span", { html: ICON.extrude }), "Extrude"),
+      onBody ? el("button", { class: "btn", id: "nb-cut", title: "Cut the shapes into the body", onclick: go(() => extrudeCmd("extrude", null, { sketch: id, cut: true })) }, el("span", { html: ICON.extrude }), "Cut in") : null,
+      el("button", { class: "btn", id: "nb-revolve", title: "Spin the shapes round an axis (a vase, a wheel)", onclick: go(() => extrudeCmd("revolve", null, { sketch: id })) }, el("span", { html: ICON.revolve }), "Revolve"),
+      el("button", { class: "btn", id: "nb-edit", title: "Go back into the sketch", onclick: go(() => app.enterSketch(id)) }, "Edit sketch"),
+      el("button", { class: "xbtn", id: "nb-close", title: "Close", "aria-label": "Close", onclick: hideNext }, "×"));
+    vpEl.append(nextBar);
+    // it goes when something else starts
+    const t0 = Date.now();
+    const watch = setInterval(() => { if (!nextBar || app.command || app.sketcher.active || store.doc !== lastSketch.doc && Date.now() - t0 > 400 || Date.now() - t0 > 60000) { clearInterval(watch); hideNext(); } }, 300);
+  }
+  // join loose ends that nearly touch (closer than 1% of the sketch's size, 0.3 to 1.5 mm)
+  function healGaps(id) {
+    const sk = findSketch(store.doc, id);
+    if (!sk || !sk.pts || !sk.ents) return 0;
+    const deg = new Map();
+    const bump = (pid) => deg.set(pid, (deg.get(pid) || 0) + 1);
+    for (const e of sk.ents) {
+      if (e.cons || e.proj) continue;
+      if (e.t === "line" || e.t === "arc") { bump(e.a); bump(e.b); }
+      else if (e.t === "spline" && !e.closed && e.pts && e.pts.length > 1) { bump(e.pts[0]); bump(e.pts[e.pts.length - 1]); }
+    }
+    const loose = [...deg].filter(([, d]) => d === 1).map(([pid]) => sk.pts.find((q) => q.id === pid)).filter(Boolean);
+    if (loose.length < 2) return 0;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of sk.pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+    const tol = Math.min(1.5, Math.max(0.3, Math.hypot(x1 - x0, y1 - y0) * 0.01));
+    const pairs = [], used = new Set();
+    const cand = [];
+    for (let i = 0; i < loose.length; i++) for (let j = i + 1; j < loose.length; j++) { const d = Math.hypot(loose[i].x - loose[j].x, loose[i].y - loose[j].y); if (d < tol) cand.push([d, loose[i].id, loose[j].id]); }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const [, a, b] of cand) if (!used.has(a) && !used.has(b)) { used.add(a); used.add(b); pairs.push([a, b]); }
+    if (!pairs.length) return 0;
+    store.update((doc) => {
+      const s2 = findSketch(doc, id);
+      for (const [keep, drop] of pairs) {
+        const P = s2.pts.find((q) => q.id === keep), Q = s2.pts.find((q) => q.id === drop);
+        if (P && Q) { P.x = (P.x + Q.x) / 2; P.y = (P.y + Q.y) / 2; }
+        const swap = (o) => { if (Array.isArray(o)) return o.map(swap); if (o && typeof o === "object") { for (const k of Object.keys(o)) o[k] = o[k] === drop ? keep : swap(o[k]); return o; } return o; };
+        swap(s2.ents); if (s2.cons) swap(s2.cons); if (s2.dims) swap(s2.dims);
+        s2.pts = s2.pts.filter((q) => q.id !== drop);
+        if (s2.cons) s2.cons = s2.cons.filter((c) => !(c.p1 && c.p1 === c.p2) && !(c.t === "coincident" && (c.a === c.b)));
+        s2.ents = s2.ents.filter((e) => !(e.t === "line" && e.a === e.b));
+      }
+    }, "Close small gaps");
+    return pairs.length;
+  }
   function extrudeCmd(kind = "extrude", editing = null, opts = {}) {
+    hideNext();
+    // the sketch just finished, when nothing else is picked: its shapes start picked
+    if (!editing && !opts.sketch && !opts.region && !app.selFace && lastSketch && lastSketch.doc === store.doc && findSketch(store.doc, lastSketch.id)) opts = { ...opts, sketch: lastSketch.id };
     // a new extrude starts at 0, like Fusion 360: picking a profile only highlights it; the
     // body appears once the arrow is dragged or a distance typed
     const big = app.mode === "beginner"; // Beginner: starts pulled up 10 mm, with a big arrow (easier to see and grab)
     // a flat face clicked before Extrude (E): pushed or pulled straight away
     const preFace = !editing && kind === "extrude" && !opts.sketch && !opts.region ? takeSelFace() : null;
-    const st = { kind, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
+    const st = { kind, profiles: new Map(), sketchId: null, dist: kind === "extrude" && !editing && !big ? 0 : 10, mode: "one", dist2: 5, op: "auto", angle: 360, axis: null, axisLine: null, pickAxis: false, path: null, pickPath: false, edges: [], fixedSegs: null, rail: null, railEdges: [], fixedRail: null, pickRail: false, railScale: true, orient: "perp", sdist: 1, taper: 0, twist: 0, tilt: 0, tiltDir: 0, chain: true, snap: false, around: null, aroundPick: false, aroundOff: 0, extent: "dist", toRef: null, pickTo: false, hoverPlane: null, hoverPlaneKey: "", editing };
     // coming straight from a sketch: show it and pick its profile when there is only one
     if (!editing && opts.sketch) {
       st.tiltOk = true;
@@ -1242,8 +1472,23 @@ export function initAdvanced(app) {
         // otherwise: when you drew one closed shape, all of its pieces (a face's outline can split it)
         const own = regionOwners(sk), groups = [...new Set(own.filter((o) => o.startsWith("u:")))];
         const drawn = groups.length === 1 ? regs.map((r, i) => [r, i]).filter(([, i]) => own[i] === groups[0]) : [];
-        const pick = opts.regionKeys ? fresh : drawn.length ? drawn : mine.length === 1 ? mine : regs.length === 1 ? [[regs[0], 0]] : [];
+        // several shapes drawn: all of them, filled the way they are drawn (a circle inside a
+        // rectangle is a hole in it, a dot inside that circle is solid again)
+        let several = [];
+        if (!drawn.length && groups.length > 1) {
+          const loops = userLoops(sk);
+          const depth = (pt) => loops.reduce((n, L) => n + ((L.poly && pointInPoly(pt, L.poly)) ? 1 : 0), 0);
+          several = regs.map((r, i) => [r, i]).filter(([r, i]) => own[i].startsWith("u:") && !r.text && depth(r.pt) % 2 === 1);
+        }
+        const pick = opts.regionKeys ? fresh : drawn.length ? drawn : several.length ? several : mine.length === 1 ? mine : regs.length === 1 ? [[regs[0], 0]] : [];
+        // "Cut into the body" (from the next-step bar): straight in, as a cut
+        if (opts.cut && pick.length) {
+          if (sk.onBody) { st.dist = -5; st.op = "auto"; }
+          else { st.op = "cut"; st.mode = "sym"; st.dist = 20; }
+        }
         for (const [r, i] of pick) st.profiles.set(profileKey(sk.id, i), { index: i, ref: { key: r.key, pt: r.pt } });
+        // picked for you: the first profile you click replaces them (rather than dropping one)
+        st.autoPicked = pick.length > 0 && !opts.regionKeys;
         scene.state.forceSketch = sk.id;
         scene.syncSketches(store.view);
         if (!regs.length) app.toast("That sketch has no closed shapes to extrude yet.");
@@ -1262,7 +1507,7 @@ export function initAdvanced(app) {
     if (editing) {
       const b = findBody(store.doc, editing.body);
       const node = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).tool : b.node;
-      Object.assign(st, { sketchId: node.sketch, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 });
+      Object.assign(st, { sketchId: node.sketch, dist: node.dist ?? 10, mode: node.mode || "one", dist2: node.dist2 ?? 5, angle: node.angle ?? 360, axis: node.axis || null, path: node.path || null, orient: node.orient || "perp", sdist: kind === "sweep" && node.dist != null ? node.dist : 1, taper: node.taper ?? 0, twist: node.twist ?? 0, tilt: node.tilt ?? 0, tiltDir: node.tiltDir ?? 0, chain: node.chain !== false, fixedSegs: kind === "sweep" && !node.path && node.edgeSegs ? node.edgeSegs : null, rail: node.rail || null, fixedRail: node.railEdgeSegs || null, railScale: node.railScale !== false, snap: !!node.snap, aroundOff: node.aroundOff ?? 0 });
       st.op = editing.mod ? b.node.mods.find((m) => m.id === editing.mod).op : "new";
       const sk = findSk(store.doc, st.sketchId);
       if (sk) {
@@ -1276,8 +1521,9 @@ export function initAdvanced(app) {
       scene.state.forceSketch = st.sketchId;
       scene.syncSketches(store.view);
     }
-    let hoverKey = null;
+    let hoverKey = null, hoverSet = null;
     let arrowDrag = null;
+    const groupKeys = (r) => { const sk = findSk(store.doc, r.sketch); return (sk ? shapeGroup(sk, r.index) : [r.index]).map((j) => profileKey(r.sketch, j)); };
     const def = {
       title: (editing ? "Edit " : "") + KIND_NAME[kind],
       // (what's picked: its total area, for the checks)
@@ -1368,7 +1614,19 @@ export function initAdvanced(app) {
           else body.append(row("Direction", seg([["one", "One side"], ["sym", "Symmetric"], ["two", "Two sides"]], st.mode, (v) => { st.mode = v; refresh(); }, "ex-mode")));
           const dl = st.mode === "sym" ? "Total distance" : st.mode === "two" ? "Side 1" : "Distance";
           body.append(row(dl, (def.distInput = app.numField({ value: st.dist, id: "ex-dist", step: 1, live: true, onCommit: (v) => { st.dist = v; const was = st.extent === "to"; st.extent = "dist"; st.toRef = null; refresh(was); } })), "ex-dist"));
+          if (st.mode === "sym" && st.extent !== "to") body.append(el("div", { class: "hint", id: "ex-symhint", style: { padding: 0 } }, symHint()));
           if (st.mode === "two") body.append(row("Side 2", app.numField({ value: st.dist2, id: "ex-dist2", min: 0, step: 1, live: true, onCommit: (v) => { st.dist2 = v; refresh(false); } }), "ex-dist2"));
+          // at an angle: taper the sides, or lean the whole extrusion over
+          if (kind === "extrude") {
+            body.append(el("div", { class: "subhead" }, "Angle"));
+            body.append(row("Taper angle", app.numField({ value: st.taper || 0, id: "ex-taper", min: -60, max: 60, step: 1, angle: true, unit: "°", live: true, onCommit: (v) => { st.taper = Math.max(-60, Math.min(60, v)); refresh(false); } }), "ex-taper"));
+            body.append(row("Tilt", app.numField({ value: st.tilt || 0, id: "ex-tilt", min: -75, max: 75, step: 5, angle: true, unit: "°", live: true, onCommit: (v) => { st.tilt = Math.max(-75, Math.min(75, v)); refresh(false); } }), "ex-tilt"));
+            // (always shown, so typing a tilt never rebuilds the panel under the cursor)
+            const dirs = [[0, "→ X"], [90, "↑ Y"], [180, "← −X"], [270, "↓ −Y"]];
+            body.append(row("Lean toward", seg(dirs.map(([v, l]) => [String(v), l]), dirs.some(([v]) => v === st.tiltDir) ? String(st.tiltDir) : null, (v) => { st.tiltDir = +v; refresh(); }, "ex-tiltdir")));
+            body.append(row("…or angle", app.numField({ value: st.tiltDir || 0, id: "ex-tiltdir-n", min: -360, max: 360, step: 15, angle: true, unit: "°", live: true, onCommit: (v) => { st.tiltDir = ((v % 360) + 360) % 360; refresh(false); } }), "ex-tiltdir-n"));
+            body.append(el("div", { class: "hint", id: "ex-anglehint", style: { padding: 0 } }, "Taper leans the sides: positive narrows the shape as it goes (like a mold's draft), negative widens it. Tilt leans the whole extrusion over toward a direction of the sketch (X, Y), keeping its height. Both work with Symmetric and Two sides, and with Cut."));
+          }
         }
         if (!editing || editing.mod) {
           const ops = editing ? [["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]] : [["auto", "Automatic"], ["new", "New body"], ["join", "Join"], ["cut", "Cut"], ["intersect", "Intersect"]];
@@ -1410,6 +1668,7 @@ export function initAdvanced(app) {
           if (overArrow(e)) { vp.canvas.style.cursor = "grab"; return; }
           const hits = visibleRegionHits(e);
           const k = hits.length ? profileKey(hits[0].object.userData.region.sketch, hits[0].object.userData.region.index) : null;
+          const hg = hits.length ? groupKeys(hits[0].object.userData.region) : null;
           // no sketch profile here: a flat face of a body can be pushed or pulled directly (also
           // with something picked already: a click picks that face instead, or adds it when it's
           // on the same body and plane); "To object" picks the face or plane to extrude up to
@@ -1421,7 +1680,7 @@ export function initAdvanced(app) {
           const hk = hp ? hp.label + hp.o.join() : "";
           if (hk !== st.hoverPlaneKey) { st.hoverPlaneKey = hk; st.hoverPlane = hp; drawArrow(); }
           vp.canvas.style.cursor = hf && onPicked(hf) ? "grab" : k || hf || st.hoverPlane ? "pointer" : "default";
-          if (k !== hoverKey) { hoverKey = k; scene.highlightRegions(new Set(st.profiles.keys()), hoverKey); }
+          if (k !== hoverKey) { hoverKey = k; hoverSet = hg && hg.length > 1 ? new Set(hg) : null; scene.highlightRegions(new Set(st.profiles.keys()), hoverSet || hoverKey); }
         },
         dblclick(e) {
           if (st.pickAxis || st.pickPath) return;
@@ -1521,17 +1780,20 @@ export function initAdvanced(app) {
           }
           const r = hits[0].object.userData.region;
           const k = profileKey(r.sketch, r.index);
+          if (st.autoPicked) { st.autoPicked = false; st.profiles.clear(); }
           if (st.sketchId && st.sketchId !== r.sketch) { st.profiles.clear(); st.axis = null; st.axisLine = null; }
           st.sketchId = r.sketch;
           // a click picks (or drops) just the piece under the pointer, as before; a double-click takes
           // every piece of that drawn shape (handy when a face's outline splits a shape into parts)
           const skc = findSk(store.doc, r.sketch), regsC = skc ? regionsFor(skc) : [];
-          const group = [r.index];
+          // the whole shape you drew, even where a projected face outline (or a construction
+          // line) splits it into pieces: like Fusion 360, a click picks what you drew
+          const group = skc ? shapeGroup(skc, r.index) : [r.index];
           // Extrude: press on a profile and drag to pull it straight away (a click on a picked
           // one drops it)
           if (kind === "extrude" && !editing) {
-            if (st.profiles.has(k)) { startPress(e, { toggle: k }); return true; }
-            if (regsC[r.index]) st.profiles.set(k, { index: r.index, ref: { key: regsC[r.index].key, pt: regsC[r.index].pt } });
+            if (st.profiles.has(k)) { startPress(e, { toggle: group.map((j) => profileKey(r.sketch, j)) }); return true; }
+            for (const j of group) if (regsC[j]) st.profiles.set(profileKey(r.sketch, j), { index: j, ref: { key: regsC[j].key, pt: regsC[j].pt } });
             scene.state.forceSketch = st.sketchId;
             refresh();
             startPress(e, {});
@@ -1557,7 +1819,8 @@ export function initAdvanced(app) {
           let s = arrowDrag.v0 + arrowDrag.f(e);
           const g = app.gridStep() || 0.1;
           s = round(s, g >= 1 ? 1 : g);
-          if (st.mode === "sym") s = Math.abs(s) * 2;
+          // symmetric: the arrow is half the total; pulled into the body it goes negative and cuts
+          if (st.mode === "sym") s = s * 2;
           st.extent = "dist"; st.toRef = null;
           st.dist = s || (st.dist > 0 ? g : -g);
           def.distInput && def.distInput.setValue(st.dist);
@@ -1568,7 +1831,7 @@ export function initAdvanced(app) {
           arrowDrag = null;
           // a click (no drag) on a face already picked: drop it
           if (a && a.toggle && !a.moved) {
-            st.profiles.delete(a.toggle);
+            for (const tk of [].concat(a.toggle)) st.profiles.delete(tk);
             if (!st.profiles.size) { st.sketchId = null; scene.state.forceSketch = null; }
             refresh();
           }
@@ -1722,6 +1985,7 @@ export function initAdvanced(app) {
       const hits = visibleRegionHits(e);
       return hits.length ? null : h;
     }
+    function symHint() { return `Half of it each way from the sketch (${showLen(Math.abs(st.dist) / 2, 2)} ${getUnit()} on each side). A negative total, or the arrow dragged into the body, cuts.`; }
     function opHint() {
       if (!st.profiles.size) return "";
       return "Will " + { new: "create a new body", join: "join the body it touches", cut: "cut the bodies it passes through", intersect: "keep only the overlap" }[resolvedOp(store.doc, st)] + ".";
@@ -1730,7 +1994,9 @@ export function initAdvanced(app) {
       if (rerender) def.render();
       const h = document.getElementById("ex-hint");
       if (h) h.textContent = opHint();
-      scene.highlightRegions(new Set(st.profiles.keys()), hoverKey);
+      const sh = document.getElementById("ex-symhint");
+      if (sh) sh.textContent = symHint();
+      scene.highlightRegions(new Set(st.profiles.keys()), hoverSet || hoverKey);
       drawArrow();
       schedulePreview(def);
       app.status();
@@ -1828,7 +2094,9 @@ export function initAdvanced(app) {
   // Like Fusion 360: Fillet or Chamfer type, several selection sets each with its own size,
   // constant / chord-length / variable radius, edges or whole faces, and tangent chain.
   function edgeCmd(kind, editing = null) {
-    const st = { kind, sets: [], active: 0, chain: true, editing };
+    // Smart (on unless turned off, remembered): every edge gets the biggest size that fits
+    let smartPref = true; try { smartPref = localStorage.getItem("jumpstart3d.smartround") !== "0"; } catch (e) {}
+    const st = { kind, sets: [], active: 0, chain: true, editing, smart: smartPref };
     const newSet = (value) => ({ items: [], keep: null, value, value2: value, rt: "const", ct: "equal", ang: 45, flip: false, pts: [], sel: -1 });
     if (editing) {
       const b = findBody(store.doc, editing.body);
@@ -1838,6 +2106,7 @@ export function initAdvanced(app) {
       st.sets = sets.map((x) => ({ items: [], keep: x.edges || [], value: x.r, value2: x.r2 ?? x.r, rt: x.rt || "const", ct: x.ct || "equal", ang: x.ang ?? 45, flip: !!x.flip, sel: -1,
         pts: (x.pts || []).map((q) => ({ w: new THREE.Vector3(...q.p).applyMatrix4(M), r: q.r, body: b.id })) }));
       st.chain = m.chain !== false;
+      st.smart = !!m.smart;
       st.lockedBody = b.id;
     } else st.sets = [newSet(kind === "fillet" ? 2 : 1)];
     const cur = () => st.sets[Math.min(st.active, st.sets.length - 1)];
@@ -1865,7 +2134,7 @@ export function initAdvanced(app) {
           }
         }
         const modOf = (sets) => {
-          const m = { t: st.kind, edges: sets[0].edges, chain: st.chain ? undefined : false };
+          const m = { t: st.kind, edges: sets[0].edges, chain: st.chain ? undefined : false, ...(st.smart ? { smart: true } : {}) };
           if (st.kind === "fillet") m.r = sets[0].r; else m.d = sets[0].r;
           if (sets.length > 1 || sets[0].rt || sets[0].ct) m.sets = sets;
           return m;
@@ -1910,6 +2179,16 @@ export function initAdvanced(app) {
         list.append(el("button", { class: "btn add-set", id: "ed-addset", title: "Add a selection set with its own size", onclick: () => { st.sets.push(newSet(cur().value)); st.active = st.sets.length - 1; refresh(); } }, "+ Add set"));
         body.append(list);
         // every edge of one shape at once (handy in Beginner: round a whole box)
+        // Smart: no edge makes the whole thing fail; each takes the biggest size that fits
+        body.append(el("label", { class: "check", title: "On: if an edge can't take this size, it gets the biggest size that fits (or stays sharp), and the others are still rounded. A note says which edges changed. Off: all edges must take the size, or nothing is made." }, el("input", { type: "checkbox", id: "ed-smart", checked: st.smart, onchange: (e) => { st.smart = e.target.checked; try { localStorage.setItem("jumpstart3d.smartround", st.smart ? "1" : "0"); } catch (er) {} refresh(false); } }), isF() ? "Smart fillet (fit every edge)" : "Smart chamfer (fit every edge)"));
+        // smart picking: edges like the one picked, or every outside / inside corner of the shape
+        if (!editing) {
+          body.append(el("div", { class: "subhead" }, "Smart pick"));
+          body.append(el("div", { class: "psbtns" },
+            el("button", { class: "btn", id: "ed-similar", title: "Add every edge of the shape like the last one picked: the same kind (straight, round, curved) and the same length", onclick: () => smartPick("similar") }, "Similar edges"),
+            el("button", { class: "btn", id: "ed-outer", title: "Add every outside corner of the shape (edges that stick out, like a box's)", onclick: () => smartPick("outer") }, "Outside corners"),
+            el("button", { class: "btn", id: "ed-inner", title: "Add every inside corner of the shape (edges in a corner, like where a wall meets the floor)", onclick: () => smartPick("inner") }, "Inside corners")));
+        }
         if (!editing) body.append(el("button", { class: "btn", id: "ed-all", title: "Pick every edge of the selected shape (or the shape of the edges already picked)", onclick: () => allEdges() }, isF() ? "Round all edges of the shape" : "Chamfer all edges of the shape"));
         const s = cur();
         if (isF()) {
@@ -1988,6 +2267,67 @@ export function initAdvanced(app) {
         },
       },
     };
+    // ---- smart picking (v3.0.7). An edge is an outside corner when the material is on the far side
+    // of both faces from each other: stepping from the edge onto one face moves against the other
+    // face's outward normal. Worked out from the shown mesh, so it works on any face shapes.
+    function edgeKind(base, ei) {
+      const d = base.data, V = d.vertices, T = d.triangles;
+      const inf = d.edgeInfo[ei]; if (!inf) return null;
+      const faces = [];
+      (d.faceEdges || []).forEach((list, fi) => { if (list && list.includes(ei)) faces.push(fi); });
+      if (faces.length !== 2) return null;
+      const m = inf.m, tan = Vec3n([inf.b[0] - inf.a[0], inf.b[1] - inf.a[1], inf.b[2] - inf.a[2]]);
+      const near = (fi) => {
+        const [s0, c] = d.faceGroups[fi]; let best = null, bd = Infinity;
+        for (let k = s0; k < s0 + c; k += 3) {
+          const i = T[k] * 3, j = T[k + 1] * 3, l = T[k + 2] * 3;
+          const cx = (V[i] + V[j] + V[l]) / 3, cy = (V[i + 1] + V[j + 1] + V[l + 1]) / 3, cz = (V[i + 2] + V[j + 2] + V[l + 2]) / 3;
+          const dd = (cx - m[0]) ** 2 + (cy - m[1]) ** 2 + (cz - m[2]) ** 2;
+          if (dd < bd) {
+            const ux = V[j] - V[i], uy = V[j + 1] - V[i + 1], uz = V[j + 2] - V[i + 2], wx = V[l] - V[i], wy = V[l + 1] - V[i + 1], wz = V[l + 2] - V[i + 2];
+            const n = Vec3n([uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx]);
+            if (!n) continue;
+            bd = dd; best = { c: [cx, cy, cz], n };
+          }
+        }
+        return best;
+      };
+      const A = near(faces[0]), B = near(faces[1]);
+      if (!A || !B) return null;
+      // onto face A, square to the edge
+      let into = [A.c[0] - m[0], A.c[1] - m[1], A.c[2] - m[2]];
+      if (tan) { const k = into[0] * tan[0] + into[1] * tan[1] + into[2] * tan[2]; into = [into[0] - k * tan[0], into[1] - k * tan[1], into[2] - k * tan[2]]; }
+      const dot = into[0] * B.n[0] + into[1] * B.n[1] + into[2] * B.n[2];
+      return Math.abs(dot) < 1e-9 ? null : dot < 0 ? "outer" : "inner";
+    }
+    function Vec3n(v) { const l = Math.hypot(v[0], v[1], v[2]); return l > 1e-12 ? [v[0] / l, v[1] / l, v[2] / l] : null; }
+    function edgeLen(base, ei) {
+      const pts = edgeWorldPts(base, ei); let L = 0;
+      for (let k = 1; k < pts.length; k++) L += pts[k].distanceTo(pts[k - 1]);
+      return L;
+    }
+    function smartPick(how) {
+      const usable = (b) => b && !b.hole && !b.locked && !b.hidden;
+      const s = cur();
+      const last = s.items[s.items.length - 1];
+      let id = (last && last.body) || st.lockedBody || app.sel.find((x) => usable(findBody(store.doc, x)));
+      if (!id) { const all = store.doc.bodies.filter(usable); if (all.length === 1) id = all[0].id; }
+      const base = id && baseOf(id);
+      if (!base) { app.toast("Click a shape first (or one of its edges), then use this button."); return; }
+      if (how === "similar" && !last) { app.toast("Pick one edge first: Similar edges adds every edge like it."); return; }
+      const d = base.data, ref = how === "similar" ? { t: d.edgeInfo[last.edge] && d.edgeInfo[last.edge].t, L: edgeLen(base, last.edge) } : null;
+      let added = 0;
+      d.edgeGroups.forEach(([, c], ei) => {
+        if (!(c > 0) || s.items.some((x) => x.body === id && x.edge === ei)) return;
+        if (st.sets.some((o) => o !== s && o.items.some((x) => x.body === id && x.edge === ei))) return;
+        let ok;
+        if (how === "similar") { const inf = d.edgeInfo[ei]; ok = inf && inf.t === ref.t && Math.abs(edgeLen(base, ei) - ref.L) <= Math.max(0.05, ref.L * 0.02); }
+        else ok = edgeKind(base, ei) === how;
+        if (ok) { s.items.push({ body: id, edge: ei, info: d.edgeInfo[ei], pts: edgeWorldPts(base, ei) }); added++; }
+      });
+      app.toast(added ? `Added ${added} edge${added === 1 ? "" : "s"}.` : how === "similar" ? "No other edges like that one." : `This shape has no ${how === "outer" ? "outside" : "inside"} corners to add.`);
+      refresh();
+    }
     function allEdges() {
       const usable = (b) => b && !b.hole && !b.locked && !b.hidden;
       const s = cur();
@@ -3245,7 +3585,7 @@ export function initAdvanced(app) {
   }
   async function insertFile(kind = "any") {
     const MODELS = ".stl,.3mf,.step,.stp,.zip,model/stl,model/3mf,application/sla,application/zip";
-    const accept = kind === "svg" ? ".svg,image/svg+xml" : kind === "dxf" ? ".dxf" : kind === "image" ? "image/png,image/jpeg,image/webp,image/gif,image/bmp" : kind === "model" ? MODELS : ".svg,.dxf,image/png,image/jpeg,image/webp,image/gif," + MODELS;
+    const accept = kind === "svg" ? ".svg,image/svg+xml" : kind === "dxf" ? ".dxf" : kind === "svgdxf" ? ".svg,image/svg+xml,.dxf" : kind === "image" ? "image/png,image/jpeg,image/webp,image/gif,image/bmp" : kind === "model" ? MODELS : ".svg,.dxf,image/png,image/jpeg,image/webp,image/gif," + MODELS;
     const f = await pickFile(accept);
     if (!f) return;
     const ext = (f.name.split(".").pop() || "").toLowerCase();
@@ -3253,16 +3593,27 @@ export function initAdvanced(app) {
     const type = ext === "svg" ? "svg" : ext === "dxf" ? "dxf" : /^image\//.test(f.type) ? "image" : null;
     if (!type) { app.toast("Pick an SVG, DXF or picture file.", "err"); return; }
     try {
-      if (type === "image") {
-        const img = await loadImage(f);
-        if (sketcher.active) insertImageCmd(img, f.name);
-        else imageOnFaceCmd(img, f.name); // pick a face of a body (or the workplane) for it
-      } else {
+      // the item to place: a picture, or SVG / DXF curves
+      let item;
+      if (type === "image") item = { kind: "image", img: await loadImage(f), name: f.name };
+      else {
         const text = await f.text();
         const res = type === "svg" ? { curves: parseSVG(text), skipped: 0 } : parseDXF(text);
-        ensureSketch();
-        insertCurvesCmd(res.curves, f.name, type, res.skipped);
+        if (!res.curves.length) { app.toast("No drawable lines or curves were found in that file.", "err"); return; }
+        item = { kind: "curves", curves: res.curves, skipped: res.skipped, type, name: f.name };
       }
+      // Wrap on curved face: straight to the wrap tool (on the selected face, or pick one)
+      if (kind === "svgdxf" && item.kind === "curves") { wrapCmd(item, null, selectedAnyFace()); return; }
+      // inside a sketch: it goes in that sketch
+      if (sketcher.active) { placeItem(item, null, true); return; }
+      // a flat face already selected: straight onto it
+      const sf = selectedFlatFace();
+      if (sf) { placeItem(item, sf); return; }
+      // a curved face selected: an SVG / DXF wraps round it
+      const cf = item.kind === "curves" && selectedAnyFace();
+      if (cf && cf.info && cf.info.t !== "PLANE") { wrapCmd(item, null, cf); return; }
+      // otherwise: point at a face of a body (or use the workplane)
+      onFaceCmd(item);
     } catch (e) { app.toast(e.message || "That file couldn't be read.", "err"); }
   }
   // ------------------------------------------------------------------ STL / STEP import
@@ -3371,11 +3722,23 @@ export function initAdvanced(app) {
     makeSketch(ORIGIN_PLANES.XY, null);
     app.toast("Started a sketch on the top (XY) plane for it.");
   }
-  function insertCurvesCmd(curves, name, type, skipped) {
+  function insertCurvesCmd(curves, name, type, skipped, fit = null, onFace = false) {
     const b = curvesBounds(curves);
-    const st = { w: +b.w.toFixed(3), center: true };
+    const st = { w: fit ? fit.w : +b.w.toFixed(3), center: true, cx: fit ? fit.cx : 0, cy: fit ? fit.cy : 0, ang: 0 };
+    const home = { cx: st.cx, cy: st.cy };
     const aspect = b.w > 1e-9 ? b.h / b.w : 1;
     const sketchId = sketcher.active;
+    let drag = null;
+    // where the pointer is on the sketch's plane, in the sketch's own coordinates
+    const onPlane = (e) => {
+      const sk = findSketch(store.doc, sketchId);
+      if (!sk) return null;
+      const M = planeMatrix(sk.plane), n = new THREE.Vector3(...sk.plane.n).normalize();
+      const p = vp.rayPlane(e, new THREE.Plane().setFromNormalAndCoplanarPoint(n, new THREE.Vector3(...sk.plane.o)));
+      if (!p) return null;
+      const q = p.applyMatrix4(M.clone().invert());
+      return [q.x, q.y];
+    };
     const def = {
       title: "Insert " + type.toUpperCase(),
       keepSelection: true,
@@ -3386,22 +3749,56 @@ export function initAdvanced(app) {
         if (!sk) return;
         const k = b.w > 1e-9 ? st.w / b.w : 1;
         const ox = st.center ? -(b.x0 + b.x1) / 2 : 0, oy = st.center ? -(b.y0 + b.y1) / 2 : 0;
-        const T = (q) => [(q[0] + ox) * k, (q[1] + oy) * k];
+        const cx = st.center ? st.cx : 0, cy = st.center ? st.cy : 0;
+        const a = (st.ang * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+        const T = (q) => { const x = (q[0] + ox) * k, y = (q[1] + oy) * k; return [x * ca - y * sa + cx, x * sa + y * ca + cy]; };
         const mapped = curves.map((c) => c.t === "line" ? { t: "line", a: T(c.a), b: T(c.b) } : c.t === "circle" ? { t: "circle", c: T(c.c), r: c.r * k } : c.t === "arc" ? { t: "arc", c: T(c.c), a: T(c.a), b: T(c.b) } : { t: "spline", pts: c.pts.map(T), closed: c.closed });
         addImportedCurves(sk, mapped, Math.max(1e-5, Math.max(b.w, b.h) * k * 1e-5));
       },
       ok() { commit(def, "Insert " + type.toUpperCase()); },
-      hint: () => "Set the size, then OK. Closed outlines become profiles you can extrude.",
+      hint: () => (onFace ? "Drag the drawing to move it on the face, or type where it goes. Set the size and turn, then OK. Closed outlines become profiles: Extrude them to raise them from the face or cut them in." : "Drag the drawing to move it, or type where it goes. Set the size, then OK. Closed outlines become profiles you can extrude."),
       build(body) {
         body.append(el("div", { class: "hint", style: { padding: 0 } }, el("b", {}, name), ` · ${curves.length} curve${curves.length === 1 ? "" : "s"} · ${fmt(b.w, 2)} × ${fmt(b.h, 2)} mm as drawn`));
         if (skipped) body.append(el("div", { class: "hint", style: { padding: 0 } }, `${skipped} item${skipped > 1 ? "s" : ""} (text, blocks or hatches) were left out.`));
         const hIn = app.numField({ value: +(st.w * aspect).toFixed(3), id: "ins-h", min: 0.001, step: 1, onCommit: (v) => { st.w = aspect > 1e-9 ? v / aspect : v; wIn.setValue(+st.w.toFixed(3)); refresh(false); } });
         const wIn = app.numField({ value: st.w, id: "ins-w", min: 0.001, step: 1, onCommit: (v) => { st.w = v; hIn.setValue(+(v * aspect).toFixed(3)); refresh(false); } });
         body.append(row("Width", wIn, "ins-w"), row("Height", hIn, "ins-h"));
-        body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "ins-center", checked: st.center, onchange: (e) => { st.center = e.target.checked; refresh(false); } }), "Center on the sketch origin"));
+        body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "ins-center", checked: st.center, onchange: (e) => { st.center = e.target.checked; if (!st.center) { st.cx = 0; st.cy = 0; } refresh(); } }), st.center ? "Placed by its middle" : (onFace ? "Center on the face" : "Center on the sketch origin")));
+        if (st.center) {
+          const r3 = el("div", { class: "row3" });
+          r3.append(el("label", {}, "Across (X)", app.numField({ value: +st.cx.toFixed(3), id: "ins-x", step: 1, onCommit: (v) => { st.cx = v; refresh(false); } })));
+          r3.append(el("label", {}, "Up (Y)", app.numField({ value: +st.cy.toFixed(3), id: "ins-y", step: 1, onCommit: (v) => { st.cy = v; refresh(false); } })));
+          r3.append(el("label", {}, "Turn °", app.numField({ value: st.ang, id: "ins-ang", step: 15, angle: true, onCommit: (v) => { st.ang = v; refresh(false); } })));
+          body.append(r3);
+          const nudge = (dx, dy) => { const g = app.gridStep() || 1; st.cx = +(st.cx + dx * g).toFixed(4); st.cy = +(st.cy + dy * g).toFixed(4); refresh(); };
+          body.append(el("div", { class: "psbtns", id: "ins-nudge" },
+            el("button", { class: "btn", title: "Move left one grid step", onclick: () => nudge(-1, 0) }, "◀"), el("button", { class: "btn", title: "Move right", onclick: () => nudge(1, 0) }, "▶"),
+            el("button", { class: "btn", title: "Move up", onclick: () => nudge(0, 1) }, "▲"), el("button", { class: "btn", title: "Move down", onclick: () => nudge(0, -1) }, "▼"),
+            el("button", { class: "btn", title: "Turn 90°", onclick: () => { st.ang = (st.ang + 90) % 360; refresh(); } }, "⟳ 90°"),
+            el("button", { class: "btn", id: "ins-home", title: onFace ? "Back to the middle of the face" : "Back to the start", onclick: () => { st.cx = home.cx; st.cy = home.cy; refresh(); } }, onFace ? "Re-center" : "Reset")));
+        }
       },
       start() { refresh(); },
-      handler: { down: () => false, hover() {} },
+      handler: {
+        hover(e) { vp.canvas.style.cursor = st.center && onPlane(e) ? "move" : "default"; },
+        down(e) {
+          if (!st.center) return false;
+          const q = onPlane(e);
+          if (!q) return false;
+          drag = { q, cx: st.cx, cy: st.cy };
+          return true;
+        },
+        move(e) {
+          if (!drag) return;
+          const q = onPlane(e);
+          if (!q) return;
+          const g = app.gridStep();
+          const sn = (v) => (g > 0 ? Math.round(v / g) * g : v);
+          st.cx = +(drag.cx + sn(q[0] - drag.q[0])).toFixed(4); st.cy = +(drag.cy + sn(q[1] - drag.q[1])).toFixed(4);
+          schedulePreview(def);
+        },
+        up() { if (drag) { drag = null; def.render(); } },
+      },
     };
     function refresh(rerender = true) { if (rerender) def.render(); schedulePreview(def); }
     openCmd(def);
@@ -3414,54 +3811,203 @@ export function initAdvanced(app) {
   // Image on a face: point at a flat face of a body (or the workplane) and click; a sketch is
   // made on that face with the picture on it, sized to the face, ready to trace over by hand or
   // with Auto trace, then extrude, emboss or cut.
-  function imageOnFaceCmd(img, name) {
+  // the face selected with the Select tool, if it is flat, as a face pick
+  function selectedFlatFace() {
+    const sf = app.selFace;
+    if (!sf || sf.doc !== store.doc) return null;
+    const base = baseOf(sf.body);
+    const info = base && base.data && base.data.faceInfo && base.data.faceInfo[sf.face];
+    if (!info || info.t !== "PLANE") return null;
+    return { body: sf.body, face: sf.face, base, info, point: sf.point };
+  }
+  function selectedAnyFace() {
+    const sf = app.selFace;
+    if (!sf || sf.doc !== store.doc) return null;
+    const base = baseOf(sf.body);
+    const info = base && base.data && base.data.faceInfo && base.data.faceInfo[sf.face];
+    if (!info) return null;
+    const nW = sf.normal ? sf.normal.clone() : null;
+    return { body: sf.body, face: sf.face, base, info, point: sf.point, normal: nW };
+  }
+  // put a picture or SVG / DXF curves on a flat face (or the workplane, or the open sketch): a
+  // sketch is made on the face and the item is sized to fit it, centred on it
+  function placeItem(item, f, inSketch = false) {
+    let fit = null;
+    if (!inSketch) {
+      clearOv();
+      if (app.command) closeCmd(false);
+      if (f) {
+        makeSketch(planeFromFace(f), f);
+        const sk = findSketch(store.doc, sketcher.active);
+        if (sk && sk.pts.length) {
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const q of sk.pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+          let aspect = 1;
+          if (item.kind === "image") aspect = item.img.h / item.img.w;
+          else { const b = curvesBounds(item.curves); aspect = b.w > 1e-9 ? b.h / b.w : 1; }
+          const w = Math.min((x1 - x0) * 0.8, ((y1 - y0) * 0.8) / Math.max(aspect, 1e-6));
+          if (w > 0.01) fit = { w: +w.toFixed(3), cx: +((x0 + x1) / 2).toFixed(4), cy: +((y0 + y1) / 2).toFixed(4) };
+        }
+      } else makeSketch(ORIGIN_PLANES.XY, null);
+    }
+    if (item.kind === "image") insertImageCmd(item.img, item.name, inSketch ? undefined : { fit, onFace: !!f });
+    else insertCurvesCmd(item.curves, item.name, item.type, item.skipped, fit, !!f);
+  }
+  // Insert on a face: point at a flat face of a body (or the workplane) and click; a sketch is
+  // made on that face with the picture, SVG or DXF on it, sized to the face. Pictures are traced
+  // (by hand or Auto trace); SVG and DXF outlines are profiles ready to extrude, emboss or cut.
+  function onFaceCmd(item) {
     let hover = null;
+    const canWrap = item.kind === "curves";
+    const what = item.kind === "image" ? "picture" : item.type.toUpperCase() + " drawing";
     const def = {
-      title: "Picture on a face",
+      title: item.kind === "image" ? "Picture on a face" : item.type.toUpperCase() + " on a face",
       valid: () => false,
-      hint: () => "Click a flat face of a body to put the picture on it, or click the ground for the workplane.",
+      hint: () => item.kind === "curves" ? `Click a face of a body: on a flat face the ${what} goes in a sketch; on a curved face (a cylinder, cone, sphere or fillet) it wraps round the surface. Or click the ground for the workplane.` : `Click a flat face of a body to put the ${what} on it, or click the ground for the workplane.`,
       build(body) {
-        body.append(el("div", { class: "hint", style: { padding: 0 } }, el("b", {}, name), ` · ${img.w} × ${img.h} px`));
-        body.append(el("div", { class: "hint", style: { padding: "4px 0" } }, "Point at a flat face: it lights up. The picture is sized to fit the face. After placing it you can trace it on the face."));
-        body.append(el("button", { class: "btn", id: "imf-xy", style: { width: "100%" }, onclick: () => place(null) }, "Use the workplane (XY) instead"));
+        body.append(el("div", { class: "hint", style: { padding: 0 } }, el("b", {}, item.name), item.kind === "image" ? ` · ${item.img.w} × ${item.img.h} px` : ` · ${item.curves.length} curve${item.curves.length === 1 ? "" : "s"}`));
+        body.append(el("div", { class: "hint", style: { padding: "4px 0" } }, item.kind === "image" ? "Point at a flat face: it lights up. The picture is sized to fit the face. After placing it you can trace it on the face." : "Point at a flat face: it lights up. The drawing is sized to fit the face and centred on it; then extrude its outlines to raise or cut them into the face. Tip: select a face first, then Insert, to skip this step."));
+        body.append(el("button", { class: "btn", id: "imf-xy", style: { width: "100%" }, onclick: () => placeItem(item, null) }, "Use the workplane (XY) instead"));
       },
       start() { scene.syncSketches(store.view); },
       handler: {
         hover(e) {
           const f = pickBaseFace(e, (b) => !b.hole);
-          const ok = f && f.info && f.info.t === "PLANE" ? f : null;
+          const flat = f && f.info && f.info.t === "PLANE";
+          const ok = flat || (f && f.info && canWrap) ? f : null;
           const k = ok ? ok.body + "#" + ok.face : null;
-          if (k !== (hover && hover.body + "#" + hover.face)) { hover = ok; clearOv(); if (ok) drawFace(ok.base, ok.face, 0xe8a317); vp.request(); }
+          if (k !== (hover && hover.body + "#" + hover.face)) { hover = ok; clearOv(); if (ok) drawFace(ok.base, ok.face, flat ? 0xe8a317 : 0x2fa36b); vp.request(); }
           vp.canvas.style.cursor = ok ? "copy" : "default";
         },
         down(e) {
           const f = pickBaseFace(e, (b) => !b.hole);
-          if (f && f.info && f.info.t === "PLANE") place(f);
-          else if (!f) place(null);
-          else app.toast("Pick a flat face: pictures go on flat faces.");
+          if (f && f.info && f.info.t === "PLANE") placeItem(item, f);
+          else if (!f) placeItem(item, null);
+          else if (canWrap && f.info) { clearOv(); closeCmd(false); wrapCmd(item, null, f); }
+          else app.toast(`Pick a flat face: a ${what} goes on a flat face. (SVG and DXF drawings can also wrap round curved faces.)`);
           return true;
         },
       },
     };
-    function place(f) {
-      clearOv();
-      closeCmd(false);
-      let fit = null;
-      if (f) {
-        makeSketch(planeFromFace(f), f);
-        // the face's size in the sketch: from its outline projected into the sketch
-        const sk = findSketch(store.doc, sketcher.active);
-        if (sk && sk.pts.length) {
-          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-          for (const q of sk.pts) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
-          const aspect = img.h / img.w, w = Math.min((x1 - x0) * 0.8, ((y1 - y0) * 0.8) / aspect);
-          if (w > 0.01) fit = { w: +w.toFixed(3), cx: +((x0 + x1) / 2).toFixed(4), cy: +((y0 + y1) / 2).toFixed(4) };
-        }
-      } else makeSketch(ORIGIN_PLANES.XY, null);
-      insertImageCmd(img, name, { fit, onFace: !!f });
-    }
     openCmd(def);
   }
+  // ------------------------------------------------------------------ wrap a drawing round a curved face
+  // An SVG or DXF laid round a curved face like a label round a can (cylinders, cones, spheres,
+  // fillets, freeform): raised from it or cut in. A feature in the timeline, editable later.
+  // the drawing's closed shapes, filled the way the file draws them (a hole in an O stays a hole)
+  function artFromCurves(curves) {
+    const b = curvesBounds(curves);
+    const tmp = { id: "wrap-tmp", name: "", plane: ORIGIN_PLANES.XY, pts: [], ents: [], cons: [], dims: [] };
+    addImportedCurves(tmp, curves, Math.max(1e-5, Math.max(b.w, b.h) * 1e-5));
+    const regs = regionsFor(tmp).filter((r) => !r.text && r.poly && r.poly.length > 2);
+    const depthOf = (r) => regs.reduce((n, q) => n + (q !== r && Math.abs(q.area) > Math.abs(r.area) && pointInPoly(r.pt, q.poly) ? 1 : 0), 0);
+    const keep = regs.filter((r) => depthOf(r) % 2 === 0);
+    const R6 = (v) => (Array.isArray(v) ? v.map(R6) : typeof v === "number" ? +v.toFixed(5) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, R6(x)])) : v);
+    return { regions: keep.map((r) => R6({ outer: r.outer, holes: r.holes })), aw: +b.w.toFixed(5), ah: +b.h.toFixed(5), cx0: +((b.x0 + b.x1) / 2).toFixed(5), cy0: +((b.y0 + b.y1) / 2).toFixed(5) };
+  }
+  function wrapCmd(item, editing = null, f0 = null) {
+    const r6 = (v) => v.toArray().map((q) => (Math.abs(q) < 1e-9 ? 0 : +q.toFixed(6)));
+    const geoFromPick = (f) => {
+      const inv = f.base.m.clone().invert();
+      const pl = f.point.clone().applyMatrix4(inv);
+      const wn = (f.normal || new THREE.Vector3(0, 0, 1)).clone().normalize();
+      const nl = wn.clone().applyMatrix3(new THREE.Matrix3().setFromMatrix4(f.base.m).transpose()).normalize();
+      return { p: r6(pl), n: r6(nl) };
+    };
+    let pref = { depth: 1, mode: "raise" };
+    try { pref = { ...pref, ...JSON.parse(localStorage.getItem("jumpstart3d.wrap") || "{}") }; } catch (e) {}
+    const st = { body: null, face: -1, geo: null, art: null, name: "", w: 20, angle: 0, flip: false, ox: 0, oy: 0, depth: pref.depth, mode: pref.mode };
+    if (editing) {
+      const b = findBody(store.doc, editing.body), m = b && b.node.mods.find((x) => x.id === editing.mod);
+      if (!m) return;
+      Object.assign(st, { body: b.id, geo: { p: m.p, n: m.n }, art: { regions: m.regions, aw: m.aw, ah: m.ah, cx0: m.cx0, cy0: m.cy0 }, name: m.name || "Drawing", w: m.w, angle: m.angle || 0, flip: !!m.flip, ox: m.ox || 0, oy: m.oy || 0, depth: m.depth, mode: m.mode || "raise" });
+    } else {
+      st.art = artFromCurves(item.curves);
+      st.name = item.name || "Drawing";
+      if (!st.art.regions.length) { app.toast("That drawing has no closed shapes to wrap. Wrapping raises or cuts closed outlines.", "err"); return; }
+    }
+    const aspect = st.art.aw > 1e-9 ? st.art.ah / st.art.aw : 1;
+    // a first size that fits the face: about half its smaller side
+    function fitTo(f) {
+      const d = f.base.data, [s0, c] = d.faceGroups[f.face] || [0, 0], V = d.vertices, T = d.triangles;
+      const box = new THREE.Box3(), q = new THREE.Vector3();
+      for (let k = s0; k < s0 + c; k++) box.expandByPoint(q.set(V[T[k] * 3], V[T[k] * 3 + 1], V[T[k] * 3 + 2]).applyMatrix4(f.base.m));
+      const sz = box.getSize(new THREE.Vector3()).toArray().sort((a, b) => a - b);
+      const small = Math.max(sz[1] > 1e-6 ? Math.min(sz[1], sz[2]) : sz[2], 1);
+      const w = Math.min(small * 0.6, (small * 0.6) / Math.max(aspect, 1e-6), st.art.aw > 0 ? Math.max(st.art.aw, 5) : small);
+      st.w = +Math.max(1, w).toFixed(2);
+    }
+    function take(f) {
+      st.body = f.body; st.face = f.face; st.geo = geoFromPick(f);
+    }
+    if (f0) { take(f0); fitTo(f0); }
+    let hover = null, firstPick = !st.geo;
+    const def = {
+      title: (editing ? "Edit " : "") + "Wrap on a curved face",
+      valid: () => !!st.geo && st.w > 0 && st.depth > 0 && !!st.art && st.art.regions.length > 0,
+      canOk: () => def.valid(),
+      apply(doc) {
+        const b = findBody(doc, st.body);
+        if (!b || !st.geo) return;
+        const props = { p: st.geo.p, n: st.geo.n, regions: st.art.regions, aw: st.art.aw, ah: st.art.ah, cx0: st.art.cx0, cy0: st.art.cy0, w: st.w, angle: st.angle, flip: st.flip, ox: st.ox, oy: st.oy, depth: st.depth, mode: st.mode, name: st.name };
+        if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); if (m) Object.assign(m, props); return; }
+        b.node.mods = b.node.mods || [];
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "wrap", ...props });
+      },
+      ok() { try { localStorage.setItem("jumpstart3d.wrap", JSON.stringify({ depth: st.depth, mode: st.mode })); } catch (e) {} commit(def, (st.mode === "cut" ? "Wrap cut: " : "Wrap: ") + st.name); },
+      onDelete: editing ? () => deleteFeature(editing) : null,
+      hint: () => st.geo ? "The drawing follows the surface round and along. Click another spot on the face to move it there, or nudge it with the arrows (or type a shift). Size, turn and depth are below." : "Click a curved face (the side of a cylinder or cone, a sphere, a fillet). Flat faces work too.",
+      build(body) {
+        body.append(pickbox(!st.geo, st.geo ? el("span", {}, el("b", {}, findBody(store.doc, st.body)?.name || "Body"), " · ", st.name) : "Click a face to wrap it on", null));
+        body.append(row("Style", seg([["raise", "Raise"], ["cut", "Cut in"]], st.mode, (v) => { st.mode = v; refresh(); }, "wr-mode")));
+        const hIn = app.numField({ value: +(st.w * aspect).toFixed(2), id: "wr-h", min: 0.1, step: 1, onCommit: (v) => { st.w = aspect > 1e-9 ? v / aspect : v; wIn.setValue(+st.w.toFixed(2)); refresh(false); } });
+        const wIn = app.numField({ value: st.w, id: "wr-w", min: 0.1, step: 1, onCommit: (v) => { st.w = v; hIn.setValue(+(v * aspect).toFixed(2)); refresh(false); } });
+        const r3 = el("div", { class: "row3" });
+        r3.append(el("label", {}, "Width", wIn), el("label", {}, "Height", hIn), el("label", {}, st.mode === "cut" ? "Depth" : "Raise by", app.numField({ value: st.depth, id: "wr-depth", min: 0.05, step: 0.2, onCommit: (v) => { st.depth = v; refresh(false); } })));
+        body.append(r3);
+        const r3b = el("div", { class: "row3" });
+        r3b.append(el("label", {}, "Shift round", app.numField({ value: st.ox, id: "wr-ox", step: 1, onCommit: (v) => { st.ox = v; refresh(false); } })));
+        r3b.append(el("label", {}, "Shift along", app.numField({ value: st.oy, id: "wr-oy", step: 1, onCommit: (v) => { st.oy = v; refresh(false); } })));
+        r3b.append(el("label", {}, "Turn °", app.numField({ value: st.angle, id: "wr-ang", step: 15, angle: true, onCommit: (v) => { st.angle = v; refresh(false); } })));
+        body.append(r3b);
+        const nudge = (dx, dy) => { const g = app.gridStep() || 1; st.ox = +(st.ox + dx * g).toFixed(3); st.oy = +(st.oy + dy * g).toFixed(3); refresh(); };
+        body.append(el("div", { class: "psbtns", id: "wr-nudge" },
+          el("button", { class: "btn", title: "Move round one way", onclick: () => nudge(-1, 0) }, "◀"), el("button", { class: "btn", title: "Move round the other way", onclick: () => nudge(1, 0) }, "▶"),
+          el("button", { class: "btn", title: "Move along", onclick: () => nudge(0, 1) }, "▲"), el("button", { class: "btn", title: "Move along the other way", onclick: () => nudge(0, -1) }, "▼"),
+          el("button", { class: "btn", title: "Turn 90°", onclick: () => { st.angle = (st.angle + 90) % 360; refresh(); } }, "⟳ 90°"),
+          el("button", { class: "btn" + (st.flip ? " primary" : ""), id: "wr-flip", title: "Mirror the drawing (if it reads backwards)", onclick: () => { st.flip = !st.flip; refresh(); } }, "⇋ Mirror")));
+        body.append(el("div", { class: "hint", style: { padding: 0 } }, "Round a cylinder the drawing bends exactly with the surface; on other curved faces it is laid on in small pieces that follow the curve. For 3D printing keep lines at least 0.8 mm wide."));
+      },
+      start() { refresh(); },
+      handler: {
+        hover(e) {
+          const f = pickBaseFace(e, (b) => !b.hole && !b.locked && (!editing || b.id === st.body));
+          hover = f && f.info ? f : null;
+          draw();
+          vp.canvas.style.cursor = hover ? (st.geo && hover.body === st.body && hover.face === st.face ? "move" : "crosshair") : "default";
+        },
+        down(e) {
+          const f = pickBaseFace(e, (b) => !b.hole && !b.locked && (!editing || b.id === st.body));
+          if (!f || !f.info) return !!st.geo;
+          // another spot on the face (or another face): the drawing moves there
+          take(f);
+          if (firstPick) { fitTo(f); firstPick = false; }
+          st.ox = 0; st.oy = 0;
+          refresh();
+          return true;
+        },
+      },
+    };
+    function draw() {
+      clearOv();
+      if (hover) drawFace(hover.base, hover.face, 0x2fa36b, 0.3);
+      if (st.geo && st.body) { const base = baseOf(st.body); if (base && st.face >= 0 && base.data.faceGroups[st.face]) drawFace(base, st.face, 0x1f4fa8, 0.14); }
+      vp.request();
+    }
+    function refresh(rerender = true) { if (rerender) def.render(); draw(); schedulePreview(def); }
+    openCmd(def);
+  }
+  function imageOnFaceCmd(img, name) { onFaceCmd({ kind: "image", img, name }); }
   function pictureCmd(sketchId, fresh) {
     const sk0 = findSketch(store.doc, sketchId);
     const cur = fresh ? null : sk0 && sk0.image;
@@ -5481,11 +6027,26 @@ export function initAdvanced(app) {
   function offsetCmd(editing = null) {
     // all: bodies picked whole with a selection window: every face of each is offset (the
     // whole body grows or shrinks, a feature on each body)
-    const st = { faces: [], d: 2, body: null, all: [] };
+    // op: "join" changes the body; "new" makes a new body from the offset (the slab a face
+    // offset adds or cuts away, or a grown or shrunk copy of a whole body), the original kept
+    const st = { faces: [], d: 2, body: null, all: [], op: "join" };
     if (editing) {
       const b = findBody(store.doc, editing.body);
       const m = b.node.mods.find((x) => x.id === editing.mod);
       st.d = m.d; st.body = b.id; st.keepFaces = m.faces; st.editAll = !!m.all;
+    }
+    // a new body: a copy of the body as it is, with the offset (as a slab, for faces) on the end
+    const newBodyFrom = (doc, b, mod, label) => {
+      const node = JSON.parse(JSON.stringify(b.node));
+      node.mods = node.mods || [];
+      node.mods.push(mod);
+      const nb = { id: uid("b"), name: b.name + " " + label, seq: nextSeq(doc), color: nextColor(), hole: false, hidden: false, m: b.m.slice(), node, ...(app.previewing ? { cmdPreview: true } : {}) };
+      doc.bodies.push(nb);
+      return nb.id;
+    };
+    function opRow(body, whole) {
+      body.append(row("Result", seg([["join", "Change the body"], ["new", "New body"]], st.op, (v) => { st.op = v; refresh(); }, "of-op")));
+      if (st.op === "new") body.append(el("div", { class: "hint", style: { padding: 0 } }, whole ? "New body: a grown (or shrunk) copy of the body; the original stays as it is. Good for covers, molds, clearance shells and inner cores." : "New body: the slab between the face and its offset becomes a body of its own (pushed out: the added material; pulled in: the layer that would be cut away). The original stays as it is. Good for skins, pads, gaskets and liners."));
     }
     let hover = null, arrowDrag = null, press = null, rubber = false;
     const faceCount = (id) => { const bs = baseOf(id); return bs && bs.data ? bs.data.faceGroups.length : 0; };
@@ -5498,6 +6059,7 @@ export function initAdvanced(app) {
           for (const id of st.all) {
             const b = findBody(doc, id);
             if (!b) continue;
+            if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, all: true, faces: [] }, st.d > 0 ? "grown" : "shrunk"); continue; }
             b.node.mods = b.node.mods || [];
             b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, all: true, faces: [] });
           }
@@ -5507,6 +6069,7 @@ export function initAdvanced(app) {
         if (!b) return;
         const faces = st.faces.length ? st.faces.map((f) => (f.n ? { c: f.c, n: f.n, t: f.t } : { c: f.c, t: f.t })) : st.keepFaces;
         if (editing) { const m = b.node.mods.find((x) => x.id === editing.mod); m.d = st.d; m.faces = faces; return; }
+        if (st.op === "new") { newBodyFrom(doc, b, { id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, faces, out: "slab" }, "offset"); return; }
         b.node.mods = b.node.mods || [];
         b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "offset", d: st.d, faces });
       },
@@ -5518,11 +6081,13 @@ export function initAdvanced(app) {
           const n = st.all.reduce((s, id) => s + faceCount(id), 0);
           body.append(pickbox(true, st.editAll ? "Every face of the body" : el("span", {}, el("b", {}, n), ` faces, every face of ${st.all.length > 1 ? st.all.length + " bodies" : "the body"}`), st.all.length ? () => { st.all = []; refresh(); } : null));
           body.append(row("Distance", (def.distInput = app.numField({ value: st.d, id: "of-d", step: 0.5, live: true, onCommit: (v) => { st.d = v; refresh(false); } })), "of-d"));
+          if (!editing) opRow(body, true);
           body.append(el("div", { class: "hint", style: { padding: 0 } }, "Positive makes the body thicker all over (outside corners become rounded), negative makes it thinner. Holes get smaller or bigger to match. Click a face instead to offset just that face."));
           return;
         }
         body.append(pickbox(true, st.faces.length ? el("span", {}, el("b", {}, st.faces.length), ` face${st.faces.length > 1 ? "s" : ""}`) : editing ? "Keeps the original faces" : "Select faces", st.faces.length ? () => { st.faces = []; if (!editing) st.body = null; refresh(); } : null));
         body.append(row("Distance", (def.distInput = app.numField({ value: st.d, id: "of-d", step: 0.5, live: true, onCommit: (v) => { st.d = v; refresh(false); } })), "of-d"));
+        if (!editing) opRow(body, false);
         body.append(el("div", { class: "hint", style: { padding: 0 } }, "Positive adds material, negative removes it. On a hole, positive makes the hole smaller."));
       },
       start() { refresh(); },
@@ -5657,6 +6222,88 @@ export function initAdvanced(app) {
         ov.add(cone);
         def.arrow = { origin, n, tip };
       }
+    }
+    function refresh(rerender = true) { if (rerender) def.render(); draw(); schedulePreview(def); }
+    openCmd(def);
+  }
+
+  // ------------------------------------------------------------------ Smart Remove
+  // Click a face of a feature (a hole, pocket, boss, pin, tab, fillet, chamfer, notch): the
+  // engine works out the whole feature and removes it, healing the body, with no booleans to set up.
+  function smartRemoveCmd(editing = null) {
+    let pref = {}; try { pref = JSON.parse(localStorage.getItem("jumpstart3d.smartremove") || "{}") || {}; } catch (e) {}
+    const st = { faces: [], body: null, grow: pref.grow || "feature", size: pref.size || "medium", method: pref.method || "auto" };
+    if (editing) {
+      const b = findBody(store.doc, editing.body);
+      const m = b.node.mods.find((x) => x.id === editing.mod);
+      Object.assign(st, { body: b.id, keepFaces: m.faces, grow: m.grow || "feature", size: m.size || "medium", method: m.method || "auto" });
+    }
+    const savePref = () => { try { localStorage.setItem("jumpstart3d.smartremove", JSON.stringify({ grow: st.grow, size: st.size, method: st.method })); } catch (e) {} };
+    let hover = null, info = null, timer = 0;
+    const modOf = () => ({ faces: st.faces.length ? st.faces.map((f) => (f.n ? { c: f.c, n: f.n, t: f.t } : { c: f.c, t: f.t })) : st.keepFaces, grow: st.grow, size: st.size, method: st.method });
+    const def = {
+      title: (editing ? "Edit " : "") + "Smart Remove",
+      valid: () => !!(editing || st.faces.length),
+      canOk: () => def.valid(),
+      apply(doc) {
+        const b = findBody(doc, st.body);
+        if (!b) return;
+        if (editing) { Object.assign(b.node.mods.find((x) => x.id === editing.mod), modOf()); return; }
+        b.node.mods = b.node.mods || [];
+        b.node.mods.push({ id: uid("f"), seq: nextSeq(doc), t: "smartremove", ...modOf() });
+      },
+      ok() { savePref(); clearInterval(timer); commit(def, "Smart Remove"); },
+      onDelete: editing ? () => deleteFeature(editing) : null,
+      hint: () => st.faces.length ? "Smart Remove shows the body without the feature. Click more faces of the same feature if it missed some, then OK." : "Click any face of the thing to remove: a hole's wall, a bump's side or top, a rounded or bevelled edge, a notch or a tab.",
+      build(body) {
+        body.append(pickbox(true, st.faces.length ? el("span", {}, el("b", {}, st.faces.length), ` face${st.faces.length > 1 ? "s" : ""} picked`) : editing ? "Keeps the original faces" : "Click a face of the feature", st.faces.length ? () => { st.faces = []; if (!editing) st.body = null; refresh(); } : null));
+        body.append(row("Remove", seg([["feature", "Whole feature"], ["faces", "Just these faces"]], st.grow, (v) => { st.grow = v; savePref(); refresh(); }, "sr-grow")));
+        body.append(row("Feature size", seg([["small", "Small"], ["medium", "Medium"], ["large", "Large"]], st.size, (v) => { st.size = v; savePref(); refresh(); }, "sr-size")));
+        body.append(row("Method", seg([["auto", "Automatic"], ["exact", "Exact"], ["fill", "Fill / cut"]], st.method, (v) => { st.method = v; savePref(); refresh(); }, "sr-method")));
+        info = el("div", { class: "hint sr-info", id: "sr-info", style: { padding: "6px 8px", background: "var(--panel-2)", borderRadius: "8px" } }, st.faces.length || editing ? "Analysing…" : "Smart Remove looks at the faces around the one you click to find the whole feature: a hole with its countersink, a boss with its rounded base, a pocket with its floor.");
+        body.append(info);
+        body.append(el("div", { class: "hint", style: { padding: 0 } }, "Feature size: how big a feature may be (Small for little holes and bumps, Large for big pockets). Exact rebuilds the faces around a feature that sits inside a face; Fill / cut extends the flat faces next to it (for rounded or bevelled edges, notches and tabs). Automatic tries Exact first."));
+      },
+      start() {
+        refresh();
+        // the engine says what it found once the preview is built
+        timer = setInterval(() => {
+          if (app.command !== def) { clearInterval(timer); return; }
+          if (!info || !st.body || (!st.faces.length && !editing)) return;
+          const b = (store.view.bodies || []).find((x) => x.id === st.body);
+          const r = b && b._key && app.kernel.get(b._key);
+          if (!r) { info.textContent = "Analysing…"; return; }
+          const n = r.ok && (r.notes || []).find((x) => x.startsWith("ℹ"));
+          const t = r.ok ? (n ? n.replace(/^ℹ\s*Smart Remove:\s*/, "").replace(/^./, (c) => c.toUpperCase()) : "Done.") : "";
+          if (r.ok && info.textContent !== "✓ " + t) info.textContent = "✓ " + t;
+        }, 300);
+      },
+      handler: {
+        hover(e) {
+          const f = pickBaseFace(e, (b) => !b.hole && !b.locked && (!st.body || b.id === st.body));
+          hover = f && f.info ? f : null;
+          draw();
+          vp.canvas.style.cursor = hover ? "pointer" : "default";
+        },
+        down(e) {
+          const f = pickBaseFace(e, (b) => !b.hole && !b.locked && (!st.body || b.id === st.body));
+          if (!f) return true;
+          if (!f.info || !f.info.c) { app.toast("That face can't be picked."); return true; }
+          st.body = f.body;
+          const i = st.faces.findIndex((x) => x.face === f.face);
+          if (i >= 0) st.faces.splice(i, 1);
+          else st.faces.push({ face: f.face, base: f.base, c: f.info.c, n: f.info.t === "PLANE" ? f.info.n : null, t: f.info.t });
+          if (!st.faces.length && !editing) st.body = null;
+          refresh();
+          return true;
+        },
+        move() {}, up() {},
+      },
+    };
+    function draw() {
+      clearOv();
+      for (const f of st.faces) drawFace(f.base, f.face, 0xd9534f);
+      if (hover) drawFace(hover.base, hover.face, 0xe8a317);
     }
     function refresh(rerender = true) { if (rerender) def.render(); draw(); schedulePreview(def); }
     openCmd(def);
@@ -7549,6 +8196,167 @@ export function initAdvanced(app) {
   // ------------------------------------------------------------------ storage from a shape
   // Any solid made into storage that keeps its outside: stacked bins that lock together (the top
   // can be a lid), or a case with drawers that pull out of the front. Works on the shape's mesh.
+  // ---------------------------------------------------------------- the Makers menu
+  // One dropdown with every maker app, in the same order on the Design and Simulate ribbons. On
+  // Simulate the items keep their old ids (sim-…); on Design they are mk-….
+  function makersItem(where) {
+    const list = [
+        { id: "sim-bins", label: "Bin & Box Maker", title: "Make part bins and organiser boxes: open bins, drawers, tilt-out bins and door cabinets, carousels, round drawer stacks, swivel trays and honeycomb, stacked and interlocking, with compartments, scoops, label lips and lids", icon: "box", fn: () => binCmd() },
+        { id: "sim-storage", label: "Storage from Shape", title: "Turn any solid into storage that keeps its outside: stacked bins that lock together (with a lid), or a case with drawers that pull out of the front", icon: "box", fn: () => storageCmd() },
+        { id: "sim-fasteners", label: "Fasteners", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins (metric and inch)", icon: "thread", fn: () => fastenerCmd() },
+        { id: "sim-hinge", label: "Hinges", title: "Ready-made hinges: print-in-place, pin or living hinges, without FlexiGen", icon: "hinge", fn: () => hingeCmd() },
+        { id: "sim-gears", label: "Gears", title: "Gear library: involute spur gears, pairs, ring gears, rack and pinion and planetary sets, with joints for a motion study", icon: "gear", fn: () => gearCmd() },
+        { id: "sim-puzzle", label: "Puzzlefier", title: "Puzzlefier: turn any object into a 3D puzzle (blocks, jigsaw columns, layers or wedges) with jigsaw knobs, dovetails or pegs, then export the pieces as 3MF or STL", icon: "puzzle", fn: () => puzzleCmd() },
+        { id: "sim-layerscape", label: "Layerscape", title: "Layerscape: turn a photo into a layered, slot-together diorama: pick the pieces, check the build in 3D, then export laser-cut sheets, printable art or a 3D print kit, or add the finished diorama to your design (opens in its own window)", icon: "layerscape", fn: () => app.layerscape.open() },
+        { id: "sim-flexigen", label: "FlexiGen", title: "Turn one object into a print-in-place articulated flexi model (your design is not changed)", icon: "flexigen", fn: () => flexiGenCmd() },
+        { id: "sim-voxel", label: "Voxel Studio", title: "Turn the selected objects (or all) into cubes you can paint face by face, then export STL or 3MF or add them to the design (your design is not changed until you add it)", icon: "voxel", fn: () => app.voxel.open() },
+        { id: "sim-scan", label: "Scan Studio", title: "Scan Studio: 3D scan real objects with a webcam or phone photos and the printed scan mat, or import scans from Kinect, RealSense, LiDAR apps and 3D scanners; line up and merge them, fix them with brushes, make them solid or hollow, then print or edit them (opens in its own window)", icon: "scan", fn: () => app.scanStudio.open() },
+        { id: "sim-marble", label: "Marble Run Maker", title: "Marble Run Maker: snap together a marble run (1 to 6 lanes) from curves, hills, jumps, spirals, gates, switches and spinners, race up to six marbles down it, then print it with no supports, cut to fit your printer (opens in its own window)", icon: "marble", fn: () => app.marble.open() },
+        { id: "sim-bricks", label: "Jump Brick Builder", title: "Rebuild the selected objects (or all) out of stud-and-tube building bricks you can print, press together and take apart", icon: "bricks", fn: () => app.bricks.open() },
+        { id: "sim-flowers", label: "Flower Studio", title: "Flower Studio: build flowers, arrangements, wreaths and miniature trees (tabletop and model railway scenery), lifelike or mechanical, whole or as snap-together kits that print without supports", icon: "flower", fn: () => app.flowers.open() },
+        { id: "sim-cosforge", label: "CosForge", title: "Design cosplay costumes: a mannequin from your measurements, themed parts to shape, sculpt and fit, then cut into printable pieces with joints (opens in its own window)", icon: "cosforge", fn: () => app.cosforge.open() },
+        { id: "sim-helmet", label: "Helmet Maker", title: "Build a contemporary sci-fi helmet sized to the wearer's head: templates, a traced or drawn visor, details, finishes and a rendered picture, then cut it for printing (opens in its own window)", icon: "helmet", fn: () => app.cosforge.open({ mode: "helmet" }) },
+        { id: "sim-neon", label: "Neon Sign Builder", title: "Neon Sign Builder: glowing text, shapes and traced images as 3D-printed shells for LED strips, with a snap-in backing, cut into pieces for your printer, and a light show", icon: "neon", fn: () => app.neon.open() },
+        { id: "sim-sglass", label: "Stained Glass", title: "Turn an object or a lamp shade into stained glass (a Tiffany-style lamp or a glass statue): glass and frame thickness, painting, STL / 3MF / OBJ export", icon: "stainedglass", fn: () => app.stainedGlass.open() }
+    ];
+    return { id: where + "-makers", label: "Makers", title: "Maker apps: Bin & Box Maker, Storage from Shape, Fasteners, Hinges, Gears, Puzzlefier, Layerscape, FlexiGen, Voxel Studio, Jump Brick Builder, Marble Run Maker, Flower Studio, CosForge, Helmet Maker, Neon Sign Builder and Stained Glass", icon: "box",
+      dropdown: list.map((it) => (where === "sim" ? it : { ...it, id: it.id.replace(/^sim-/, "mk-") })) };
+  }
+  // ---------------------------------------------------------------- Puzzlefier
+  // Any object cut into a 3D puzzle: blocks, jigsaw columns, layers or wedges, with jigsaw knobs,
+  // dovetails or pegs that lock the pieces together (with print clearance). Each piece is its own
+  // body (the original is hidden, not lost), ready to export as 3MF or STL. The cutting runs in
+  // the geometry engine (kernel.js puzzleBuild) once per setting; the pieces are kept there.
+  function puzzleCmd() {
+    const usable = (b) => b && !b.hole && !b.hidden && !b.locked && b.node.t !== "puzzle";
+    let id = app.sel.find((x) => usable(findBody(store.doc, x)));
+    if (!id) { const all = store.doc.bodies.filter(usable); if (all.length === 1) id = all[0].id; }
+    let pref = {}; try { pref = JSON.parse(localStorage.getItem("jumpstart3d.puzzle") || "{}") || {}; } catch (e) {}
+    const st = { style: pref.style || "blocks", axis: pref.axis || "z", n: pref.n || 8, lock: pref.lock || "jigsaw", clear: pref.clear ?? 0.25, tab: 0, angle: 0, spread: pref.spread ?? 0, info: null, busy: false, err: "" };
+    const params = () => ({ style: st.style === "layers" ? "layers-" + st.axis : st.style, n: st.n, lock: st.lock, clear: st.clear, tab: st.tab, angle: st.angle });
+    let reqNo = 0, timer = null;
+    const srcNode = () => { const b = findBody(store.doc, id); return b ? JSON.parse(JSON.stringify(b.node)) : null; };
+    // ask the engine to cut it (it keeps the pieces for the piece bodies)
+    function measure() {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const b = id && findBody(store.doc, id);
+        if (!b) return;
+        const my = ++reqNo;
+        st.busy = true; st.err = ""; say();
+        try {
+          const { resolveNode } = await import("./store.js");
+          const info = await app.kernel.puzzleInfo({ src: resolveNode(b.node, store.doc), p: params() });
+          if (my !== reqNo) return;
+          st.info = info; st.busy = false;
+          def.render(); schedulePreview(def);
+        } catch (e) {
+          if (my !== reqNo) return;
+          st.busy = false; st.info = null; st.err = (e && e.message) || "Couldn't cut this object.";
+          def.render(); schedulePreview(def);
+        }
+      }, 250);
+    }
+    function choose(bid) {
+      if (!bid || bid === id || !usable(findBody(store.doc, bid))) return;
+      id = bid; st.info = null; st.err = "";
+      store.setPreview(null);
+      measure(); def.render();
+    }
+    const say = () => { const n = panel.querySelector("#pz-msg"); if (n) n.textContent = msg(); def.refreshOk && def.refreshOk(); };
+    const msg = () => st.err ? st.err : st.busy ? "Cutting the puzzle…" : st.info ? `${st.info.count} pieces${st.info.made ? `, ${st.info.made} lock${st.info.made === 1 ? "" : "s"}` : ""}${st.info.skipped ? ` (${st.info.skipped} joint${st.info.skipped === 1 ? "" : "s"} too thin or small for a lock)` : ""}.` : "";
+    // pieces pulled apart from the middle, so they can be seen (and laid out to print)
+    const offsetOf = (i) => {
+      const I = st.info; if (!I || !st.spread) return [0, 0, 0];
+      let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const [a, b2] of I.boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[k]); hi[k] = Math.max(hi[k], b2[k]); }
+      const C = lo.map((v, k) => (v + hi[k]) / 2), [a, b2] = I.boxes[i];
+      const c = a.map((v, k) => (v + b2[k]) / 2);
+      return c.map((v, k) => (v - C[k]) * st.spread);
+    };
+    const def = {
+      title: "Puzzlefier",
+      keepSelection: true,
+      okLabel: "Make the puzzle",
+      canOk: () => !!id && !!st.info && st.info.count > 1 && !st.busy,
+      valid: () => !!id && !!st.info && st.info.count > 1,
+      apply(doc) {
+        const b = findBody(doc, id);
+        if (!b || !st.info) return;
+        const src = JSON.parse(JSON.stringify(b.node)), p = params();
+        const seq = nextSeq(doc);
+        const M = M4(b.m);
+        const pal = ["#e8833a", "#3f7fd9", "#4fae5f", "#d9506e", "#8f63d9", "#d9b43a", "#3fb7c9", "#7d8792", "#c96b3b", "#5d9b3b", "#c93b8f", "#3b5dc9"];
+        for (let i = 0; i < st.info.count; i++) {
+          const off = offsetOf(i);
+          const m = M.clone().premultiply(new THREE.Matrix4().makeTranslation(off[0], off[1], off[2])).toArray();
+          doc.bodies.push({ id: uid("b"), name: `${b.name} piece ${i + 1}`, seq, color: pal[i % pal.length], hole: false, hidden: false, m, node: { t: "puzzle", src, p, idx: i, mods: [] }, puzzleOf: b.id, ...(app.previewing ? { cmdPreview: true } : {}) });
+        }
+        b.hidden = true;
+      },
+      ok() {
+        try { localStorage.setItem("jumpstart3d.puzzle", JSON.stringify({ style: st.style, axis: st.axis, n: st.n, lock: st.lock, clear: st.clear, spread: st.spread })); } catch (e) {}
+        const before = new Set(store.doc.bodies.map((b) => b.id));
+        commit(def, "Puzzlefier");
+        const ids = store.doc.bodies.filter((b) => !before.has(b.id)).map((b) => b.id);
+        app.select(ids);
+        exportBar(ids);
+      },
+      hint: () => (id ? "Choose how to cut it and how the pieces lock. The pieces are shown in their own colors; Spread pulls them apart." : "Select the object to turn into a puzzle (click it in the view or the Browser)."),
+      build(body) {
+        const b = id && findBody(store.doc, id);
+        body.append(el("div", { class: "hint", style: { padding: "0 0 6px" } }, b ? `Object: ${b.name}. It is hidden afterwards, not lost.` : "Select the object to turn into a puzzle, then open this again."));
+        const cut = seg([["blocks", "Blocks"], ["columns", "Jigsaw columns"], ["layers", "Layers"], ["wedges", "Wedges"]], st.style, (v) => { st.style = v; if (v === "columns" && st.lock === "pegs") st.lock = "jigsaw"; measure(); def.render(); }, "pz-style");
+        cut.classList.add("seg-wide");
+        body.append(el("div", { class: "subhead" }, "Cut into"), cut);
+        body.append(el("div", { class: "hint", style: { padding: "2px 0 4px" } }, {
+          blocks: "Blocks: cut across, front to back and top to bottom, like a 3D cube puzzle. Side joints lock and slide down; pegs join the layers.",
+          columns: "Jigsaw columns: upright pieces with jigsaw joints all the way up, that drop in from above. Best for flat or upright objects.",
+          layers: "Layers: slices along one direction. Upright slices slide down into each other; flat layers slide on sideways.",
+          wedges: "Wedges: pie slices round the middle (round things: a ball, a cylinder, a vase), that slide down into each other.",
+        }[st.style]));
+        if (st.style === "layers") body.append(row("Slices along", seg([["x", "X"], ["y", "Y"], ["z", "Z (flat)"]], st.axis, (v) => { st.axis = v; measure(); def.render(); }, "pz-axis")));
+        body.append(row("Pieces", app.numField({ value: st.n, id: "pz-n", len: false, min: 2, max: st.style === "wedges" ? 36 : 120, step: 1, onCommit: (v) => { st.n = Math.max(2, Math.round(v)); measure(); } }), "pz-n"));
+        if (st.style !== "wedges") body.append(row("Turn the cuts", app.numField({ value: st.angle, id: "pz-angle", angle: true, unit: "°", step: 15, onCommit: (v) => { st.angle = v; measure(); } }), "pz-angle"));
+        const lk = seg([["jigsaw", "Jigsaw knobs"], ["dovetail", "Dovetails"], ["pegs", "Pegs"], ["none", "None"]], st.lock, (v) => { st.lock = v; measure(); def.render(); }, "pz-lock");
+        lk.classList.add("seg-wide");
+        body.append(el("div", { class: "subhead" }, "Locks"), lk);
+        if (st.lock !== "none") {
+          body.append(el("div", { class: "row3" },
+            el("label", {}, "Clearance", app.numField({ value: st.clear, id: "pz-clear", min: 0, max: 2, step: 0.05, onCommit: (v) => { st.clear = Math.max(0, v); measure(); } })),
+            el("label", { title: "0 = sized to each joint" }, "Lock size", app.numField({ value: st.tab, id: "pz-tab", min: 0, step: 1, onCommit: (v) => { st.tab = Math.max(0, v); measure(); } }))));
+          body.append(el("div", { class: "hint", style: { padding: 0 } }, "Clearance is the gap round each lock so printed pieces fit: 0.2–0.3 mm for most printers. Lock size 0 sizes each lock to its joint."));
+        }
+        body.append(row("Spread apart", seg([["0", "Together"], ["0.4", "A little"], ["1", "Apart"]], String(st.spread), (v) => { st.spread = +v; schedulePreview(def); def.render(); }, "pz-spread")));
+        body.append(el("div", { class: "hint", id: "pz-msg", style: { padding: "6px 0 0", fontWeight: 600 } }, msg()));
+      },
+      start() { if (id) measure(); },
+      cleanup() { clearTimeout(timer); reqNo++; },
+      // another object picked in the Browser or the view
+      pickBody(bid) { choose(bid); },
+      handler: {
+        down(e) {
+          for (const h of vp.pick(e, scene.meshes())) {
+            const b = h.object.userData.bodyView.body;
+            if (b && !b.hole && !b.hidden) { if (b.puzzleOf) return true; choose(b.id); return true; }
+          }
+          return false;
+        },
+      },
+    };
+    openCmd(def);
+  }
+  // after a puzzle: export its pieces straight away
+  function exportBar(ids) {
+    const old = document.getElementById("pz-export"); if (old) old.remove();
+    const bar = el("div", { class: "pz-export", id: "pz-export", role: "region", "aria-label": "Export the puzzle" },
+      el("b", {}, `Puzzle: ${ids.length} pieces`),
+      el("button", { class: "btn primary", id: "pz-3mf", onclick: () => { app.select(ids); app.exportSelected && app.exportSelected("3mf"); } }, "Export 3MF"),
+      el("button", { class: "btn", id: "pz-stl", onclick: () => { app.select(ids); app.exportSelected && app.exportSelected("stl"); } }, "Export STL"),
+      el("button", { class: "x", "aria-label": "Close", onclick: () => bar.remove() }, "×"));
+    document.body.append(bar);
+    setTimeout(() => bar.remove(), 60000);
+  }
   function storageCmd() {
     const usable = (b) => b && !b.hole && !b.hidden && !b.locked;
     let id = app.sel.find((x) => usable(findBody(store.doc, x)));
@@ -8085,10 +8893,13 @@ export function initAdvanced(app) {
     else if (m.t === "hole") holeCmd({ body: b.id, mod: m.id });
     else if (m.t === "shell") shellCmd({ body: b.id, mod: m.id });
     else if (m.t === "offset") offsetCmd({ body: b.id, mod: m.id });
+    else if (m.t === "smartremove") smartRemoveCmd({ body: b.id, mod: m.id });
     else if (m.t === "thread") threadCmd({ body: b.id, mod: m.id });
     else if (m.t === "scale") scaleCmd({ body: b.id, mod: m.id });
     else if (m.t === "emboss") embossCmd({ body: b.id, mod: m.id });
     else if (m.t === "facepat") facePatternCmd({ body: b.id, mod: m.id });
+    else if (m.t === "wrap") wrapCmd(null, { body: b.id, mod: m.id });
+    else if (m.t === "bend") benderCmd({ body: b.id, mod: m.id });
     else if (m.t === "route") routerCmd({ body: b.id, mod: m.id });
     else if (m.t === "halfspace" || m.t === "sketchsplit" || m.t === "splitface") app.toast(m.t !== "splitface" ? "A split can't be edited. Undo it, or delete it from the timeline and split again." : "A face split can't be edited. Delete it from the timeline and split again.");
     else if (m.t === "bool" && m.src === "keyhole") keyholeCmd({ body: b.id, mod: m.id });
@@ -8173,7 +8984,7 @@ export function initAdvanced(app) {
       const g = el("div", { class: "rgroup " + (cls || "") });
       const r = el("div", { class: "rrow" });
       for (const it of items) {
-        const b = el("button", { class: "rbtn " + (it.cls || ""), id: it.id, title: it.title || it.label, "aria-pressed": it.pressed ? "true" : null, html: ICON[it.icon] });
+        const b = el("button", { class: "rbtn " + (it.cls || ""), id: it.id, title: it.title || it.label, "aria-pressed": it.pressed ? "true" : null, "data-icon": it.icon || null, html: ICON[it.icon] });
         b.append(el("span", {}, it.label));
         b.onclick = it.fn;
         if (it.dropdown) {
@@ -8280,46 +9091,20 @@ export function initAdvanced(app) {
       group("Convert", "", [
         { id: "sim-meshstep", label: "Mesh to STEP", title: "Mesh to STEP Helper: turn an STL or 3MF mesh into an editable STEP solid, then open it here", icon: "import", fn: () => app.meshstep.open() },
       ]);
-      group("Bricks", "", [
-        { id: "sim-bricks", label: "Jump Brick Builder", title: "Rebuild the selected objects (or all) out of stud-and-tube building bricks you can print, press together and take apart", icon: "bricks", fn: () => app.bricks.open() },
+      group("Makers", "", [makersItem("sim")]);
+      group("MechLab", "", [
+        { id: "sim-mechlab", label: "MechLab", title: "MechLab: learn how machines work. The six simple machines, moments, IMA, AMA and efficiency, gears, belts, chains and motion conversion: 27 live simulators, 50 tutorials from Easy to Expert with XP and trophies, a formula sheet, and a bench to build and run your own machine, then bring it into your design", icon: "gear", fn: () => app.mechlab.open() },
       ]);
       group("CAM", "", [
         { id: "sim-cam", label: "CAM Studio", title: "Plan and simulate cutting the design on a CNC router, mill or laser, then save or send the G-code (your design is not changed)", icon: "cam", fn: () => app.cam.open() },
-      ]);
-      group("Voxels", "", [
-        { id: "sim-voxel", label: "Voxel Studio", title: "Turn the selected objects (or all) into cubes you can paint face by face, then export STL or 3MF or add them to the design (your design is not changed until you add it)", icon: "voxel", fn: () => app.voxel.open() },
-      ]);
-      group("Makers", "", [
-        { id: "sim-bins", label: "Bin & Box Maker", title: "Make part bins and organiser boxes: open bins, drawers, tilt-out bins and door cabinets, carousels, round drawer stacks, swivel trays and honeycomb, stacked and interlocking, with compartments, scoops, label lips and lids", icon: "box", fn: () => binCmd() },
-        { id: "sim-storage", label: "Storage from Shape", title: "Turn any solid into storage that keeps its outside: stacked bins that lock together (with a lid), or a case with drawers that pull out of the front", icon: "box", fn: () => storageCmd() },
-        { id: "sim-fasteners", label: "Fasteners", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins (metric and inch)", icon: "thread", fn: () => fastenerCmd() },
-        { id: "sim-hinge", label: "Quick Hinge", title: "Ready-made hinges: print-in-place, pin or living hinges, without FlexiGen", icon: "hinge", fn: () => hingeCmd() },
-        { id: "sim-gears", label: "Gears", title: "Gear library: involute spur gears, pairs, ring gears, rack and pinion and planetary sets, with joints for a motion study", icon: "gear", fn: () => gearCmd() },
-      ]);
-      group("Flowers", "", [
-        { id: "sim-flowers", label: "Flower Studio", title: "Flower Studio: build flowers, arrangements, wreaths and miniature trees (tabletop and model railway scenery), lifelike or mechanical, whole or as snap-together kits that print without supports", icon: "flower", fn: () => app.flowers.open() },
       ]);
       group("Woodcraft", "", [
         { id: "sim-chipcarve", label: "Chip Carving", title: "Chip carve a board, plate, log or a shape from your design with chip knives, a stab knife, pencil and sanding block. Pen pressure sets the depth. Add it to the design or export STL, 3MF or OBJ.", icon: "chipcarve", fn: () => app.carve.open() },
         { id: "sim-lathe", label: "Lathe", title: "Turn a body or a wood blank on a virtual lathe", icon: "lathe", fn: () => app.lathe.open() },
       ]);
-      group("Cosplay", "", [
-        { id: "sim-cosforge", label: "CosForge", title: "Design cosplay costumes: a mannequin from your measurements, themed parts to shape, sculpt and fit, then cut into printable pieces with joints (opens in its own window)", icon: "cosforge", fn: () => app.cosforge.open() },
-        { id: "sim-layerscape", label: "Layerscape", title: "Layerscape: turn a photo into a layered, slot-together diorama: pick the pieces, check the build in 3D, then export laser-cut sheets, printable art or a 3D print kit, or add the finished diorama to your design (opens in its own window)", icon: "layerscape", fn: () => app.layerscape.open() },
-        { id: "sim-helmet", label: "Helmet Maker", title: "Build a contemporary sci-fi helmet sized to the wearer's head: templates, a traced or drawn visor, details, finishes and a rendered picture, then cut it for printing (opens in its own window)", icon: "helmet", fn: () => app.cosforge.open({ mode: "helmet" }) },
-      ]);
-      group("Flexi", "", [
-        { id: "sim-flexigen", label: "FlexiGen", title: "Turn one object into a print-in-place articulated flexi model (your design is not changed)", icon: "flexigen", fn: () => flexiGenCmd() },
-      ]);
       group("Pose", "", [
         { id: "sim-reset", label: "Reset pose", title: "Put moved parts back", icon: "clearSim", fn: () => sim.resetPose() },
         { id: "sim-apply", label: "Apply pose", title: "Keep the moved positions in the design", icon: "move", fn: () => sim.applyPose() },
-      ]);
-      group("Signs", "", [
-        { id: "sim-neon", label: "Neon Sign Builder", title: "Neon Sign Builder: glowing text, shapes and traced images as 3D-printed shells for LED strips, with a snap-in backing, cut into pieces for your printer, and a light show", icon: "neon", fn: () => app.neon.open() },
-      ]);
-      group("Glass", "", [
-        { id: "sim-sglass", label: "Stained Glass", title: "Turn an object or a lamp shade into stained glass (a Tiffany-style lamp or a glass statue): glass and frame thickness, painting, STL / 3MF / OBJ export", icon: "stainedglass", fn: () => app.stainedGlass.open() },
       ]);
       ribbon.append(el("button", { class: "ibtn panel-toggle", style: { alignSelf: "center" }, onclick: () => browser.classList.toggle("collapsed") }, el("span", { class: "lbl" }, "Browser")));
       return;
@@ -8333,7 +9118,7 @@ export function initAdvanced(app) {
         { id: "ad-views3d", label: "Views to 3D", title: "Views to 3D: up to six pictures or drawings (front, back, sides, top, bottom) become editable sketches and a 3D object, sized to the dimensions you type", icon: "views3d", fn: () => views3d.open() },
         { id: "ad-revolve", label: "Revolve", title: "Revolve (Shift+R)", icon: "revolve", fn: () => extrudeCmd("revolve") },
         { id: "ad-sweep", label: "Sweep", title: "Sweep a profile along a path", icon: "sweep", fn: () => extrudeCmd("sweep") },
-        { id: "ad-pipe", label: "Pipe", title: "A round, square or triangular tube along a path", icon: "pipe", fn: () => pipeCmd() },
+        { id: "ad-pipe", label: "Pipe", title: "A tube along a path, in any of 12 shapes: round, square, rectangle, rounded square, oval, half round, triangle, pentagon, hexagon, octagon, star or cross (hollow if you like)", icon: "pipe", fn: () => pipeCmd() },
         { id: "ad-coil", label: "Coil", title: "Springs and spirals", icon: "coil", fn: () => coilCmd() },
         { id: "ad-loft", label: "Loft", title: "Blend between profiles on different planes (square to circle, to a point, along a centerline…)", icon: "loft", fn: () => loftCmd() },
         { id: "ad-rib", label: "Rib", title: "Reinforce: straight ribs or corner gussets standing on a flat face", icon: "rib", fn: () => ribCmd() },
@@ -8343,7 +9128,7 @@ export function initAdvanced(app) {
         { id: "ad-thread", label: "Thread", title: "Modeled metric (ISO) and inch (UNC / UNF) threads on round faces", icon: "thread", fn: () => threadCmd() },
         { id: "ad-thread-offset", label: "Thread print offset…", title: "Loosen printed threads", icon: "thread", fn: () => threadOffsetCmd() },
         { id: "ad-fasteners", label: "Fasteners", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins (metric and inch), with optional modeled threads", icon: "thread", fn: () => fastenerCmd() },
-        { id: "ad-hinge", label: "Quick Hinge", title: "Ready-made hinges: print-in-place, pin (filament, screw or printed pin) or living hinges, laid on any face", icon: "hinge", fn: () => hingeCmd() },
+        { id: "ad-hinge", label: "Hinges", title: "Ready-made hinges: print-in-place, pin (filament, screw or printed pin) or living hinges, laid on any face", icon: "hinge", fn: () => hingeCmd() },
         { id: "ad-gears", label: "Gears", title: "Gear library: involute spur gears, pairs, ring gears, rack and pinion and planetary sets, with joints for a motion study", icon: "gear", fn: () => gearCmd() },
       ] },
       { id: "ad-prims", label: "Primitives", title: "Box, cylinder, sphere, torus, prism and more", icon: "box", dropdown: [
@@ -8368,11 +9153,12 @@ export function initAdvanced(app) {
     ]);
     group("Insert", "", [
       { id: "ad-insert", label: "Insert", title: "Insert an SVG, DXF or picture", icon: "import", dropdown: [
-        { id: "ad-ins-svg", label: "SVG drawing", title: "Insert an SVG drawing as a sketch", icon: "svgfile", fn: () => insertFile("svg") },
-        { id: "ad-ins-dxf", label: "DXF drawing", title: "Insert a DXF drawing as a sketch", icon: "dxffile", fn: () => insertFile("dxf") },
-        { id: "ad-ins-img", label: "Image on a face", title: "Put a picture on a flat face of a body (or the workplane) to trace over by hand or with Auto trace", icon: "image", fn: () => insertFile("image") },
+        { id: "ad-ins-svg", label: "SVG drawing", title: "Insert an SVG drawing: select a face first (or pick one next). On a flat face it goes in a sketch, ready to extrude, emboss or cut; on a curved face it wraps round the surface, raised or cut in", icon: "svgfile", fn: () => insertFile("svg") },
+        { id: "ad-ins-wrap", label: "Wrap SVG / DXF on curved face", title: "Wrap an SVG or DXF drawing round a curved face (a cylinder, cone, sphere or fillet), raised from it or cut in, like a label round a can", icon: "svgfile", fn: () => insertFile("svgdxf") },
+        { id: "ad-ins-dxf", label: "DXF drawing", title: "Insert a DXF drawing: select a face first (or pick one next). On a flat face it goes in a sketch, ready to extrude, emboss or cut; on a curved face it wraps round the surface", icon: "dxffile", fn: () => insertFile("dxf") },
+        { id: "ad-ins-img", label: "Image on a face", title: "Put a picture on a flat face of a body (the selected face, or pick one; or the workplane) to trace over by hand or with Auto trace", icon: "image", fn: () => insertFile("image") },
         { id: "ad-ins-fast", label: "Fasteners (bolts, nuts…)", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins in metric and inch sizes, with optional modeled threads", icon: "thread", fn: () => fastenerCmd() },
-        { id: "ad-ins-hinge", label: "Quick Hinge", title: "Ready-made hinges: print-in-place, pin or living", icon: "hinge", fn: () => hingeCmd() },
+        { id: "ad-ins-hinge", label: "Hinges", title: "Ready-made hinges: print-in-place, pin or living", icon: "hinge", fn: () => hingeCmd() },
         { id: "ad-ins-gear", label: "Gears", title: "Gear library: accurate involute spur gears, gear pairs, ring gears, rack and pinion and planetary sets, ready for a motion study and 3D printing", icon: "gear", fn: () => gearCmd() },
         { id: "ad-ins-model", label: "STL / 3MF / STEP model", title: "Import a 3D model: an STL or 3MF mesh, a STEP solid, or a Layerscape 3D print kit (.zip or .3mf, one object per part)", icon: "import", fn: () => insertFile("model") },
       ] },
@@ -8384,7 +9170,10 @@ export function initAdvanced(app) {
           { id: "ad-chamfer", label: "Chamfer", title: "Bevel edges (C)", icon: "chamfer", on: edgeTool === "chamfer", fn: () => { edgeTool = "chamfer"; renderRibbon(); edgeCmd("chamfer"); } },
         ] },
       { id: "ad-shell", label: "Shell", icon: "shell", fn: () => shellCmd() },
-      { id: "ad-advmod", label: "Advanced Modify", title: "Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+      { id: "ad-smartremove", label: "Smart Remove", title: "Smart Remove: click a face of a hole, bump, pocket, tab, rounded or bevelled edge and it is removed, the body healed, with no booleans", icon: "smartRemove", fn: () => smartRemoveCmd() },
+      { id: "ad-advmod", label: "Advanced Modify", title: "Bender, Freehand Router, Offset face, Clearance, Combine, Split body, Lattice, Expandable and Split face", icon: "combine", dropdown: [
+        { id: "ad-bender", label: "Bender", title: "Bender: fold a shape like sheet metal (drag to bend it freely, or type an exact angle), curve it into an arc or a ring, or vacuum form (Autoform) a sheet over shapes", icon: "bender", fn: () => benderCmd() },
+        { id: "ad-puzzle", label: "Puzzlefier", title: "Puzzlefier: turn any object into a 3D puzzle with locking pieces, ready to export as 3MF or STL", icon: "puzzle", fn: () => puzzleCmd() },
         { id: "ad-router", label: "Freehand Router", title: "Freehand Router: draw on any face, flat or curved, with a finger, pen or mouse to cut a groove. Ball, flat or V (scalpel) bit, any depth, pen pressure or taper, SMART clean-up", icon: "router", fn: () => routerCmd() },
         { id: "ad-offset", label: "Offset face", title: "Offset face / press pull (Q): click faces, or drag a box around a whole body", icon: "offset", fn: () => offsetCmd() },
         { id: "ad-clearance", label: "Clearance", title: "Give moving parts room: finds bodies that touch or overlap and cuts a small gap (0.2-0.5 mm) so they don't print fused", icon: "joint", fn: () => clearanceCmd() },
@@ -8410,7 +9199,9 @@ export function initAdvanced(app) {
     group("Inspect", "", [
       { id: "ad-measure", label: "Measure", title: "Measure sizes, distances and angles (I)", icon: "measure", fn: () => measureCmd() },
       { id: "ad-section", label: "Section Analysis", title: "Cut the view with a plane to look inside your design (the design doesn't change)", icon: "section", fn: () => sectionCmd() },
+      { id: "ad-xray", label: "X-Ray", title: "X-Ray: walls in front of the view's center fade as the view moves, so you can see and edit what is inside (click through the faded walls). Click again to turn it off.", icon: "xray", fn: () => app.xray && app.xray.toggle() },
     ]);
+    group("Makers", "", [makersItem("ad")]);
     // far right: the parts library, then the workshop tools (each opens in its own window)
     group("Workshop", "", [
       { id: "ad-fastbtn", label: "Fasteners", title: "Parts library: bolts, screws, nuts, washers, heat-set inserts and pins (metric and inch), with optional modeled threads", icon: "thread", fn: () => fastenerCmd() },
@@ -8491,8 +9282,8 @@ export function initAdvanced(app) {
     const menu = el("div", { class: "rmenu", id: "ribbon-menu", role: "menu", "data-for": anchor.id, style: { left: r.left + "px", top: r.bottom + 4 + "px" } },
       ...items.map((it) => {
         const b = it.on === undefined
-          ? el("button", { role: "menuitem", id: it.id, title: it.title || null, html: ICON[it.icon] }, el("span", {}, it.label))
-          : el("button", { role: "menuitemradio", id: it.id, "aria-checked": it.on ? "true" : "false", html: ICON[it.icon] }, el("span", {}, it.label));
+          ? el("button", { role: "menuitem", id: it.id, title: it.title || null, "data-icon": it.icon || null, html: ICON[it.icon] }, el("span", {}, it.label))
+          : el("button", { role: "menuitemradio", id: it.id, "aria-checked": it.on ? "true" : "false", "data-icon": it.icon || null, html: ICON[it.icon] }, el("span", {}, it.label));
         b.onclick = () => { close(); it.fn(); };
         return b;
       }));
@@ -8632,6 +9423,33 @@ export function initAdvanced(app) {
   function moveToFolder(ids, fid) {
     store.update((d) => { for (const b of d.bodies) if (ids.includes(b.id)) { if (fid) b.folder = fid; else delete b.folder; } const f = fid && (d.folders || []).find((x) => x.id === fid); if (f) f.open = true; }, fid ? "Move to folder" : "Take out of folder");
   }
+  // browser sections that are folded away (kept on this device)
+  let brFold = {}; try { brFold = JSON.parse(localStorage.getItem("jumpstart3d.browser.fold") || "{}") || {}; } catch (e) {}
+  const foldHead = (key, label, ...extra) => {
+    const closed = !!brFold[key];
+    const h = el("div", { class: "folder fold-head" + (closed ? " closed" : ""), id: "br-sec-" + key, role: "button", tabindex: "0", "aria-expanded": String(!closed), title: closed ? "Show the list" : "Fold the list away" },
+      el("span", { class: "chev", html: ICON.chevron }), el("span", { class: "lab" }, label), ...extra);
+    const flip = () => { brFold[key] = !closed; try { localStorage.setItem("jumpstart3d.browser.fold", JSON.stringify(brFold)); } catch (e) {} renderBrowser(); };
+    h.onclick = flip; h.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } };
+    return h;
+  };
+  // one eye in a section's header: hide every body (or sketch), or show them all again
+  const allEye = (kind, list) => {
+    if (!list.length) return null;
+    const anyShown = list.some((x) => !x.hidden), what = kind === "bodies" ? "bodies" : "sketches";
+    return el("button", { class: "eye all-eye", id: "br-alleye-" + kind, title: anyShown ? `Hide all ${what}` : `Show all ${what}`, "aria-label": anyShown ? `Hide all ${what}` : `Show all ${what}`, html: anyShown ? ICON.eye : ICON.eyeOff,
+      onclick: (e) => { e.stopPropagation(); if (kind === "bodies" && scene.state.iso) scene.state.iso = null; store.update((d) => { for (const x of d[kind]) x.hidden = anyShown; }, (anyShown ? "Hide all " : "Show all ") + what); } });
+  };
+  // Isolate: only these bodies are shown (the view only: the design and its hide settings don't change)
+  function isolate(ids) {
+    const cur = scene.state.iso;
+    const same = cur && ids && cur.size === ids.length && ids.every((id) => cur.has(id));
+    scene.state.iso = !ids || same ? null : new Set(ids);
+    scene.refresh();
+    renderBrowser();
+    if (scene.state.iso) app.toast(`Showing only ${ids.length > 1 ? ids.length + " bodies" : findBody(store.view, ids[0]).name}. Click the isolate button again (or Show all) to see everything.`);
+  }
+  app.isolate = isolate;
   function renderBrowser() {
     const doc = { ...store.view, bodies: store.view.bodies.filter((b) => !b.cutPreview) };
     browser.innerHTML = "";
@@ -8642,9 +9460,16 @@ export function initAdvanced(app) {
     }
     browser.append(el("h3", {}, "Browser"));
     const tree = el("div", { class: "tree scroll", style: { flex: 1 } });
-    tree.append(el("div", { class: "folder" }, `Bodies (${doc.bodies.length})`,
+    // an isolated view: say so, with the way back
+    if (scene.state.iso) {
+      const live = [...scene.state.iso].filter((id) => doc.bodies.some((b) => b.id === id));
+      if (!live.length) scene.state.iso = null;
+      else tree.append(el("div", { class: "iso-bar", id: "br-iso" }, el("span", { html: ICON.isolate }), el("span", {}, `Isolated: ${live.length} of ${doc.bodies.length}`), el("button", { class: "dxf-all", id: "br-showall", onclick: (e) => { e.stopPropagation(); isolate(null); } }, "Show all")));
+    }
+    tree.append(foldHead("bodies", `Bodies (${doc.bodies.length})`, allEye("bodies", doc.bodies),
       el("button", { class: "dxf-all", id: "br-newfolder", title: app.sel.length ? "Put the selected bodies in a new folder" : "Make a new folder (drag bodies onto it)", onclick: (e) => { e.stopPropagation(); newFolder(app.sel.slice()); } }, "+ Folder")));
-    if (!doc.bodies.length) tree.append(el("div", { class: "empty" }, "No bodies yet."));
+    const bodiesOpen = !brFold.bodies;
+    if (!doc.bodies.length && !brFold.bodies) tree.append(el("div", { class: "empty" }, "No bodies yet."));
     // folders of bodies: open or closed, named, hidden or shown together; drag bodies onto them
     const folders = doc.folders || [], inFolder = (b) => b.folder && folders.some((f) => f.id === b.folder);
     const dropOn = (node, fid) => {
@@ -8654,7 +9479,10 @@ export function initAdvanced(app) {
     };
     const bodyRow = (b, sub) => {
       const eye = el("button", { class: "eye", title: b.hidden ? "Show" : "Hide", "aria-label": b.hidden ? "Show " + b.name : "Hide " + b.name, html: b.hidden ? ICON.eyeOff : ICON.eye, onclick: (e) => { e.stopPropagation(); store.update((d) => { findBody(d, b.id).hidden = !b.hidden; }, b.hidden ? "Show body" : "Hide body"); } });
-      const n = el("div", { class: "node" + (app.sel.includes(b.id) ? " sel" : ""), title: b.name }, eye,
+      const isoOn = !!(scene.state.iso && scene.state.iso.has(b.id));
+      const iso = el("button", { class: "eye isobtn" + (isoOn ? " on" : ""), title: isoOn ? "Show everything again" : app.sel.includes(b.id) && app.sel.length > 1 ? "Isolate: show only the selected bodies" : "Isolate: show only this body", "aria-label": (isoOn ? "Stop isolating " : "Isolate ") + b.name, "aria-pressed": isoOn, html: ICON.isolate,
+        onclick: (e) => { e.stopPropagation(); if (isoOn) { isolate(null); return; } isolate(app.sel.includes(b.id) && app.sel.length > 1 ? app.sel.slice() : [b.id]); } });
+      const n = el("div", { class: "node" + (app.sel.includes(b.id) ? " sel" : "") + (scene.state.iso && !isoOn ? " dimmed" : ""), title: b.name }, eye, iso,
         el("span", { class: "swatch", style: { background: b.hole ? "repeating-linear-gradient(135deg,#c2c9d1 0 2px,#fff 2px 4px)" : b.color } }),
         el("span", { class: "nm" }, b.name + (b.hole ? " (hole)" : "")),
         scene.errors.has(b.id) ? el("span", { class: "err-dot", title: scene.errors.get(b.id) }) : null,
@@ -8667,7 +9495,7 @@ export function initAdvanced(app) {
       n.addEventListener("dragend", () => { dragIds = null; });
       tree.append(n);
     };
-    for (const f of folders) {
+    if (bodiesOpen) for (const f of folders) {
       const kids = doc.bodies.filter((b) => b.folder === f.id), allHidden = kids.length && kids.every((b) => b.hidden);
       const eye = el("button", { class: "eye", title: allHidden ? "Show the folder" : "Hide the folder", "aria-label": (allHidden ? "Show " : "Hide ") + f.name, html: allHidden ? ICON.eyeOff : ICON.eye, onclick: (e) => { e.stopPropagation(); store.update((d) => { for (const b of d.bodies) if (b.folder === f.id) b.hidden = !allHidden; }, allHidden ? "Show folder" : "Hide folder"); } });
       const tog = el("button", { class: "eye fold-tog", title: f.open === false ? "Open" : "Close", "aria-label": (f.open === false ? "Open " : "Close ") + f.name, "aria-expanded": String(f.open !== false), onclick: (e) => { e.stopPropagation(); store.update((d) => { const q = d.folders.find((x) => x.id === f.id); q.open = q.open === false; }, "Folder"); } }, f.open === false ? "▸" : "▾");
@@ -8680,12 +9508,12 @@ export function initAdvanced(app) {
       tree.append(n);
       if (f.open !== false) for (const b of kids) bodyRow(b, true);
     }
-    for (const b of doc.bodies) if (!inFolder(b)) bodyRow(b, false);
-    if (folders.length) { const out = el("div", { class: "node fold-out", title: "Drop bodies here to take them out of their folder" }, el("span", { class: "nm" }, "↥ Not in a folder")); dropOn(out, null); tree.append(out); }
-    tree.append(el("div", { class: "folder" }, `Sketches (${doc.sketches.length})`,
+    if (bodiesOpen) for (const b of doc.bodies) if (!inFolder(b)) bodyRow(b, false);
+    if (bodiesOpen && folders.length) { const out = el("div", { class: "node fold-out", title: "Drop bodies here to take them out of their folder" }, el("span", { class: "nm" }, "↥ Not in a folder")); dropOn(out, null); tree.append(out); }
+    tree.append(foldHead("sketches", `Sketches (${doc.sketches.length})`, allEye("sketches", doc.sketches),
       doc.sketches.length ? el("button", { class: "dxf-all", id: "dxf-all", title: "Download every sketch as one DXF file (each sketch on its own layer)", onclick: (e) => { e.stopPropagation(); exportSketchesDXF(null); } }, "DXF ↓ all") : null));
-    if (!doc.sketches.length) tree.append(el("div", { class: "empty" }, "Create a sketch to draw profiles."));
-    for (const s of doc.sketches) {
+    if (!doc.sketches.length && !brFold.sketches) tree.append(el("div", { class: "empty" }, "Create a sketch to draw profiles."));
+    if (!brFold.sketches) for (const s of doc.sketches) {
       const eye = el("button", { class: "eye", title: s.hidden ? "Show" : "Hide", "aria-label": (s.hidden ? "Show " : "Hide ") + s.name, html: s.hidden ? ICON.eyeOff : ICON.eye, onclick: (e) => { e.stopPropagation(); store.update((d) => { findSketch(d, s.id).hidden = !s.hidden; }, s.hidden ? "Show sketch" : "Hide sketch"); } });
       const dl = el("button", { class: "eye dxf-one", title: "Download this sketch as DXF", "aria-label": "Download " + s.name + " as DXF", html: ICON.import, onclick: (e) => { e.stopPropagation(); exportSketchesDXF([s.id]); } });
       const n = el("div", { class: "node" + (selSketch === s.id || sketcher.active === s.id ? " sel" : ""), title: "Double-click to edit" }, eye, el("span", { class: "nm" }, s.name + (sketcher.active === s.id ? " (editing)" : "")), dl);
@@ -8695,8 +9523,8 @@ export function initAdvanced(app) {
     }
     const planes = doc.planes || [];
     if (planes.length) {
-      tree.append(el("div", { class: "folder" }, `Construction (${planes.length})`));
-      for (const p of planes) {
+      tree.append(foldHead("planes", `Construction (${planes.length})`));
+      if (!brFold.planes) for (const p of planes) {
         const eye = el("button", { class: "eye", title: p.hidden ? "Show" : "Hide", "aria-label": (p.hidden ? "Show " : "Hide ") + p.name, html: p.hidden ? ICON.eyeOff : ICON.eye, onclick: (e) => { e.stopPropagation(); store.update((d) => { const q = d.planes.find((x) => x.id === p.id); q.hidden = !q.hidden; }, p.hidden ? "Show plane" : "Hide plane"); } });
         const n = el("div", { class: "node", title: "Double-click to edit" }, eye, el("span", { class: "nm" }, p.name),
           el("button", { class: "eye", title: "Delete plane", "aria-label": "Delete " + p.name, html: ICON.del, onclick: (e) => { e.stopPropagation(); store.update((d) => { d.planes = d.planes.filter((x) => x.id !== p.id); }, "Delete plane"); } }));
@@ -8706,8 +9534,8 @@ export function initAdvanced(app) {
     }
     const joints = doc.joints || [];
     if (joints.length) {
-      tree.append(el("div", { class: "folder" }, `Joints (${joints.length})`));
-      for (const j of joints) {
+      tree.append(foldHead("joints", `Joints (${joints.length})`));
+      if (!brFold.joints) for (const j of joints) {
         const n = el("div", { class: "node", title: "Double-click to edit" }, el("span", { class: "eye", html: ICON.joint }), el("span", { class: "nm" }, j.name),
           el("button", { class: "eye", title: "Delete joint", "aria-label": "Delete " + j.name, html: ICON.del, onclick: (e) => { e.stopPropagation(); sim.resetPose(); store.update((d) => { d.joints = d.joints.filter((x) => x.id !== j.id); }, "Delete joint"); } }));
         n.ondblclick = () => jointCmd(j.id);
@@ -8753,7 +9581,7 @@ export function initAdvanced(app) {
   }
 
   // ------------------------------------------------------------------ timeline
-  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", route: "router", plane: "planeOffset", joint: "joint" };
+  const TL_ICON = { rib: "rib", keyhole: "keyhole", sketch: "sketch", prim: "prim", extrude: "extrude", revolve: "revolve", fillet: "fillet", chamfer: "chamfer", hole: "hole", shell: "shell", offset: "offset", smartremove: "smartRemove", combine: "combineIcon", bool: "extrude", thread: "thread", scale: "scale", texture: "texture", sweep: "sweep", pipe: "pipe", coil: "coil", loft: "loft", mirror: "mirror", halfspace: "splitBody", sketchsplit: "splitBody", splitface: "splitFace", emboss: "emboss", facepat: "facePattern", wrap: "facePattern", bend: "bender", route: "router", puzzle: "puzzle", plane: "planeOffset", joint: "joint" };
   let lastTl = null, lastTlT = 0;
   // ---- stepping through the timeline (rollback): see the design as it was after any step
   const TL_SVG = {};
@@ -8798,6 +9626,16 @@ export function initAdvanced(app) {
     renderTimeline();
   }
   app.timelineRoll = { toIndex: rollToIndex, play: rollPlay, stop: () => { if (roll.timer) rollStop(); }, index: () => rollIndex(tlSteps()), count: () => tlSteps().length, setHold: (ms) => { roll.hold = ms; } };
+  // steps the engine had to skip (they couldn't be made after an earlier change), from the built
+  // bodies' notes
+  function skippedSteps() {
+    const out = new Set();
+    for (const b of store.doc.bodies) {
+      const r = b._key && app.kernel.get(b._key);
+      for (const n of (r && r.notes) || []) if (n.startsWith("ℹskip:")) out.add(n.slice(6));
+    }
+    return out;
+  }
   function renderTimeline() {
     if (!TL_SVG.play) Object.assign(TL_SVG, {
       first: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M18 5 9 12l9 7z" fill="currentColor"/></svg>',
@@ -8827,9 +9665,10 @@ export function initAdvanced(app) {
     }
     if (!items.length) tl.append(el("span", { class: "empty" }, "Features appear here as you build. Double-click one to edit it."));
     items.forEach((it, idx) => {
-      const err = it.body && scene.errors.has(it.body);
-      const cls = "tl-item" + (err ? " err" : "") + (rolled && idx > at ? " tl-future" : "") + (rolled && idx === at ? " tl-now" : "");
-      const b = el("button", { class: cls, "data-mod": it.mod || "", "data-step": idx, title: `${it.label}${err ? " — " + scene.errors.get(it.body) : ""}\n${rolled ? "Click to show the design at this step. " : ""}Double-click (or tap twice) to edit`, "aria-label": it.label, html: ICON[TL_ICON[it.kind]] || ICON.prim });
+      const skipped = !!(it.mod && skippedSteps().has(it.mod));
+      const err = (it.body && scene.errors.has(it.body)) || skipped;
+      const cls = "tl-item" + (err ? " err" : "") + (skipped ? " tl-skip" : "") + (rolled && idx > at ? " tl-future" : "") + (rolled && idx === at ? " tl-now" : "");
+      const b = el("button", { class: cls, "data-mod": it.mod || "", "data-step": idx, title: `${it.label}${skipped ? " — couldn't be made after an earlier change, so it is skipped for now: double-click to fix it, or delete it" : err ? " — " + scene.errors.get(it.body) : ""}\n${rolled ? "Click to show the design at this step. " : ""}Double-click (or tap twice) to edit`, "aria-label": it.label, html: ICON[TL_ICON[it.kind]] || ICON.prim });
       b.onclick = () => {
         if (app.command && app.command.timelinePick && it.mod) { app.command.timelinePick(it); return; }
         // while stepping through: a click moves the marker to that step
@@ -8858,7 +9697,7 @@ export function initAdvanced(app) {
     palette.append(el("header", {}, el("h4", {}, "Sketch palette · " + (sk ? sk.name : ""))));
     const body = el("div", { class: "body" });
     body.append(el("label", { class: "check" }, el("input", { type: "checkbox", id: "pal-snap", checked: sketcher.snapOn, onchange: (e) => { sketcher.snapOn = e.target.checked; } }), (sketcher.snapOn ? "Snap to grid points (" + withUnit(sketcher.gridSpacing(), 3) + " at this zoom)" : "Snap to grid points")));
-    if (sketcher.tool === "select") body.append(el("div", { class: "hint", id: "pal-select-hint", style: { padding: "2px 0 6px" } }, "Editing: click a line, circle or arc to type its size (it becomes a dimension). Drag shapes to move them. Double-click a dimension to change it."));
+    if (sketcher.tool === "select") body.append(el("div", { class: "hint", id: "pal-select-hint", style: { padding: "2px 0 6px" } }, "Editing: click a dashed size tag (or a line, circle or arc) to type its size; it becomes a dimension. Click a dimension to change it. Drag shapes to move them."));
     if (["rect", "rect3", "rectc"].includes(sketcher.tool)) body.append(row("Rectangle", seg([["rect", "2-point"], ["rect3", "3-point"], ["rectc", "Center"]], sketcher.tool, (v) => sketcher.setTool(v), "pal-rect")));
     if (sk && sk.image) {
       const im = sk.image;
@@ -8995,6 +9834,7 @@ export function initAdvanced(app) {
     el("button", { class: "xbtn", id: "section-clear", "aria-label": "Turn off section analysis", title: "Turn off section analysis", html: ICON.close, onclick: () => section.clear() }));
   vp.canvas.parentElement.append(secChip);
   section.onChange((info) => { secChip.hidden = !info || !!info.slice; if (info) secChip.querySelector(".txt").textContent = "Section: " + (info.ref.label || "plane") + (info.d ? ` ${info.d > 0 ? "+" : ""}${withUnit(info.d, 1)}` : ""); });
+  const { benderCmd } = initBender(app, { vp, openCmd, closeCmd, commit, schedulePreview, baseOf, pickBaseFace, row, seg, pickbox, deleteFeature });
   const { measureCmd } = initMeasure(app, { vp, openCmd, closeCmd, pickBaseFace, pickBaseEdge, edgeWorldPts, drawLine, drawFace, drawDot, clearOv, row, seg });
   const views3d = (app.views3d = initViews3D(app));
   const psim = initPrintSim(app, { vp, scene, openCmd, closeCmd, row, seg, sliderRow, onView: () => { if (app.mode === "advanced") renderRibbon(); }, onClose: () => leftPrintSim() });
@@ -9090,6 +9930,7 @@ export function initAdvanced(app) {
     key,
     refresh(kind) {
       // another mode or design: back to the finished design
+      if (kind === "load" && scene.state.iso) scene.state.iso = null;
       if ((kind === "mode" || kind === "load") && (store.rollTo != null || roll.timer)) { if (roll.timer) { clearTimeout(roll.timer); roll.timer = null; } if (store.rollTo != null) { store.setRoll(null); return; } }
       // switching mode or opening another design leaves the simulation workspaces
       if ((kind === "mode" || kind === "load") && workspace !== "design") { workspace = "design"; app.simLock = false; if (app.command) closeCmd(false); psim.teardown(); sim.resetPose(); }
@@ -9114,6 +9955,7 @@ export function initAdvanced(app) {
     get selectedSketch() { return selSketch; },
     scale: () => scaleCmd(),
     measure: () => measureCmd(),
+    bender: (mode) => benderCmd(null, mode || null),
     emboss: (pre) => embossCmd(null, pre || null),
     facePattern: (opts) => facePatternCmd(opts || null),
     text3d: (id) => textCmd(id || null),
@@ -9121,10 +9963,15 @@ export function initAdvanced(app) {
     shell: (opts) => shellCmd(null, opts || {}),
     fillet: () => edgeCmd("fillet"),
     router: () => routerCmd(),
+    puzzle: () => puzzleCmd(),
     views3d: () => app.views3d.open(),
     editFeature: (body, mod) => editItem({ body, mod }),
+    editBody: (id) => { const b = findBody(store.doc, id); if (b) editBody(b); },
+    offset: () => { if (app.command) closeCmd(false); offsetCmd(); },
+    pipe: () => { if (app.command) closeCmd(false); pipeCmd(); },
     appearance: () => appearanceCmd(),
     extrude: (opts) => extrudeCmd("extrude", null, opts || {}),
+    nextStep: (id) => nextStep(id),
     sketchUI(kind) {
       if (kind === "sketch" || !ribbon.querySelector(".rgroup.sketch")) renderRibbon();
       renderPalette();

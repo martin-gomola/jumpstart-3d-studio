@@ -94,6 +94,7 @@ button { cursor: pointer; }
 .spacer { flex: 1; }
 .modeswitch { display: inline-flex; background: #0f151c; border-radius: 999px; padding: 3px; gap: 2px; flex: none; }
 .modeswitch button { display: inline-flex; align-items: center; gap: 7px; border: 0; background: transparent; color: #aeb9c6; padding: 5px 14px; border-radius: 999px; font: 600 13.5px/1 var(--f-label); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.modeswitch #mode-arch[hidden] { display: none; }
 .modeswitch button::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: #6f98d8; opacity: .55; }
 .modeswitch #mode-advanced::before { background: #e8a317; }
 .modeswitch .beta { font: 700 8.5px/1 var(--f-ui); letter-spacing: .06em; padding: 2px 4px; border-radius: 4px; background: #d6a44e; color: #1b1407; margin-left: -2px; vertical-align: super; }
@@ -1353,7 +1354,7 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
     <div class="modeswitch" role="group" aria-label="Mode">
       <button id="mode-beginner" aria-pressed="true" title="Drag shapes and combine them">Beginner</button>
       <button id="mode-advanced" aria-pressed="false" title="Sketches, features and a timeline">Advanced</button>
-      <button id="mode-arch" aria-pressed="false" title="Architect: draw floor plans, raise walls, add doors, windows and roofs, then use the building in your design">Architect</button>
+      <button id="mode-arch" aria-pressed="false" title="Architect is temporarily disabled" hidden>Architect</button>
       <button id="ai-status" class="ai-status" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ai-setup-panel" aria-live="polite" aria-atomic="true" aria-describedby="ai-status-tooltip" aria-label="Checking AI bridge. Open AI client setup.">
         <span class="ai-status-light" aria-hidden="true"></span>
         <span class="ai-status-full">Checking AI bridge</span><span class="ai-status-short" aria-hidden="true">AI</span>

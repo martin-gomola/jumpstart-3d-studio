@@ -1,7 +1,7 @@
 // Web Worker hosting the OpenCascade kernel.
 import opencascade from "replicad-opencascadejs";
 import { gunzip } from "./inflate.js";
-import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, fontsReady } from "./kernel.js";
+import { initKernel, buildBodies, exportMeshes, contactPairs, exportStep, clearCache, setAsset, fontsReady, puzzleInfo } from "./kernel.js";
 
 let ready = null;
 
@@ -41,6 +41,15 @@ async function fetchBytes(parts, onProgress) {
   return out;
 }
 
+// errors in words: the geometry engine's own exceptions have no message of their own
+function errText(e) {
+  const m = e && e.message;
+  if (m && !/^\[object /.test(m)) return m;
+  const s = String(e);
+  if (/WebAssembly\.Exception|^\[object /.test(s) || (typeof WebAssembly !== "undefined" && WebAssembly.Exception && e instanceof WebAssembly.Exception))
+    return "The geometry engine couldn't build this. Try a slightly different size or position (faces that line up exactly, or a part that only just touches, are the usual cause).";
+  return s;
+}
 self.onmessage = async (ev) => {
   const msg = ev.data;
   try {
@@ -81,12 +90,17 @@ self.onmessage = async (ev) => {
       await ready;
       await fontsReady();
       self.postMessage({ type: "contacts", req: msg.req, results: contactPairs(msg.bodies, msg.gap) });
+    } else if (msg.type === "puzzleInfo") {
+      // Puzzlefier: cut the shape into pieces (kept for the piece bodies) and say how many
+      await ready;
+      await fontsReady();
+      self.postMessage({ type: "puzzleInfo", req: msg.req, results: puzzleInfo(msg.node) });
     } else if (msg.type === "asset") {
       setAsset(msg.id, msg.kind, new Uint8Array(msg.bytes));
     } else if (msg.type === "clear") {
       clearCache();
     }
   } catch (e) {
-    self.postMessage({ type: "error", req: msg.req, error: (e && e.message) || String(e) });
+    self.postMessage({ type: "error", req: msg.req, error: errText(e) });
   }
 };

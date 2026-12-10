@@ -168,7 +168,7 @@ export class KernelClient {
       this.inflight = null;
       this.onResults && this.onResults(msg.results);
       this.pump();
-    } else if (msg.type === "step" || msg.type === "exportMesh" || msg.type === "contacts") {
+    } else if (msg.type === "step" || msg.type === "exportMesh" || msg.type === "contacts" || msg.type === "puzzleInfo") {
       const w = this.stepWaiters.get(msg.req);
       this.stepWaiters.delete(msg.req);
       w && w.resolve(msg.type === "step" ? msg.data : msg.results);
@@ -278,7 +278,7 @@ export class KernelClient {
     // its own time limit, so a few of them never add up past the limit together
     // curved tools (sweeps, lofts, revolves) cut or joined into a body: each boolean with such a
     // surface takes seconds, so a pattern of them gets time in proportion
-    const heavy = (it) => { if (it.node && it.node.t === "group" && (it.node.children || []).length > 40) return true; const j = JSON.stringify(it.node); return j.includes('"asset"') || j.includes('"t":"facepat"') || j.includes('"t":"route"') || j.includes('"logs":true') || (j.includes('"pipe"') && (j.includes('"bez"') || j.includes('"bsp"'))) || curvedTools(j) >= 3; };
+    const heavy = (it) => { if (it.node && it.node.t === "group" && (it.node.children || []).length > 40) return true; const j = JSON.stringify(it.node); return j.includes('"asset"') || j.includes('"t":"facepat"') || j.includes('"t":"wrap"') || j.includes('"t":"shell"') || j.includes('"t":"route"') || j.includes('"t":"puzzle"') || j.includes('"logs":true') || (j.includes('"pipe"') && (j.includes('"bez"') || j.includes('"bsp"'))) || curvedTools(j) >= 3; };
     const batch = [];
     // very slow bodies (one engine) wait until everything else has been built
     const order = [...this.queue].sort((a, b) => (a[1].verySlow ? 1 : 0) - (b[1].verySlow ? 1 : 0));
@@ -327,6 +327,14 @@ export class KernelClient {
     return new Promise((resolve, reject) => {
       this.stepWaiters.set(req, { resolve, reject });
       this.worker.postMessage({ type: "contacts", req, gap, bodies });
+    });
+  }
+  // Puzzlefier: { count, made, skipped, counts, boxes, vols } for { src, p }
+  puzzleInfo(node) {
+    const req = ++this.req;
+    return new Promise((resolve, reject) => {
+      this.stepWaiters.set(req, { resolve, reject });
+      this.worker.postMessage({ type: "puzzleInfo", req, node });
     });
   }
   step(bodies) {

@@ -41,6 +41,15 @@ async function fetchBytes(parts, onProgress) {
   return out;
 }
 
+// errors in words: the geometry engine's own exceptions have no message of their own
+function errText(e) {
+  const m = e && e.message;
+  if (m && !/^\[object /.test(m)) return m;
+  const s = String(e);
+  if (/WebAssembly\.Exception|^\[object /.test(s) || (typeof WebAssembly !== "undefined" && WebAssembly.Exception && e instanceof WebAssembly.Exception))
+    return "The geometry engine couldn't build this. Try a slightly different size or position (faces that line up exactly, or a part that only just touches, are the usual cause).";
+  return s;
+}
 self.onmessage = async (ev) => {
   const msg = ev.data;
   try {
@@ -91,6 +100,6 @@ self.onmessage = async (ev) => {
       clearCache();
     }
   } catch (e) {
-    self.postMessage({ type: "error", req: msg.req, error: (e && e.message) || String(e) });
+    self.postMessage({ type: "error", req: msg.req, error: errText(e) });
   }
 };

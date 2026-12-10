@@ -1257,6 +1257,10 @@ export class Sketcher {
       arr.push(...g.segs);
       list.push({ id: c.id, at: g.at, text: g.text });
     }
+    // size tags: in Select, every line, circle and arc without a dimension shows its size in a
+    // small dashed tag; click it to type a size (it becomes a dimension). Equal opposite sides of
+    // a rectangle get one tag between them.
+    if (sk && this.tool === "select" && !this.dimPreview) for (const t of this.sizeTags(sk, px)) list.push(t);
     if (this.dimPreview) {
       const g = dimGraphics(sk, this.dimPreview, px, fmtLen);
       if (g) { arr.preview = g.segs; list.push({ id: "__preview", at: g.at, text: g.text, preview: true }); }
@@ -1266,20 +1270,30 @@ export class Sketcher {
       this.dimSig = sig;
       for (const d of this.dimEls || []) d.remove();
       this.dimEls = list.map((d) => {
-        const b = el("button", { class: "dimlabel" + (d.preview ? " preview" : "") + ((this.selCons || new Set()).has(d.id) ? " on" : ""), title: d.preview ? "Click to place" : "Double-click to change (click, then Delete to remove)" }, d.text);
+        if (d.tag) {
+          const b = el("button", { class: "dimlabel sizetag", title: "Click to type this size (it becomes a dimension)", "aria-label": "Set size " + d.text }, d.text);
+          b._id = d.id;
+          b.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); };
+          b.onmousedown = (e) => e.preventDefault();
+          b.onclick = (e) => { e.stopPropagation(); const at = b._at; setTimeout(() => this.quickSize(d.eid, at), 30); };
+          this.vp.labels.append(b);
+          return b;
+        }
+        const b = el("button", { class: "dimlabel" + (d.preview ? " preview" : "") + ((this.selCons || new Set()).has(d.id) ? " on" : ""), title: d.preview ? "Click to place" : "Click to change the size (Shift-click, then Delete, to remove it)" }, d.text);
         b._id = d.id;
         if (!d.preview) {
           // keep focus where it is (a focused button would steal it from the value box)
           b.onpointerdown = (e) => { e.stopPropagation(); e.preventDefault(); };
           b.onmousedown = (e) => e.preventDefault();
+          // one click types a new size; Shift (or Ctrl / ⌘) click selects it, e.g. to delete it
           b.onclick = (e) => {
             e.stopPropagation();
-            if (this.tool === "dim") { setTimeout(() => this.editDim(d.id), 30); return; }
+            if (!(e.shiftKey || e.ctrlKey || e.metaKey)) { setTimeout(() => this.editDim(d.id), 30); return; }
             this.selCons = this.selCons || new Set();
             this.selCons.has(d.id) ? this.selCons.delete(d.id) : this.selCons.add(d.id);
             this.redraw();
           };
-          b.ondblclick = (e) => { e.stopPropagation(); if (this.tool !== "dim") setTimeout(() => this.editDim(d.id), 30); };
+          b.ondblclick = (e) => { e.stopPropagation(); };
         } else b.style.pointerEvents = "none";
         this.vp.labels.append(b);
         return b;
@@ -1287,6 +1301,42 @@ export class Sketcher {
     }
     (this.dimEls || []).forEach((b, i) => { b._at = list[i] ? list[i].at : [0, 0]; });
     this.placeGlyphs();
+  }
+  // the size tags for undimensioned lines, circles and arcs (see drawDims)
+  sizeTags(sk, px) {
+    const out = [], P = new Map(sk.pts.map((q) => [q.id, [q.x, q.y]]));
+    const ents = sk.ents.filter((e) => !e.proj && !e.cons && (e.t === "line" || e.t === "circle" || e.t === "arc"));
+    if (ents.length > 40) return out; // a busy sketch: use the Dimension tool instead
+    const dimmed = (e) => (sk.cons || []).some((c) => c.t === "dim" && (e.t === "line"
+      ? c.k === "dist" && ((c.p1 === e.a && c.p2 === e.b) || (c.p1 === e.b && c.p2 === e.a))
+      : (c.k === "dia" || c.k === "rad") && c.e1 === e.id));
+    let cx = 0, cy = 0; for (const q of sk.pts) { cx += q.x; cy += q.y; } cx /= sk.pts.length || 1; cy /= sk.pts.length || 1;
+    const g = 18 * px, shown = [];
+    const lines = ents.filter((e) => e.t === "line");
+    for (const e of ents) {
+      if (dimmed(e)) continue;
+      if (e.t === "line") {
+        const a = P.get(e.a), b = P.get(e.b); if (!a || !b) continue;
+        const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1e-6) continue;
+        // the opposite side of a rectangle (parallel, the same length, joined by a line) already has a tag
+        const twin = shown.find((o) => { const oa = P.get(o.a), ob = P.get(o.b); const L2 = Math.hypot(ob[0] - oa[0], ob[1] - oa[1]); if (Math.abs(L2 - L) > 1e-6 * Math.max(1, L)) return false; const cr = ((b[0] - a[0]) * (ob[1] - oa[1]) - (b[1] - a[1]) * (ob[0] - oa[0])) / (L * L2); if (Math.abs(cr) > 1e-6) return false; return lines.some((m) => m !== e && m !== o && ((m.a === e.a || m.a === e.b || m.b === e.a || m.b === e.b) && (m.a === o.a || m.a === o.b || m.b === o.a || m.b === o.b))); });
+        if (twin) continue;
+        shown.push(e);
+        let nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
+        const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+        if ((mx - cx) * nx + (my - cy) * ny < 0) { nx = -nx; ny = -ny; }
+        // a little off the middle, so the H / V marks at the midpoint stay clear
+        const t = 0.32, ax = a[0] + (b[0] - a[0]) * t, ay = a[1] + (b[1] - a[1]) * t;
+        out.push({ id: "__tag" + e.id, eid: e.id, tag: true, at: [ax + nx * g, ay + ny * g], text: skDisp(L, 2) + (getUnit() === "in" ? " in" : "") });
+      } else {
+        const c = P.get(e.c); if (!c) continue;
+        const r = e.t === "circle" ? e.r : (() => { const a = P.get(e.a); return a ? Math.hypot(a[0] - c[0], a[1] - c[1]) : 0; })();
+        if (!(r > 0)) continue;
+        const k = Math.SQRT1_2;
+        out.push({ id: "__tag" + e.id, eid: e.id, tag: true, at: [c[0] + (r + g * 0.7) * k, c[1] + (r + g * 0.7) * k], text: (e.t === "circle" ? "Ø" + skDisp(2 * r, 2) : "R" + skDisp(r, 2)) + (getUnit() === "in" ? " in" : "") });
+      }
+    }
+    return out;
   }
   setEntSize(entId, v) {
     if (!(v > 0)) return;

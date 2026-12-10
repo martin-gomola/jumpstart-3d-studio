@@ -263,7 +263,7 @@ const SEND = step("Export it for printing", "Export", "import", S("#ar-export"),
 const WINDOWS = (n, which = "Single hung") => step("Add windows", "Window", "archWindow", S("#ar-window"), [`Click <b>Window</b> (N) and pick <b>${which}</b>.`, `Point at a wall (a blue preview snaps along it) and click to put one in. Add ${n} or more. Press <b>Esc</b> when done.`], "Windows cut real openings with frames.", (t) => t.archOpens("window").length >= n);
 const DOOR = (which, where, check) => step(`Add the ${which.toLowerCase()}`, "Door", "archDoor", S("#ar-door"), [`Click <b>Door</b> (D) and pick <b>${which}</b>.`, `Point at ${where} and click. Press <b>Esc</b> when done.`], "Doors cut openings with frames, so they print.", check || ((t) => t.archOpens("door").length > 0));
 const a = (t, k) => (t.arch()[k] || []).length;
-const ARCH = [
+const ARCH = () => [
   H({ id: "h-t-stairs", level: "Proficient", minutes: "10-12", item: "Loft Cabin", title: "Loft cabin with stairs", blurb: "A cabin with a second floor reached by stairs, with a railing round the stairwell. Learn Levels, Stairs and Railing.",
     learn: ["Levels", "Stairs", "Railing"],
     steps: [nameStep("Loft Cabin", "Lopez, Maria, Loft Cabin"), ROOM(6100, 4900, "20' × 16'"), RAISE(),
@@ -325,4 +325,4 @@ const ARCH = [
       step("Colour the front", "Select → Colour", "archFinish", S("#ar-select"), ["Click <b>Select</b> (V) and click the front wall.", "In its panel, pick a bright <b>Colour</b>."], "Shops are bright so people notice them."), ROOF("flat", "Flat"), SEND, saveStep()] }),
 ];
 
-export const TOOL_TUTORIALS = [...BEGINNER, ...ADVANCED, ...ARCH];
+export const TOOL_TUTORIALS = [...BEGINNER, ...ADVANCED];
