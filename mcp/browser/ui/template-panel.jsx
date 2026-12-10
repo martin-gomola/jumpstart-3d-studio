@@ -9,13 +9,13 @@ import { useInvalidMarks } from "./part-form.jsx";
 import { DrawerPlanner } from "./drawer-panel.jsx";
 import { BinWorkspace } from "./bin-workspace.jsx";
 import { RackWorkspace } from "./rack-workspace.jsx";
-import { FanAdapterWorkspace } from "./fan-adapter-workspace.jsx";
+import { ComponentsWorkspace } from "./components-workspace.jsx";
 import { Labelled, NumberField, DimensionGuide, SidebarToggle, revealInvalid } from "./controls.jsx";
 import { iconLabel } from "./pictograms.js";
 
-const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["fan", "Fan adapter", "pipe"], ["settings", "Printer & settings", "gear"]];
+const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["components", "Components", "pipe"], ["settings", "Printer & settings", "gear"]];
 const HEADINGS = Object.fromEntries(MODES.map(([key, title]) => [key, title]));
-const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", fan: "Fan adapter", settings: "Printer" };
+const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", components: "Components", settings: "Printer" };
 const PRINTER_FIELDS = [["width", "Print width (mm)", 1, 2000], ["depth", "Print depth (mm)", 1, 2000], ["height", "Print height (mm)", 1, 2000], ["edgeMargin", "Reserve per bed edge (mm)", 0, 20]];
 const BIN_LIMITS = { columns: { min: 1, max: GRIDFINITY_LIMITS.columns, step: 1 }, rows: { min: 1, max: GRIDFINITY_LIMITS.rows, step: 1 } };
 
@@ -98,7 +98,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
     <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
     <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
     <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} getDocument={binServices.getDocument} subscribe={binServices.subscribe} createPreviewView={createPreviewView} />
-    <FanAdapterWorkspace active={active && mode === "fan"} hidden={mode !== "fan"} printArea={drawer.getPrintArea()} {...binServices} />
+    <ComponentsWorkspace active={active && mode === "components"} hidden={mode !== "components"} printArea={drawer.getPrintArea()} {...binServices} />
     <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
   </section>;
 }

@@ -32,27 +32,26 @@ try {
   }, { timeout: 20_000 }).toBe(true);
 
   await page.locator("#ai-status").click();
-  const mode = page.getByRole("button", { name: "Fan adapter", exact: true });
+  const mode = page.getByRole("button", { name: "Components", exact: true });
   await mode.click();
-  const panel = page.getByRole("region", { name: "Fan adapter", exact: true });
-  const add = panel.getByRole("button", { name: "Add adapter to document" });
+  const panel = page.getByRole("region", { name: "Components", exact: true });
+  const add = panel.getByRole("button", { name: "Add component to document" });
   const hose = panel.getByRole("spinbutton", { name: "Hose inside diameter (mm)" });
-  await expect(panel.getByRole("img", { name: /105 mm mounting pitch/ })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "120 mm", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(add).toBeEnabled({ timeout: 30_000 });
   const preset = panel.getByRole("button", { name: "92 mm", exact: true });
   await preset.focus();
   await page.keyboard.press("Enter");
   await expect(preset).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByRole("img", { name: /82.5 mm mounting pitch/ })).toBeVisible();
   await hose.fill("24");
   await expect(add).toBeDisabled();
-  await expect(panel.getByRole("status")).toHaveText(/Enter 25 to 160 mm/);
+  await expect(panel.getByRole("status")).toHaveText(/25 to 160 mm/);
   await hose.fill("75");
-  await expect(panel.getByText("Ø74.6 mm", { exact: true })).toBeVisible();
+  await expect(hose).toHaveValue("75");
   await panel.getByRole("button", { name: "3D", exact: true }).click();
   await expect(panel.locator("canvas")).toBeVisible({ timeout: 30_000 });
   await add.click();
-  await expect(panel.getByRole("status").filter({ hasText: "Adapter added." })).toBeVisible({ timeout: 30_000 });
+  await expect(panel.getByRole("status").filter({ hasText: "Component added." })).toBeVisible({ timeout: 30_000 });
 
   const doc = await call("get_document", { includeGeometry: true });
   assert.equal(doc.bodies.length, 1);
@@ -117,8 +116,23 @@ try {
       assert.ok(bounds.scroll <= bounds.client + 1, JSON.stringify({ width, height, colorScheme, ...bounds }));
     }
   }
+  await panel.getByRole("button", { name: "Change", exact: true }).click();
+  const search = panel.getByRole("searchbox", { name: "Search ventilation parts" });
+  await search.fill("Duct reducer");
+  await expect(panel.getByRole("button", { name: "Duct reducer", exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Duct reducer", exact: true }).click();
+  const reducer = panel.getByRole("spinbutton", { name: "Large end diameter (mm)" });
+  await expect(reducer).toHaveValue("80");
+  const reducerAdd = panel.getByRole("button", { name: "Add component to document" });
+  await expect(reducerAdd).toBeEnabled({ timeout: 30_000 });
+  await reducerAdd.click();
+  await expect(panel.getByRole("status").filter({ hasText: "Component added." })).toBeVisible({ timeout: 30_000 });
+  const reducerDoc = await call("get_document", { includeGeometry: true });
+  assert.equal(reducerDoc.bodies.length, 1);
+  assert.equal(reducerDoc.bodies[0].name, "Duct reducer");
+  await call("undo", { expectedRevision: reducerDoc.revision });
   assert.deepEqual(pageErrors, []);
-  console.log("Fan adapter: native geometry, flange-down print checks, Maker controls, responsive layout, apply and undo passed.");
+  console.log("Components / fan adapter: native geometry, print checks, selection, parameters, preview, apply and undo passed.");
 } finally {
   await browser?.close();
   server.kill("SIGKILL");
