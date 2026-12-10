@@ -3,6 +3,30 @@
 
 // ------------------------------------------------------------------ SVG
 const MM_PER = { px: 25.4 / 96, pt: 25.4 / 72, pc: 25.4 / 6, in: 25.4, cm: 10, mm: 1, q: 0.25 };
+const SVG_NS = "http://www.w3.org/2000/svg";
+const SVG_TAGS = new Set(["svg", "g", "a", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon"]);
+const SVG_ATTRS = new Set(["viewBox", "width", "height", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "points", "d", "transform"]);
+
+// Rebuild only the geometry subset used below; parsed markup never enters the live document.
+export function sanitizeSVGTree(root) {
+  if (!root || root.localName?.toLowerCase() !== "svg" || (root.namespaceURI && root.namespaceURI !== SVG_NS)) return null;
+  const copy = (node) => {
+    const tag = node.localName?.toLowerCase();
+    if (node.nodeType !== 1 || !SVG_TAGS.has(tag) || (node.namespaceURI && node.namespaceURI !== SVG_NS)) return null;
+    const attrs = Object.create(null);
+    for (const attr of node.attributes) if (SVG_ATTRS.has(attr.name)) attrs[attr.name] = attr.value;
+    return { tag, attrs, children: [...node.children].map(copy).filter(Boolean) };
+  };
+  return copy(root);
+}
+
+function svgElement(tree) {
+  const el = document.createElementNS(SVG_NS, tree.tag);
+  for (const [name, value] of Object.entries(tree.attrs)) el.setAttribute(name, value);
+  for (const child of tree.children) el.append(svgElement(child));
+  return el;
+}
+
 function lenMM(v) {
   const m = /^\s*([-+]?[\d.]+(?:e[-+]?\d+)?)\s*([a-z%]*)\s*$/i.exec(v || "");
   if (!m || m[2] === "%") return null;
@@ -66,19 +90,14 @@ function subpathCurves(segs, closed, out) {
   flush();
 }
 export function parseSVG(text) {
-  const doc = new DOMParser().parseFromString(text, "image/svg+xml");
+  const doc = new DOMParser().parseFromString(text, "application/xml");
   const root = doc.documentElement;
-  if (!root || root.nodeName.toLowerCase() !== "svg") throw new Error("That file doesn't look like an SVG drawing.");
-  // The file is untrusted and is about to enter the live page: drop anything that can run or load.
-  for (const node of root.querySelectorAll("script, foreignObject, image, iframe, embed, object, audio, video")) node.remove();
-  for (const node of [root, ...root.querySelectorAll("*")]) for (const attr of [...node.attributes]) {
-    const name = attr.name.toLowerCase();
-    if (name.startsWith("on") || ((name === "href" || name.endsWith(":href")) && !attr.value.trim().startsWith("#"))) node.removeAttribute(attr.name);
-  }
+  const tree = doc.doctype ? null : sanitizeSVGTree(root);
+  if (!tree) throw new Error("That file doesn't look like an SVG drawing.");
   // put it on the page (out of sight) so the browser works out every transform
   const host = document.createElement("div");
   host.style.cssText = "position:absolute;left:-10000px;top:0;width:10px;height:10px;overflow:hidden;visibility:hidden";
-  const svg = document.importNode(root, true);
+  const svg = svgElement(tree);
   host.append(svg);
   document.body.append(host);
   try {
