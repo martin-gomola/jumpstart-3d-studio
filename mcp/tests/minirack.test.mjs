@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
-import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GRIP, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellFootprint, shellPlan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
+import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GRIP, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellFootprint, shellPlan, shellSpan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
@@ -270,8 +270,10 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.equal(mesh.disconnectedComponents, 1, run.name);
     assert.equal(mesh.boundaryEdges, 0, run.name);
     const size = result.mesh.bbox.max.map((value, axis) => value - result.mesh.bbox.min[axis]);
-    // One continuous face the height of the run, and no deeper than a panel.
-    assert.ok(Math.abs(size[2] - (run.units * 44.5 - 0.05)) < 0.3, `${run.name} height ${size}`);
+    // One continuous face the height of the run, and no deeper than a panel. An end on a cap stops
+    // CAP_FIT short of it: a 4U wall fills the 178.7 mm between the caps but 0.2 mm.
+    assert.ok(Math.abs(size[2] - shellFootprint(run)) < 0.01, `${run.name} height ${size}`);
+    if (run.units === 4) assert.ok(Math.abs(size[2] - (4 * 44.5 + 0.35 + 0.35 - 2 * 0.1)) < 0.01, `${run.name} height ${size}`);
     assert.ok(Math.abs(size[0] - 199.6) < 0.3, `${run.name} width ${size}`);
     assert.ok(size[1] <= 4.2, `${run.name} depth ${size}`);
   }
@@ -555,7 +557,10 @@ test("side panels carry the triangle or the hex circle on their outer face, the 
   assert.deepEqual(Object.keys(VENT_STYLES), ["triangle", "circle", "solid"]);
   const outward = { left: "-x", right: "+x" };
   const holes = op => op.layout.points;
-  const fields = (run, vents) => shellPlan(run, {}, { angle: { front: 0, left: -90, right: 90, back: 180 }[run.side], vents }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id));
+  // Points measured from the slots' middle: a shell end grown to a cap moves its face centre by `lift`.
+  const fields = (run, vents) => { const [bottom, top] = shellSpan(run), lift = (bottom + top) / 2 - (25.15 + (run.z + run.units / 2) * 44.5);
+    return shellPlan(run, {}, { angle: { front: 0, left: -90, right: 90, back: 180 }[run.side], vents }).operations.filter(op => op.type === "holePattern" && /vents/.test(op.id))
+      .map(op => ({ ...op, layout: { ...op.layout, points: op.layout.points.map(([x, y]) => [x, y + lift]) } })); };
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   for (const run of plan.shells) {
     if (run.side === "back" || run.blank) { assert.deepEqual(fields(run, "triangle"), [], run.name); continue; }
