@@ -42,7 +42,7 @@ export function parseSVGTree(text) {
   };
   const until = (marker) => { const end = text.indexOf(marker, at); if (end < 0) invalid(); at = end + marker.length; };
   while (at < text.length) {
-    if (text[at] !== "<") { const end = text.indexOf("<", at); const content = text.slice(at, end < 0 ? text.length : end); if (rootClosed && content.trim()) invalid(); at = end < 0 ? text.length : end; continue; }
+    if (text[at] !== "<") { const end = text.indexOf("<", at); const content = text.slice(at, end < 0 ? text.length : end); if ((!stack.length || rootClosed) && content.trim()) invalid(); if (content.includes("&")) svgEntities(content); if (content.includes("]]>")) invalid(); at = end < 0 ? text.length : end; continue; }
     if (text.startsWith("<!--", at)) { at += 4; until("-->"); continue; }
     if (text.startsWith("<![CDATA[", at)) { if (!stack.length || rootClosed) invalid(); at += 9; until("]]>"); continue; }
     if (text.startsWith("<?", at)) { at += 2; until("?>"); continue; }
@@ -61,9 +61,11 @@ export function parseSVGTree(text) {
     const attrs = new Map();
     let selfClosing = false;
     while (at < text.length) {
+      const beforeSpace = at;
       spaces();
       if (text.startsWith("/>", at)) { at += 2; selfClosing = true; break; }
       if (text[at] === ">") { at++; break; }
+      if (at === beforeSpace) invalid();
       const key = name();
       if (attrs.has(key)) invalid();
       spaces();

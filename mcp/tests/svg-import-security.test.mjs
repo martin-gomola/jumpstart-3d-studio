@@ -29,4 +29,7 @@ test('SVG import rejects non-SVG roots and foreign namespaces', () => {
   assert.throws(() => parseSVGTree('<svg xmlns="http://www.w3.org/1999/xhtml"/>'), /doesn't look like an SVG/);
   assert.throws(() => parseSVGTree('<!DOCTYPE svg [<!ENTITY x "boom">]><svg/>'), /doesn't look like an SVG/);
   assert.throws(() => parseSVGTree('<svg><g></svg>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('not xml<svg/>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('<svg width="20"viewBox="0 0 20 20"/>'), /doesn't look like an SVG/);
+  assert.throws(() => parseSVGTree('<svg>&custom;</svg>'), /doesn't look like an SVG/);
 });
