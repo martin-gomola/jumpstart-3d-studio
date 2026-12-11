@@ -805,12 +805,19 @@
 .ai-setup-panel .rack-manager .rm-section-board svg { max-height: min(48vh, 480px); touch-action: none; cursor: crosshair; }
 .ai-setup-panel .rack-manager .rm-section-board svg:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: var(--radius-detail); }
 .ai-setup-panel .rack-manager .rm-section-tools { flex-wrap: wrap; }
+.ai-setup-panel .rack-manager .rm-section-toolbar { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .ai-setup-panel .rack-manager .rm-section-text { display: flex; align-items: center; gap: 8px; color: var(--rm-ink-2); font-size: 13px; }
 .ai-setup-panel .rack-manager .rm-section-text input { width: min(44vw, 280px); padding: 5px 8px; color: var(--rm-ink); background: var(--rm-surface); border: 1px solid var(--rm-line); border-radius: var(--radius-detail); }
 .ai-setup-panel .rack-manager .rm-section-marks { color: light-dark(#a33117, #ffab7b); fill: currentColor; }
 .ai-setup-panel .rack-manager .rm-section-marks line { stroke: currentColor; stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ai-setup-panel .rack-manager .rm-note-highlight { fill-opacity: .22; stroke: currentColor; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .ai-setup-panel .rack-manager .rm-section-marks text { paint-order: stroke; stroke: var(--rm-stage-a); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+.ai-setup-panel .rack-manager .rm-note-selectable { cursor: move; }
+.ai-setup-panel .rack-manager .rm-section-marks .rm-note-hit { stroke: transparent; stroke-width: 16px; pointer-events: stroke; }
+.ai-setup-panel .rack-manager .rm-note-hit-dot { fill: transparent; pointer-events: all; }
+.ai-setup-panel .rack-manager .rm-note-handle { fill: var(--rm-surface); stroke: var(--blue); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.ai-setup-panel .rack-manager .rm-note-handle:focus-visible { fill: var(--blue); }
+.ai-setup-panel .rack-manager .rm-note-actions, .ai-setup-panel .rack-manager .rm-note-actions > div { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .notes-dialog.ai-setup-panel { position: fixed; inset: 0; width: min(1120px, calc(100vw - 24px)); height: min(790px, calc(100dvh - 24px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: var(--radius-stage); overflow: auto; }
 .notes-dialog:not([open]) { display: none; }
 .notes-dialog::backdrop { background: rgba(14, 21, 33, .54); }
@@ -825,6 +832,7 @@
 .ai-setup-panel .notes-workspace .rm-section-board { padding: 12px; border-radius: var(--radius-stage); background: var(--rm-stage-a); }
 .ai-setup-panel .notes-workspace .rm-section-board svg { width: min(100%, 840px); max-height: min(43dvh, 420px); }
 .notes-workspace-error { align-self: start; }
+.notes-preview-3d { flex: 1; min-height: 260px; background: var(--rm-stage-a); border-radius: var(--radius-stage); padding: 12px; }
 .ai-setup-panel .rack-manager .rm-print-pilot { display: grid; gap: 6px; border-top: 1px solid var(--rm-line); padding-top: 10px; }
 .ai-setup-panel .rack-manager .rm-print-pilot .rm-inspect-actions { flex-wrap: wrap; }
 .ai-setup-panel .rack-manager .rm-print-pilot a.rm-btn { display: grid; place-items: center; text-decoration: none; }

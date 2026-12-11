@@ -1019,12 +1019,12 @@ export function initMcp(app) {
         const section = LRS75_SECTIONS.find(section => section.id === p.sectionId);
         if (!section || asset?.name !== LRS75_TRAY_FILE || part?.mcpSource?.ref !== "tray-lrs75")
           throw new Error("Open a named section on the LRS-75 catalog preview.");
-        const cut = sectionTriangleMesh(source.mesh, { ...section, tolerance: 0.0001 });
-        const note = normalizeSectionNote(cut, p.note);
+        const cut = p.deleteSequence === undefined && sectionTriangleMesh(source.mesh, { ...section, tolerance: 0.0001 });
+        const note = cut ? normalizeSectionNote(cut, p.note) : {};
         return saveSectionNote({ ...note, documentId: preview.baseDocumentId, revision: preview.baseSnapshot,
           section: { ...section, pose: "front-face-down" },
           part: { id: part.mcpSource.ref, name: part.mcpSource.plan, assetId: part.node.asset, bodyId: part.id,
-            bodyScope: "catalog-preview", previewId: p.previewId } });
+            bodyScope: "catalog-preview", previewId: p.previewId } }, p);
       }
       case "get_notes_target": {
         const { body, mesh, shape } = notesTarget(p.bodyId);
@@ -1035,12 +1035,14 @@ export function initMcp(app) {
         const { body, mesh, shape } = notesTarget(p.bodyId);
         if (shape !== p.shapeFingerprint) throw new Error("The selected geometry changed. Reopen Notes for this body.");
         const view = modelNoteView(mesh, p.view?.kind, p.view?.axis, p.view?.offset);
-        const { kind, text, points, anchor, anchorKind } = modelNoteLocation(mesh, view, p.note);
-        return saveSectionNote({ kind, ...(text ? { text } : {}), documentId: p.documentId, revision: p.revision, anchorKind,
+        const scope = { documentId: p.documentId, revision: p.revision,
           section: { id: view.id, label: view.label, axis: view.axis, offset: view.offset, kind: view.kind, pose: "body-local" },
-          part: { bodyId: body.id, name: body.name, bodyScope: "document", shapeFingerprint: shape },
+          part: { bodyId: body.id, name: body.name, bodyScope: "document", shapeFingerprint: shape } };
+        if (p.deleteSequence !== undefined) return saveSectionNote(scope, p);
+        const { kind, text, points, anchor, anchorKind } = modelNoteLocation(mesh, view, p.note);
+        return saveSectionNote({ ...scope, kind, ...(text ? { text } : {}), anchorKind,
           localPoints: points, points: points.map(point => notePointInWorld(body.m, point)),
-          ...(anchor ? { localAnchor: anchor, anchor: notePointInWorld(body.m, anchor) } : {}) });
+          ...(anchor ? { localAnchor: anchor, anchor: notePointInWorld(body.m, anchor) } : {}) }, p);
       }
       case "list_section_notes": {
         const documentId = store.doc.id;
@@ -1050,6 +1052,7 @@ export function initMcp(app) {
         const bodies = new Map();
         return { documentId, revision, ...page, notes: page.notes.map(note => {
           const sameRevision = note.revision === revision;
+          if (note.change === "deleted") return { ...note, sameRevision };
           if (note.part.bodyScope !== "document") return { ...note, sameRevision };
           const { bodyId } = note.part;
           if (!bodies.has(bodyId)) {
@@ -1150,7 +1153,7 @@ export function initMcp(app) {
     if (app.mode === "arch" && (action.startsWith("preview_") || action === "apply_model")) app.setMode("advanced");
     return enqueue({ action, params });
   };
-  initNotesWorkspace(app, localRequest);
+  const openSectionNotes = initNotesWorkspace(app, localRequest);
   const createPreviewView = (previewId, baseplateId, cameraState, existing) => {
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired. Generate it again.");
@@ -1174,7 +1177,7 @@ export function initMcp(app) {
   // The Mini rack panel takes a part off the plate as the editor's own Delete does: one undoable edit.
   const removeBodies = (ids, label) => { deleteBodies(ids, label); app.select(app.sel.filter((id) => !ids.includes(id))); };
   const templates = initTemplatePanel({ request: localRequest, subscribe: listener => store.on(listener), createPreviewView,
-    getDocument: () => store.doc, getRevision: currentRevision, removeBodies });
+    getDocument: () => store.doc, getRevision: currentRevision, removeBodies, openSectionNotes });
   const openWorkspace = view => { templates?.show(view); workspace.open(); };
   // Arriving from a builder page (/rack): read its hand-off, open the design it was made for (when that
   // is not the one open), and give the settings to that builder's panel. The record and the id in the

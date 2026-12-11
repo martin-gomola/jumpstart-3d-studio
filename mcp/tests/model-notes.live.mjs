@@ -57,14 +57,48 @@ try {
   await dialog.getByRole("button", { name: "Section", exact: true }).click();
   const cut = dialog.getByRole("img", { name: "Front section", exact: true });
   await cut.waitFor();
+  const fullSection = await cut.getAttribute("viewBox");
+  const location = await cut.evaluate(svg => {
+    const { x, y, width, height } = svg.viewBox.baseVal;
+    const point = [x + width * 0.6, y + height * 0.4];
+    const screen = new DOMPoint(...point).matrixTransform(svg.getScreenCTM());
+    return { point, x: screen.x, y: screen.y };
+  });
+  const fit = dialog.getByRole("button", { name: "Fit drawing" });
+  const screenPoint = () => cut.evaluate((svg, point) => {
+    const { x, y } = new DOMPoint(...point).matrixTransform(svg.getScreenCTM());
+    return [x, y];
+  }, location.point);
+  await page.mouse.move(location.x, location.y);
+  await page.mouse.wheel(0, -100);
+  await fit.filter({ hasText: "125%" }).waitFor();
+  assert.notEqual(await cut.getAttribute("viewBox"), fullSection);
+  const screen = await screenPoint();
+  assert.ok(Math.hypot(screen[0] - location.x, screen[1] - location.y) < 1, "wheel zoom anchors under the cursor");
   await dialog.getByRole("button", { name: "Text", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Note text" }).fill("Check this section");
-  await cut.focus(); await page.keyboard.press("Enter");
+  await page.mouse.click(...await screenPoint());
   await dialog.getByText("1 saved note", { exact: false }).waitFor();
   const next = await rpc("jumpstart_list_section_notes", { editorId, bodyId, after: first.nextCursor });
   assert.equal(next.notes.length, 1);
   assert.equal(next.notes[0].anchorKind, "section-plane");
   assert.equal(next.notes[0].text, "Check this section");
+  assert.ok(Math.abs(next.notes[0].localPoints[0][0] - location.point[0]) < 0.2);
+  assert.ok(Math.abs(next.notes[0].localPoints[0][2] + location.point[1]) < 0.2);
+  await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await fit.filter({ hasText: "156%" }).waitFor();
+  await dialog.getByRole("button", { name: "Zoom out", exact: true }).click();
+  await fit.filter({ hasText: "125%" }).waitFor();
+  await fit.click();
+  assert.equal(await cut.getAttribute("viewBox"), fullSection);
+  await dialog.getByRole("button", { name: "3D", exact: true }).click();
+  const canvas = dialog.getByRole("region", { name: /Interactive 3D preview/ });
+  await canvas.waitFor();
+  const normalZoom = await canvas.screenshot();
+  await canvas.dblclick();
+  assert.notDeepEqual(await canvas.screenshot(), normalZoom);
+  await dialog.getByRole("button", { name: "Reset view", exact: true }).click();
+  assert.deepEqual(await canvas.screenshot(), normalZoom);
   await dialog.getByRole("button", { name: "Back to editor" }).click();
   await dialog.waitFor({ state: "hidden" });
   const moved = await apply({ name: "Move notes fixture", operations: [
@@ -82,7 +116,7 @@ try {
   assert.equal(afterEdit.placementStatus, "geometry-changed");
   assert.equal(afterEdit.currentAnchor, undefined);
   assert.deepEqual(errors, []);
-  console.log("Independent Notes mode, view and section, MCP coordinates, movement and stale geometry passed.");
+  console.log("Notes views, section zoom and hit coordinates, 3D focus, MCP coordinates and stale geometry passed.");
 } finally {
   await browser.close();
 }

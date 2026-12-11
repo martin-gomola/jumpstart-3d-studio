@@ -19,15 +19,17 @@ function markScoopWall(geometry, { fingerScoop, width, depth, wall }) {
 }
 
 // Read-only view of cached preview meshes; never connects to the editor scene.
-export function previewViewer(meshes, cameraState = {}) {
-  const controlsLabel = "Interactive 3D preview. Drag or use arrow keys to rotate. Scroll or use plus and minus to zoom. Press zero to reset.";
+export function previewViewer(meshes, cameraState = {}, { focusDetail = false } = {}) {
+  const controlsLabel = "Interactive 3D preview. Drag or use arrow keys to rotate. Scroll or use plus and minus to zoom. Press zero to reset."
+    + (focusDetail ? " Double-click the body to focus on that point." : "");
   const canvas = el("canvas", { tabindex: "0", role: "region", "aria-label": controlsLabel });
   const frame = el("div", { class: "ai-preview-canvas" }, canvas);
   const reset = el("button", { type: "button" }, "Reset view");
   const top = el("button", { type: "button" }, "Top view");
+  const closer = el("button", { type: "button" }, "Zoom in"), further = el("button", { type: "button" }, "Zoom out");
   const element = el("div", { class: "ai-preview-viewer" }, frame,
-    el("div", { class: "ai-template-actions" }, reset, top),
-    el("p", { class: "ai-template-note" }, "Drag to rotate. Scroll to zoom. X width · Y depth · Z up."));
+    el("div", { class: "ai-template-actions" }, reset, top, ...(focusDetail ? [closer, further] : [])),
+    el("p", { class: "ai-template-note" }, focusDetail ? "Drag to rotate. Double-click a spot to focus and zoom." : "Drag to rotate. Scroll to zoom. X width · Y depth · Z up."));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera();
@@ -40,7 +42,7 @@ export function previewViewer(meshes, cameraState = {}) {
   scene.add(models);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 2));
   const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(1, -2, 4); scene.add(light);
-  const center = new THREE.Vector3();
+  const center = new THREE.Vector3(), homeCenter = new THREE.Vector3();
   let radius = 1;
   let { yaw = -Math.PI / 4, pitch = 0.65, zoom = 1 } = cameraState;
   let drag = null, disposed = false;
@@ -78,14 +80,26 @@ export function previewViewer(meshes, cameraState = {}) {
     }
     const box = new THREE.Box3().setFromObject(models);
     box.getCenter(center);
+    homeCenter.copy(center);
     radius = Math.max(box.getBoundingSphere(new THREE.Sphere()).radius, 1);
     const side = next.find(mesh => mesh.scoop)?.scoop.fingerScoop;
     canvas.setAttribute("aria-label", side ? `${controlsLabel} Highlighted finger scoop wall: ${side}.` : controlsLabel);
     draw();
   };
-  const home = () => { yaw = -Math.PI / 4; pitch = 0.65; zoom = 1; update(); };
+  const home = () => { center.copy(homeCenter); yaw = -Math.PI / 4; pitch = 0.65; zoom = 1; update(); };
   reset.onclick = home;
   top.onclick = () => { pitch = Math.PI / 2; update(); };
+  closer.onclick = () => { zoom /= 1.25; update(); };
+  further.onclick = () => { zoom *= 1.25; update(); };
+  if (focusDetail) canvas.ondblclick = event => {
+    const bounds = canvas.getBoundingClientRect();
+    const point = new THREE.Vector2((event.clientX - bounds.left) * 2 / bounds.width - 1, 1 - (event.clientY - bounds.top) * 2 / bounds.height);
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(point, camera);
+    const [hit] = ray.intersectObjects(models.children.filter(object => object.isMesh), false);
+    if (!hit) return;
+    center.copy(hit.point); zoom = Math.min(zoom, 0.35); update();
+  };
   canvas.onpointerdown = event => {
     if (event.button !== 0) return;
     event.preventDefault(); canvas.focus(); canvas.setPointerCapture(event.pointerId);

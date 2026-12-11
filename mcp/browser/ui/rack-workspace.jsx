@@ -12,7 +12,7 @@ import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-hand
 import { STUDIO_VERSION } from "../../../src/product-info.js";
 import { LRS75_SECTIONS } from "../../shared/lrs75-pilot.js";
 import { Lrs75PrintPilot } from "./lrs75-pilot.jsx";
-import { TraySection } from "./tray-section.jsx";
+import { TraySectionPreview } from "./tray-section.jsx";
 
 const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
@@ -37,7 +37,7 @@ function TrayCanvas({ preview, createPreviewView, mountedTray }) {
   return <div ref={ref} className="ai-preview-content">{fallback && <p className="ai-template-note">The interactive 3D view is unavailable.</p>}</div>;
 }
 
-function TrayPreview({ preview, createPreviewView, request }) {
+function TrayPreview({ preview, createPreviewView, openSectionNotes }) {
   const [view, setView] = useState("print");
   if (!preview.sections) return <TrayCanvas preview={preview} createPreviewView={createPreviewView} />;
   const section = preview.sections.find(entry => entry.id === view);
@@ -46,7 +46,8 @@ function TrayPreview({ preview, createPreviewView, request }) {
       {[["print", "Print pose"], ["mounted", "Mounted pose"], ...preview.sections.map(s => [s.id, s.label])].map(([id, label]) =>
         <button key={id} type="button" className="rm-seg-btn" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
     </div>
-    {section ? <TraySection key={section.id} section={section} preview={preview} request={request} /> : <TrayCanvas key={view} preview={preview} createPreviewView={createPreviewView} mountedTray={view === "mounted"} />}
+    {section ? <TraySectionPreview section={section} openNotes={event => openSectionNotes(preview, section, event.currentTarget)} />
+      : <TrayCanvas key={view} preview={preview} createPreviewView={createPreviewView} mountedTray={view === "mounted"} />}
   </div>;
 }
 
@@ -54,7 +55,7 @@ function TrayPreview({ preview, createPreviewView, request }) {
 // switch its variants, add it to the plate or take it off (Undo, no confirmation), look at it alone or
 // copy its id for an agent; the whole rack into the document, edited parts and the tray fit. What goes in the
 // rack (devices, shelves, walls, colours) is planned in the Rack builder at /rack (design/BUILDERS.md).
-export function RackWorkspace({ hidden, request, getRevision, getDocument, subscribe, createPreviewView, removeBodies }) {
+export function RackWorkspace({ hidden, request, getRevision, getDocument, subscribe, createPreviewView, removeBodies, openSectionNotes }) {
   const [settings, setSettings] = useState(() => readRackRecipe({ stack: DEFAULT_STACK }));
   // The tray fit as people think of it: the total around a device. Plans take half of it per side.
   const [clearance, setClearance] = useState(String(TRAY_FIT * 2));
@@ -339,7 +340,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         {busy && !preview && <PreviewProgress />}
         {preview ? <>
           <button type="button" className="rm-btn rm-back" onClick={() => setPreview(null)}>Back to rack</button>
-          <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} request={request} />
+          <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} openSectionNotes={openSectionNotes} />
         </> : <div className="rm-empty">
           {sides.length > 1 && <div className="rm-seg rm-sides" role="group" aria-label="Side">
             {sides.map(id => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(shownSide === id)} onClick={() => setSide(id)}>{id[0].toUpperCase() + id.slice(1)}</button>)}</div>}

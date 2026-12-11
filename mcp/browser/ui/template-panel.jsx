@@ -19,7 +19,7 @@ const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", c
 const PRINTER_FIELDS = [["width", "Print width (mm)", 1, 2000], ["depth", "Print depth (mm)", 1, 2000], ["height", "Print height (mm)", 1, 2000], ["edgeMargin", "Reserve per bed edge (mm)", 0, 20]];
 const BIN_LIMITS = { columns: { min: 1, max: GRIDFINITY_LIMITS.columns, step: 1 }, rows: { min: 1, max: GRIDFINITY_LIMITS.rows, step: 1 } };
 
-export function initTemplatePanel({ request, subscribe, createPreviewView, getDocument, getRevision, removeBodies }) {
+export function initTemplatePanel({ request, subscribe, createPreviewView, getDocument, getRevision, removeBodies, openSectionNotes }) {
   const root = document.getElementById("ai-templates-panel");
   const tabs = [...document.querySelectorAll('.ai-workspace-tabs [role="tab"]')];
   if (!root || !tabs.length) return;
@@ -29,7 +29,7 @@ export function initTemplatePanel({ request, subscribe, createPreviewView, getDo
   const drawer = createDrawerPlanner({ request, notify: flushSync });
   const view = { choose: null, activate: null };
   subscribe(kind => { if (!["preview", "version"].includes(kind)) drawer.deactivate(); });
-  flushSync(() => createRoot(root).render(<Workspace root={root} drawer={drawer} createPreviewView={createPreviewView} view={view}
+  flushSync(() => createRoot(root).render(<Workspace root={root} drawer={drawer} createPreviewView={createPreviewView} view={view} openSectionNotes={openSectionNotes}
     binServices={{ request, subscribe, getDocument, getRevision, createPreviewView, removeBodies }} />));
 
   function select(tab, resetScroll = false) {
@@ -71,7 +71,7 @@ export function initTemplatePanel({ request, subscribe, createPreviewView, getDo
   };
 }
 
-function Workspace({ root, drawer, createPreviewView, view, binServices }) {
+function Workspace({ root, drawer, createPreviewView, view, binServices, openSectionNotes }) {
   const [mode, setMode] = useState("drawer");
   const [active, setActive] = useState(false);
   const [wideHeader, setWideHeader] = useState(() => window.matchMedia("(min-width: 90rem)").matches);
@@ -97,7 +97,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices }) {
     {desktopContext && createPortal(<WorkflowHeader className="ai-generator-header--desktop" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={!wideHeader} />, desktopContext)}
     <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
     <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
-    <RackWorkspace hidden={mode !== "rack"} request={binServices.request} getRevision={binServices.getRevision} getDocument={binServices.getDocument} subscribe={binServices.subscribe} createPreviewView={createPreviewView} removeBodies={binServices.removeBodies} />
+    <RackWorkspace hidden={mode !== "rack"} {...binServices} openSectionNotes={openSectionNotes} />
     <ComponentsWorkspace active={active && mode === "components"} hidden={mode !== "components"} printArea={drawer.getPrintArea()} {...binServices} />
     <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
   </section>;

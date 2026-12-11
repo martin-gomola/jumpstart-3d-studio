@@ -36,7 +36,12 @@ try {
     await page.getByRole("button", { name: "Mini rack", exact: true }).click();
     await page.getByRole("list", { name: "Trays" }).getByRole("button", { name: /Mean Well LRS-75-5.*tray-/ }).click();
     await page.getByRole("button", { name: label, exact: true }).click();
-    return page.getByRole("img", { name: label, exact: true });
+    const preview = page.getByRole("img", { name: label, exact: true });
+    await preview.waitFor();
+    assert.equal(await page.getByRole("group", { name: "Annotation tools" }).count(), 0);
+    assert.equal(await preview.locator("[data-note-id]").count(), 0);
+    await page.getByRole("button", { name: "Open in Notes" }).click();
+    return page.getByRole("dialog", { name: "Notes", exact: true }).getByRole("img", { name: label, exact: true });
   }
   const drawing = await openSection("Brace and support tips");
   const screen = (u, v) => drawing.evaluate((svg, [u, v]) => {
@@ -83,15 +88,56 @@ try {
   assert.equal(more.hasMore, true);
   const last = await rpc("jumpstart_list_section_notes", { editorId, after: more.nextCursor });
   assert.deepEqual(last.notes.map(n => n.kind), ["highlight"]);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await drawing.locator(`[data-note-id="${first.notes[0].noteId}"]`).focus();
+  const end = drawing.getByLabel("End handle", { exact: true });
+  const handle = await end.boundingBox();
+  assert.ok(handle);
+  const endX = handle.x + handle.width / 2, endY = handle.y + handle.height / 2;
+  await page.mouse.move(endX, endY);
+  await page.mouse.down();
+  await page.mouse.move(endX + 24, endY - 12, { steps: 4 });
+  await page.mouse.up();
+  await page.getByText("Changes saved.", { exact: true }).waitFor();
+  const edited = await rpc("jumpstart_list_section_notes", { editorId, after: last.nextCursor });
+  const [arrow] = edited.notes;
+  assert.equal(arrow.noteId, first.notes[0].noteId);
+  assert.equal(arrow.change, "updated");
+  assert.deepEqual(arrow.points[0], first.notes[0].points[0]);
+  assert.notDeepEqual(arrow.points[1], first.notes[0].points[1]);
+  const stem = drawing.locator(`[data-note-id="${arrow.noteId}"] .rm-note-hit`);
+  const middle = await stem.evaluate(line => {
+    const { x, y } = new DOMPoint((line.x1.baseVal.value + line.x2.baseVal.value) / 2,
+      (line.y1.baseVal.value + line.y2.baseVal.value) / 2).matrixTransform(line.getScreenCTM());
+    return { x, y };
+  });
+  await page.mouse.move(middle.x, middle.y);
+  await page.mouse.down();
+  await page.mouse.move(middle.x - 12, middle.y + 14, { steps: 4 });
+  await page.mouse.up();
+  await page.getByText("Changes saved.", { exact: true }).waitFor();
+  const move = await rpc("jumpstart_list_section_notes", { editorId, after: edited.nextCursor });
+  assert.equal(move.notes[0].noteId, arrow.noteId);
+  assert.ok(arrow.points.every((point, i) => point[0] !== move.notes[0].points[i][0]));
+  await drawing.focus();
+  await page.keyboard.press("Delete");
+  await page.getByText("3 saved notes", { exact: false }).waitFor();
+  const deleted = await rpc("jumpstart_list_section_notes", { editorId, after: move.nextCursor });
+  assert.deepEqual(deleted.notes.map(({ noteId, change }) => [noteId, change]), [[arrow.noteId, "deleted"]]);
+  assert.equal(deleted.notes[0].points, undefined);
   const reopened = await rpc("jumpstart_preview_minirack_part", { editorId, partId: first.notes[0].part.id,
     expectedRevision: first.revision, includeImage: false });
   assert.equal(reopened.valid, true);
   assert.equal(reopened.part.assetId, first.notes[0].part.assetId);
+  await page.getByRole("button", { name: "Back to Mini rack" }).click();
+  await page.getByRole("dialog", { name: "Notes", exact: true }).waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("group", { name: "Annotation tools" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Open in Notes" }).evaluate(button => document.activeElement === button), true);
   await page.reload();
   await openSection("Brace and support tips");
-  await page.getByText("4 saved notes", { exact: false }).waitFor();
+  await page.getByText("3 saved notes", { exact: false }).waitFor();
   assert.deepEqual(errors, []);
-  console.log("Four annotation tools, section coordinates, MCP cursor, catalog lookup and persistence passed.");
+  console.log("Read-only rack section, Notes dialog and return focus, four annotation tools, MCP cursor and persistence passed.");
 } finally {
   await browser.close();
 }

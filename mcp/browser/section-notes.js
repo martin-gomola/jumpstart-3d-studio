@@ -23,19 +23,50 @@ async function transaction(mode, start) {
 }
 
 const range = (documentId, after) => IDBKeyRange.bound([documentId, after], [documentId, Number.MAX_SAFE_INTEGER], true);
+const identity = note => ({ ...note, noteId: note.noteId ?? note.sequence, change: note.change ?? "created" });
 
-export async function saveSectionNote(note) {
+export async function saveSectionNote(note, { replaceSequence, deleteSequence } = {}) {
   return transaction("readwrite", (store, done, reject) => {
+    const add = entry => {
+      const put = store.add(entry);
+      put.onsuccess = () => done(identity({ ...entry, sequence: put.result }));
+    };
+    const sequence = replaceSequence ?? deleteSequence;
+    if (sequence !== undefined) {
+      if (!Number.isSafeInteger(sequence) || sequence < 1 || (replaceSequence !== undefined && deleteSequence !== undefined)) {
+        return reject(new Error("Choose one saved mark to change."));
+      }
+      const get = store.get(sequence);
+      get.onsuccess = () => {
+        const previous = get.result;
+        const part = note.part;
+        if (!previous || previous.change === "deleted" || previous.documentId !== note.documentId ||
+            previous.section.id !== note.section.id || previous.section.offset !== note.section.offset ||
+            previous.part.bodyScope !== part.bodyScope ||
+            (part.bodyScope === "document"
+              ? previous.part.bodyId !== part.bodyId || previous.part.shapeFingerprint !== part.shapeFingerprint
+              : previous.part.id !== part.id || previous.part.assetId !== part.assetId)) {
+          return reject(new Error("This mark changed or is on another drawing. Reopen Notes to refresh."));
+        }
+        store.delete(sequence);
+        const noteId = identity(previous).noteId;
+        add(deleteSequence
+          ? { noteId, change: "deleted", kind: previous.kind, documentId: note.documentId, revision: note.revision, section: note.section, part }
+          : { ...note, noteId, change: "updated" });
+      };
+      return;
+    }
     const count = store.index("document").count(range(note.documentId, 0));
     count.onsuccess = () => {
-      if (count.result >= MAX_NOTES) return reject(new Error("This project has reached its section note limit."));
-      const put = store.add(note);
-      put.onsuccess = () => done({ ...note, sequence: put.result });
+      if (count.result < MAX_NOTES) return add(note);
+      const all = store.index("document").getAll(range(note.documentId, 0));
+      all.onsuccess = () => all.result.filter(entry => entry.change !== "deleted").length < MAX_NOTES
+        ? add(note) : reject(new Error("This project has reached its section note limit."));
     };
   });
 }
 
-export async function listSectionNotes(documentId, { after = 0, limit = 20, sectionId, assetId, bodyId } = {}) {
+export async function listSectionNotes(documentId, { after = 0, limit = 20, sectionId, assetId, bodyId, currentOnly } = {}) {
   return transaction("readonly", (store, done) => {
     const notes = [];
     const cursor = store.index("document").openCursor(range(documentId, after));
@@ -47,8 +78,8 @@ export async function listSectionNotes(documentId, { after = 0, limit = 20, sect
         return done({ notes, nextCursor: notes.at(-1)?.sequence ?? after, hasMore });
       }
       const note = entry.value;
-      if ((!sectionId || note.section.id === sectionId) && (!assetId || note.part.assetId === assetId) &&
-          (!bodyId || note.part.bodyId === bodyId)) notes.push(note);
+      if (!(currentOnly && note.change === "deleted") && (!sectionId || note.section.id === sectionId) && (!assetId || note.part.assetId === assetId) &&
+          (!bodyId || note.part.bodyId === bodyId)) notes.push(identity(note));
       entry.continue();
     };
   });
