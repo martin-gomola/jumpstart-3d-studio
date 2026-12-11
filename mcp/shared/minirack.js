@@ -38,7 +38,7 @@ export const STARTER_TRAY = {
   maxBack: 150,
 };
 export { LRS75_TRAY_FILE };
-export const LRS75_TRAY_VERSION = 9;
+export const LRS75_TRAY_VERSION = 10;
 export const LRS75_FACE_THICKNESS = FRAME.panel;
 const LRS75_TRAY_HALF_HEIGHT = 44.45 / 2;
 export const LRS75_MOUNT = { seat: 3.2, screw: 5, maxPenetration: 3 };

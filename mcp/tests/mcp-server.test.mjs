@@ -67,6 +67,7 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       "jumpstart_save_document",
       "jumpstart_reopen_document",
       "jumpstart_export_project",
+      "jumpstart_list_section_notes",
       "jumpstart_preview_feature_edit",
       "jumpstart_preview_native_model",
       "jumpstart_preview_native_parameters",

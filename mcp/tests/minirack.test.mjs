@@ -139,7 +139,7 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   const [leftRoot, rightRoot] = armWidths(4.05), [leftArm, rightArm] = armWidths(4.7);
   assert.ok(leftRoot > leftArm + 0.6 && rightRoot > rightArm + 0.6, "both arm roots taper into the front face");
   const span = (y, z) => sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, y, z] }).intervals;
-  const rootSections = [4.05, 4.24, 4.44, 4.7, 5.5].map(z => span(20.225, z));
+  const rootSections = [4.2, 6, 9, 11.3, 12].map(z => span(20.225, z));
   assert.ok(rootSections.every(intervals => intervals.length === 3), "only the three arm roots extend from the front");
   const rootWidth = ([a, b]) => b - a;
   for (let arm = 0; arm < 3; arm++) {
@@ -147,6 +147,8 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     assert.ok(widths.slice(1, 4).every((width, i) => width < widths[i] - 0.1), "each root tapers continuously");
     assert.ok(Math.abs(widths[4] - widths[3]) < 0.02, "the taper ends flush with the arm");
   }
+  assert.deepEqual(rootSections[1].map(interval => interval.map(value => +value.toFixed(1))),
+    [[-52.4, -35.5], [-15.5, 9.5], [35.5, 52.4]], "four triangular gussets widen the roots on their inward sides");
   assert.deepEqual(rootSections.at(-1).map(interval => interval.map(value => +value.toFixed(1))),
     [[-52.4, -40], [-11, 5], [40, 52.4]]);
   for (const y of [-21.975, 21.975]) {
@@ -181,13 +183,14 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   }
   const [leftTie, centreArm, rightTie] = span(20.625, 60);
   assert.ok(leftTie?.[1] < centreArm?.[0] && rightTie?.[0] > centreArm?.[1], "the two ties approach the central arm diagonally");
-  for (const y of [19.425, 20.625, 21.825]) {
+  for (const y of [19.125, 20.625, 22.125]) {
     const [left, , right] = span(y, 60);
     assert.ok([left, right].every(tie => Math.abs(rootWidth(tie) - 4.3) < 0.02), "the rectangular ties are 4.3 mm wide across their thickness");
   }
-  for (const [a, b] of [leftTie, rightTie]) {
-    const [tie] = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [(a + b) / 2, 0, 60] }).intervals;
-    assert.ok(Math.abs(rootWidth(tie) - 2.6) < 0.02, "the rectangular ties are 2.6 mm thick");
+  const [seat] = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [0, 0, 60] }).intervals;
+  for (const [x, depth] of [[-46, 30], [46, 30], [(leftTie[0] + leftTie[1]) / 2, 60], [(rightTie[0] + rightTie[1]) / 2, 60]]) {
+    const [section] = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, depth] }).intervals;
+    assert.ok(section.every((face, i) => Math.abs(face - seat[i]) < 0.02), "both faces of the supports and ties lie on the 3.2 mm central seat planes");
   }
   assert.equal(span(20.625, 79).length, 1, "both ties connect to the central arm before the rear M3 hole");
   const [rear, ...otherRearSpans] = span(20.225, 100);

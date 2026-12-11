@@ -1,22 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 
-export function TraySection({ section }) {
-  const axes = section.axis === "X" ? [2, 1] : section.axis === "Y" ? [0, 2] : [0, 1];
-  if (!section.segments.length) return <p className="rm-note">This plane does not cut the tray.</p>;
-  const lines = section.segments.map(segment => segment.map(point => [point[axes[0]], -point[axes[1]]]));
-  const points = lines.flat();
-  const x = points.map(point => point[0]), y = points.map(point => point[1]);
-  const minX = Math.min(...x), minY = Math.min(...y);
-  const width = Math.max(...x) - minX, height = Math.max(...y) - minY;
-  const margin = Math.max(width, height) * 0.08;
-  return <figure className="rm-tray-section">
-    <svg role="img" aria-label={section.label} viewBox={`${minX - margin} ${minY - margin} ${width + 2 * margin} ${height + 2 * margin}`}>
-      <path d={lines.map(([a, b]) => `M${a.join(",")}L${b.join(",")}`).join("")} />
-    </svg>
-    <figcaption>{section.label} · {section.axis} = {section.offset} mm in print pose</figcaption>
-  </figure>;
-}
-
 export function Lrs75PrintPilot({ preview, request }) {
   const [result, setResult] = useState(null);
   const [active, setActive] = useState(false);

@@ -6,7 +6,7 @@
 
 ![Docker Compose](https://img.shields.io/badge/Run-Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![MCP](https://img.shields.io/badge/AI-Local%20MCP-477652)
-![Studio 0.1.77](https://img.shields.io/badge/Studio-0.1.77-1f4fa8)
+![Studio 0.1.80](https://img.shields.io/badge/Studio-0.1.80-1f4fa8)
 ![Editor 3.0.8.62](https://img.shields.io/badge/Editor-JumpStart%203D%203.0.8.62-365F40)
 [![MIT License](https://img.shields.io/badge/License-MIT-6B7D5C.svg)](LICENSE)
 
@@ -117,6 +117,20 @@ using X2D PETG at 0.20 mm, front face down, with supports and raft off.
 The host runner picks up the request through the existing Docker exports mount
 and returns the sliced 3MF and a short report. Physical test results are recorded
 in the browser for the selected asset revision.
+
+On a named LRS-75 section, use **Arrow**, **Line**, **Highlight**, or **Text**.
+Annotations save as you place them, separately from the geometry, in this
+browser's project. **jumpstart_list_section_notes** returns structured notes
+from the current editor. Pass its `nextCursor` as `after` to read new notes.
+Locations use print-pose world millimetres. Each note includes the catalog
+asset and source document revision, so an agent can resolve a fresh preview.
+
+Open **Notes** from the editor with one body selected. Use **View** or **Section**
+with **Front**, **Left**, or **Top**, then add arrows, lines, highlights, or
+text. Notes retain their body-local location through placement changes.
+Agents can pass the actual `bodyId` to **jumpstart_list_section_notes** and
+check `placementStatus` before using the current-world coordinates. When the
+body's shape changes, the original coordinates and revision remain available.
 
 ## What this repo adds to JumpStart 3D
 

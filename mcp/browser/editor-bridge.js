@@ -20,7 +20,12 @@ import { rackPartFiles, rackPartPlan, rackPartRows, rackPartTitle } from "./plan
 import { finishHandoff, offerRecipe, readHandoff } from "./builder-handoff.js";
 import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
-import { selectGeometry } from "../shared/geometry.js";
+import { sectionTriangleMesh, selectGeometry } from "../shared/geometry.js";
+import { LRS75_SECTIONS, LRS75_TRAY_FILE } from "../shared/lrs75-pilot.js";
+import { normalizeSectionNote } from "../shared/section-notes.js";
+import { modelNoteLocation, modelNoteView, notePointInWorld } from "../shared/model-notes.js";
+import { listSectionNotes, saveSectionNote } from "./section-notes.js";
+import { initNotesWorkspace } from "./ui/model-notes.jsx";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
 import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
 import { mountViewportSelection, partReference } from "./ui/viewport-selection.jsx";
@@ -69,6 +74,8 @@ function fingerprint(doc) {
 function geometryFingerprint(body, document) {
   return fingerprint({ node: resolveNode(body.node, document), matrix: body.m });
 }
+
+const shapeFingerprint = (body, document) => fingerprint(resolveNode(body.node, document));
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -761,6 +768,14 @@ export function initMcp(app) {
     return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors, ...(status.body.mcpPhoneCradle ? { phoneCradle: clone(status.body.mcpPhoneCradle) } : {}) };
   }
 
+  function notesTarget(bodyId) {
+    assertIdle();
+    const { body, view, error, pending } = readyBodies(app, [bodyId])[0];
+    if (error || pending || !view?.data?.triangles?.length) throw new Error(error || "Select a body with completed geometry.");
+    const { vertices, triangles, bbox } = view.data;
+    return { body, mesh: { vertices, triangles, bounds: bbox }, shape: shapeFingerprint(body, store.doc) };
+  }
+
   function projectBytes(doc) {
     const text = JSON.stringify({ app: "jumpstart-3d", version: 1, doc });
     const bytes = new TextEncoder().encode(text);
@@ -927,6 +942,14 @@ export function initMcp(app) {
             return { ...preview, part: { id: row.ref, name: rackPartTitle(row), qty: row.qty, note: row.note, source: "this design's rack", recipeId: stored.id, material: rack.material, geometryRevision } };
           }
         }
+        // A section note may come from the example rack before a recipe has been applied.
+        if (p.partId === "tray-lrs75") {
+          const asset = await partAsset(LRS75_TRAY_FILE);
+          const row = rackPartRows(planRack({ counts: { lrs75: 1 } })).find(row => row.ref === p.partId);
+          const plan = rackPartPlan(row, { [asset.name]: asset.assetId }, {});
+          const preview = await previewModel(plan, p.includeImage !== false, [], p.section, p.expectedRevision, [asset], p.requirements, p.detail);
+          return { ...preview, part: { id: row.ref, name: rackPartTitle(row), note: row.note, source: "catalog", assetId: asset.assetId } };
+        }
         const part = MINIRACK_PARTS.find(entry => entry.id === p.partId);
         if (!part) {
           const known = rack ? rackPartRows(planRack({ ...rack, printArea: savedPrintArea(globalThis.localStorage) })).map(entry => entry.ref) : MINIRACK_PARTS.map(entry => entry.id);
@@ -987,6 +1010,59 @@ export function initMcp(app) {
           if (result.meshValidation) { preview.meshChecks ||= new Map(); preview.meshChecks.set(p.bodyId, result.meshValidation.valid); preview.failedMesh = [...preview.meshChecks.values()].some((pass) => !pass); }
         }
         return result;
+      }
+      case "record_section_note": {
+        const source = inspectionSource(p);
+        const preview = previews.get(p.previewId);
+        const part = preview?.compiled.document.bodies.find(body => body.id === p.bodyId);
+        const asset = preview?.compiled.document.assets?.[part?.node.asset];
+        const section = LRS75_SECTIONS.find(section => section.id === p.sectionId);
+        if (!section || asset?.name !== LRS75_TRAY_FILE || part?.mcpSource?.ref !== "tray-lrs75")
+          throw new Error("Open a named section on the LRS-75 catalog preview.");
+        const cut = sectionTriangleMesh(source.mesh, { ...section, tolerance: 0.0001 });
+        const note = normalizeSectionNote(cut, p.note);
+        return saveSectionNote({ ...note, documentId: preview.baseDocumentId, revision: preview.baseSnapshot,
+          section: { ...section, pose: "front-face-down" },
+          part: { id: part.mcpSource.ref, name: part.mcpSource.plan, assetId: part.node.asset, bodyId: part.id,
+            bodyScope: "catalog-preview", previewId: p.previewId } });
+      }
+      case "get_notes_target": {
+        const { body, mesh, shape } = notesTarget(p.bodyId);
+        return { bodyId: body.id, name: body.name, documentId: store.doc.id, revision: currentRevision(), shapeFingerprint: shape, mesh };
+      }
+      case "record_model_note": {
+        if (p.documentId !== store.doc.id || p.revision !== currentRevision()) throw new Error("The document changed. Reopen Notes for the selected body.");
+        const { body, mesh, shape } = notesTarget(p.bodyId);
+        if (shape !== p.shapeFingerprint) throw new Error("The selected geometry changed. Reopen Notes for this body.");
+        const view = modelNoteView(mesh, p.view?.kind, p.view?.axis, p.view?.offset);
+        const { kind, text, points, anchor, anchorKind } = modelNoteLocation(mesh, view, p.note);
+        return saveSectionNote({ kind, ...(text ? { text } : {}), documentId: p.documentId, revision: p.revision, anchorKind,
+          section: { id: view.id, label: view.label, axis: view.axis, offset: view.offset, kind: view.kind, pose: "body-local" },
+          part: { bodyId: body.id, name: body.name, bodyScope: "document", shapeFingerprint: shape },
+          localPoints: points, points: points.map(point => notePointInWorld(body.m, point)),
+          ...(anchor ? { localAnchor: anchor, anchor: notePointInWorld(body.m, anchor) } : {}) });
+      }
+      case "list_section_notes": {
+        const documentId = store.doc.id;
+        const page = await listSectionNotes(documentId, p);
+        if (documentId !== store.doc.id) throw new Error("The document changed while reading notes; retry in the intended editor.");
+        const revision = currentRevision();
+        const bodies = new Map();
+        return { documentId, revision, ...page, notes: page.notes.map(note => {
+          const sameRevision = note.revision === revision;
+          if (note.part.bodyScope !== "document") return { ...note, sameRevision };
+          const { bodyId } = note.part;
+          if (!bodies.has(bodyId)) {
+            const body = store.doc.bodies.find(entry => entry.id === bodyId);
+            bodies.set(bodyId, body ? { body, shape: shapeFingerprint(body, store.doc) } : null);
+          }
+          const current = bodies.get(bodyId);
+          if (!current) return { ...note, sameRevision, placementStatus: "body-missing" };
+          if (current.shape !== note.part.shapeFingerprint) return { ...note, sameRevision, placementStatus: "geometry-changed" };
+          const world = point => notePointInWorld(current.body.m, point);
+          return { ...note, sameRevision, placementStatus: "current", currentPoints: note.localPoints.map(world),
+            ...(note.localAnchor ? { currentAnchor: world(note.localAnchor) } : {}) };
+        }) };
       }
       case "select_geometry": {
         const { selectors } = inspectionSource(p);
@@ -1074,6 +1150,7 @@ export function initMcp(app) {
     if (app.mode === "arch" && (action.startsWith("preview_") || action === "apply_model")) app.setMode("advanced");
     return enqueue({ action, params });
   };
+  initNotesWorkspace(app, localRequest);
   const createPreviewView = (previewId, baseplateId, cameraState, existing) => {
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired. Generate it again.");
@@ -1137,7 +1214,7 @@ export function initMcp(app) {
     try {
       const { command } = await post("/poll", { editorId }, pollAbort.signal);
       if (command) {
-        const reading = ["get_document", "inspect_geometry", "select_geometry", "list_editors", "get_tutorial_status", "render_drawing", "export_drawing"].includes(command.action);
+        const reading = ["get_document", "inspect_geometry", "list_section_notes", "select_geometry", "list_editors", "get_tutorial_status", "render_drawing", "export_drawing"].includes(command.action);
         if (!reading) clearTimeout(statusTimer);
         showStatus({ action: command.action, checking: false, online: true, recent: true, ...(reading ? {} : { error: null, outcome: null }) });
         const before = currentRevision();

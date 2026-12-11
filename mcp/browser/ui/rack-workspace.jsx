@@ -11,7 +11,8 @@ import { platedParts, rackPartAt, rackPartFiles, rackPartGroups, rackPartPlan, r
 import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 import { STUDIO_VERSION } from "../../../src/product-info.js";
 import { LRS75_SECTIONS } from "../../shared/lrs75-pilot.js";
-import { Lrs75PrintPilot, TraySection } from "./lrs75-pilot.jsx";
+import { Lrs75PrintPilot } from "./lrs75-pilot.jsx";
+import { TraySection } from "./tray-section.jsx";
 
 const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
@@ -36,7 +37,7 @@ function TrayCanvas({ preview, createPreviewView, mountedTray }) {
   return <div ref={ref} className="ai-preview-content">{fallback && <p className="ai-template-note">The interactive 3D view is unavailable.</p>}</div>;
 }
 
-function TrayPreview({ preview, createPreviewView }) {
+function TrayPreview({ preview, createPreviewView, request }) {
   const [view, setView] = useState("print");
   if (!preview.sections) return <TrayCanvas preview={preview} createPreviewView={createPreviewView} />;
   const section = preview.sections.find(entry => entry.id === view);
@@ -45,7 +46,7 @@ function TrayPreview({ preview, createPreviewView }) {
       {[["print", "Print pose"], ["mounted", "Mounted pose"], ...preview.sections.map(s => [s.id, s.label])].map(([id, label]) =>
         <button key={id} type="button" className="rm-seg-btn" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
     </div>
-    {section ? <TraySection section={section} /> : <TrayCanvas key={view} preview={preview} createPreviewView={createPreviewView} mountedTray={view === "mounted"} />}
+    {section ? <TraySection key={section.id} section={section} preview={preview} request={request} /> : <TrayCanvas key={view} preview={preview} createPreviewView={createPreviewView} mountedTray={view === "mounted"} />}
   </div>;
 }
 
@@ -338,7 +339,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         {busy && !preview && <PreviewProgress />}
         {preview ? <>
           <button type="button" className="rm-btn rm-back" onClick={() => setPreview(null)}>Back to rack</button>
-          <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} />
+          <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} request={request} />
         </> : <div className="rm-empty">
           {sides.length > 1 && <div className="rm-seg rm-sides" role="group" aria-label="Side">
             {sides.map(id => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(shownSide === id)} onClick={() => setSide(id)}>{id[0].toUpperCase() + id.slice(1)}</button>)}</div>}

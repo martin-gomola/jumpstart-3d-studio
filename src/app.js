@@ -1098,7 +1098,7 @@ function onKey(e) {
   const tag = (e.target.tagName || "").toLowerCase();
   if (e.target.closest?.("tool-choice")) return;
   if (tag === "input" || tag === "select" || tag === "textarea") return;
-  if (document.querySelector(".modal-back")) return;
+  if (document.querySelector(".modal-back, .notes-dialog[open]")) return;
   // the 3D Print Sim never changes the design: only view keys work there
   if (app.simLock) {
     if (e.key === "Home") { app.vp.setView("home", app.scene.allBox()); return; }

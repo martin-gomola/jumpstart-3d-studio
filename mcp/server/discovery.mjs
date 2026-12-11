@@ -51,6 +51,7 @@ const DEFERRED_OPERATIONS = {
   drawerLayout: "Measured drawer filled with cell-aligned Gridfinity bins and optional baseplate tiles.",
   holePattern: "Grid or circle layout of round, square, hex or slot cuts on a flat body face.",
   pathPattern: "Place body copies along an existing path sketch.",
+  featurePattern: "Repeat native features in a linear or circular pattern.",
   phoneCradle: "Native angled phone cradle with plate, ribs and a stop.",
   gear: "Spur, rack or bevel gear by module and tooth count.",
   knurl: "Knurled round knob with optional round, hex or D bore; grows along +Z from position.",

@@ -625,7 +625,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.77" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.80" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -915,6 +915,7 @@ async function executeTool(name, args) {
     case "jumpstart_preview_feature_edit": return await run("preview_feature_edit", { ...args, editorId: host(args) });
     case "jumpstart_preview_parameters": return await run("preview_parameters", { ...args, editorId: host(args) });
     case "jumpstart_inspect_geometry": return await run("inspect_geometry", { ...args, editorId: host(args) });
+    case "jumpstart_list_section_notes": return await run("list_section_notes", { ...args, editorId: host(args) });
     case "jumpstart_select_geometry": return await run("select_geometry", { ...args, editorId: host(args) });
     case "jumpstart_save_document": return await run("save_document", { ...args, editorId: host(args) });
     case "jumpstart_export_project": {
@@ -1053,7 +1054,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.77" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.80" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1063,7 +1064,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.77" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.80" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

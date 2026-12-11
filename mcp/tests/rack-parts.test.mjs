@@ -31,7 +31,7 @@ test("every part of a rack has one id, and every id builds a plan of its own", (
       for (const row of rows) {
         const plan = rackPartPlan(row, fakeIds(row), { clearance: 0.1, vents: "triangle" });
         assert.ok((plan.operations?.length || plan.primitives?.length || plan.features?.length), `${row.ref} builds something`);
-        assert.equal(plan.name, `${row.ref}-v${row.ref === "tray-lrs75" ? 9 : 1}`);
+        assert.equal(plan.name, `${row.ref}-v${row.ref === "tray-lrs75" ? 10 : 1}`);
       }
     }
   }
