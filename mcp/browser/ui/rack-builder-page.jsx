@@ -4,7 +4,7 @@
 // hands the settings to the editor, which previews and applies them (design/BUILDERS.md).
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { BACK_PORTS, CABLE, FANS, PI_LAYOUTS, SCREW_FINISH, fanSpec, setPiLayout, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackDrop, stackMove, stackOpen } from "../../shared/minirack.js";
+import { BACK_PORTS, CABLE, FANS, PI_LAYOUTS, RACK_PRESETS, SCREW_FINISH, fanSpec, setPiLayout, DEFAULT_STACK, DEVICES, DEVICE_IDS, IEC, LAN_MAX, MAGNETS, MATERIALS, MICROLAB, MOUNTS, VENT_STYLES, editWall, hardwareRows, partRows, planRack, readRackRecipe, stackAdd, stackDrop, stackMove, stackOpen } from "../../shared/minirack.js";
 import { CAP_FILE } from "../../shared/minirack-structure.js";
 import { savedPrintArea } from "../../shared/print-area.js";
 import { finishHandoff, putHandoff, readHandoff } from "../builder-handoff.js";
@@ -47,7 +47,7 @@ function partGroups(plan) {
 }
 const svg16 = d => <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const ICON = { up: "M8 13V3M3.5 7.5 8 3l4.5 4.5", down: "M8 3v10M3.5 8.5 8 13l4.5-4.5", bin: "M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5",
-  plus: "M8 3v10M3 8h10", cube: "M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6" };
+  plus: "M8 3v10M3 8h10", copy: "M5.5 5.5h8v8h-8z M10.5 5.5v-3h-8v8h3", cube: "M8 1.8 13.5 5v6L8 14.2 2.5 11V5z M2.5 5 8 8.2 13.5 5 M8 8.2v6" };
 // A round pictogram button; its name is the tooltip and the accessible label.
 const Act = ({ label, icon, ...rest }) => <button type="button" className="act" aria-label={label} title={label} {...rest}>{svg16(ICON[icon])}</button>;
 const Seg = ({ value, options, onChange, label }) => <div className="seg" style={{ display: "flex" }} role="group" aria-label={label}>
@@ -61,7 +61,7 @@ function Builder() {
   const [view, setView] = useState({ view: "front", sel: 4, solo: null, show: { left: true, right: true, back: true, lid: true }, rx: -20, ry: 32 });
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(() => new Set(["Frame"]));
-  const [tab, setTab] = useState("devices");
+  const [tab, setTab] = useState("build");
   const [dragging, setDragging] = useState(false);
   const [vh, setVh] = useState(() => innerHeight);
   useEffect(() => { const resize = () => setVh(innerHeight); addEventListener("resize", resize); return () => removeEventListener("resize", resize); }, []);
@@ -111,6 +111,8 @@ function Builder() {
     return step > 0 && level && level.z + level.units + 0.5 <= height ? stackDrop(settings.stack, at, level.z + 0.5) : settings.stack;
   };
   const move = (at, step) => { const next = moved(at, step), to = next.indexOf(settings.stack[at]); editStack(next, to); return to; };
+  // Another shelf like this one, right above it; null when the rack has no room or the device its limit.
+  const duplicated = at => { const next = [...settings.stack.slice(0, at + 1), { ...settings.stack[at] }, ...settings.stack.slice(at + 1)]; return blocked(next) ? null : next; };
   const count = id => settings.stack.reduce((n, e) => n + (e.id === id ? (id === "blank" ? 1 : e.devices) : 0), 0);
   const lessOf = id => { const at = settings.stack.map(e => e.id).lastIndexOf(id); if (at < 0) return settings.stack;
     return id !== "blank" && settings.stack[at].devices > 1 ? settings.stack.map((e, k) => k === at ? { ...e, devices: e.devices - 1 } : e) : settings.stack.filter((_, k) => k !== at); };
@@ -242,15 +244,24 @@ function Builder() {
   const colors = settings.colors, uses = {};
   for (const [key, what] of [["body", "body"], ["strip", "strips"], ["pattern", "accent"]]) (uses[colors[key]] ??= []).push(what);
   const material = MATERIALS[settings.material], filaments = new Set(Object.values(colors)).size;
-  const tabs = [["devices", "Devices"], ["build", "Build"], ["parts", `Parts (${printed})`]];
+  const tabs = [["build", "Rack settings"], ["parts", `Parts (${printed})`]];
+  // The picked shelf's facts, as a list of what it is: where it sits, its size, power and what prints.
+  const level = entry && plan.levels.find(l => l.at === entry.at), device = DEVICES[entry?.id];
+  const facts = !level ? [] : [
+    ["Position", `${level.z}U to ${level.z + level.units}U`],
+    ["Height", units(level.units)],
+    ...(device ? [["Size", `${device.size.map(v => +v.toFixed(1)).join(" × ")} mm`]] : []),
+    ["Power", !device || !level.devices ? "None" : device.external ? "Own adapter" : `${(device.peak * level.devices).toFixed(1)} W busy, ${(device.max * level.devices).toFixed(1)} W worst`],
+    ["Prints", level.blank ? `Printed cover, ${mountText(level.mount)}` : level.generated ? "Generated tray" : (level.part ?? "").replace(/-/g, " ")],
+    ["Fits", "Microlab 2"],
+  ];
+  const dup = entry && entry.kind !== "free" ? duplicated(entry.at) : null;
+  const showParts = () => { setTab("parts"); requestAnimationFrame(() => document.getElementById("tab-parts")?.focus()); };
 
   return <div className="page" style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern, ...(settings.screws === "black" ? { "--screw": "#2c2c2e" } : {}) }}>
     <header className="bar">
       <div className="crumb" title="Saved in this browser"><b>Home lab rack</b> Saved</div>
-      <div className="seg" role="group" aria-label="View">
-        {[["front", "Front"], ["left", "Left"], ["right", "Right"], ["back", "Back"], ["top", "Top"], ["bottom", "Bottom"], ["3d", "3D"]].map(([id, name]) =>
-          <button key={id} type="button" aria-pressed={String(view.view === id)} onClick={() => ui({ view: id })}>{name}</button>)}
-      </div>
+      <span />
       <div className="actions">
         <button type="button" className="icon-btn" aria-label="Undo" title="Undo (⌘Z)" disabled={!history.past.length} onClick={undo}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M5 3 2 6l3 3M2 6h7.5a4 4 0 0 1 0 8H7" /></svg></button>
         <button type="button" className="icon-btn" aria-label="Redo" title="Redo (⌘⇧Z)" disabled={!history.future.length} onClick={redo}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="m11 3 3 3-3 3m3-3H6.5a4 4 0 0 0 0 8H9" /></svg></button>
@@ -260,6 +271,43 @@ function Builder() {
     </header>
 
     <main>
+      {/* The library: the frame, the parts to add and racks to start from (PrintableRacks' left column). */}
+      <section className="library" aria-label="Rack library">
+        <div className="card">
+          <div className="group first">Frame</div>
+          <h2>Microlab 2 <small>{units(height)}</small></h2>
+          <p className="inspect-sub">{plan.size.width} × {plan.size.depth} × {Math.round(plan.size.height)} mm · {MICROLAB.opening} mm opening</p>
+          <div className="group">Rack height</div>
+          <Seg label="Rack height" value={settings.columns} options={[["4U", "4U"], ["6U", "6U", "Not yet: the 6U corner column needs a joint to print on a 25 x 25 cm bed"]]} onChange={columns => change({ columns })} />
+        </div>
+        <div className="card" id="panel-devices">
+          <h2>Add parts <small>where the planner puts them</small></h2>
+          {[...new Set(DEVICE_IDS.map(id => DEVICES[id].group))].map(group => <div key={group}>
+            <div className="group">{group}</div>
+            {DEVICE_IDS.filter(id => DEVICES[id].group === group).map(id => {
+              const n = count(id), next = moreOf(id), why = blocked(next);
+              return <div key={id} className={n ? "row" : "row off"}><span className="swatch" style={{ background: SWATCH[id] }} />
+                <div className="t"><b>{SHORT[id] ?? DEVICES[id].name}</b><span>{deviceNote(id)}</span></div>
+                <div className="step" role="group" aria-label={DEVICES[id].name}>
+                  <button type="button" aria-label="One fewer" disabled={!n} onClick={() => editStack(lessOf(id))}>−</button><output>{n}</output>
+                  <button type="button" aria-label="One more" disabled={!!why} title={why === "limit" ? `Max ${DEVICES[id].limit}` : why || "Add one where the planner puts it"} onClick={() => editStack(next)}>+</button></div></div>;
+            })}</div>)}
+          <div className="group">Panels and cooling</div>
+          <div className={count("blank") ? "row" : "row off"}><span className="swatch" style={{ background: SWATCH.blank }} /><div className="t"><b>Blank panel</b><span>+ adds 0.5U; pick 1U from an empty slot</span></div>
+            <div className="step" role="group" aria-label="Blank panels"><button type="button" aria-label="One fewer" disabled={!count("blank")} onClick={() => editStack(lessOf("blank"))}>−</button><output>{count("blank")}</output>
+              <button type="button" aria-label="One more" disabled={!!blocked(moreOf("blank"))} onClick={() => editStack(moreOf("blank"))}>+</button></div></div>
+          <div className="row"><span className="swatch" style={{ background: SWATCH.fan }} /><div className="t"><b>{fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}</b><span>{settings.fanSize} mm lid fan · {fanSpec(settings.fanSize).max} W</span></div>
+            <button type="button" className="switch" role="switch" aria-checked={String(settings.fan)} aria-label="Lid fan" onClick={() => change({ fan: !settings.fan })} /></div>
+          {settings.fan && <Seg label="Lid fan size" value={settings.fanSize} options={Object.keys(FANS).map(size => [Number(size), `${size} mm`])} onChange={size => change({ fanSize: size })} />}
+        </div>
+        <div className="card">
+          <h2>Starting points</h2>
+          {RACK_PRESETS.map(preset => <button key={preset.id} type="button" className="preset" aria-pressed={String(JSON.stringify(preset.stack) === JSON.stringify(settings.stack))}
+            onClick={() => { change({ stack: preset.stack }); ui({ sel: 0, solo: null }); }}><b>{preset.name}</b><span>{preset.note}</span></button>)}
+          <p className="note">Replaces the shelves; Undo brings yours back.</p>
+        </div>
+      </section>
+
       <section className="stage">
         <div className="stage-head">
           <div><h1>Microlab 2</h1><p>{units(height)} · {plan.size.width} × {plan.size.depth} × {Math.round(plan.size.height)} mm · {MICROLAB.opening} mm opening · {plan.size.feet} mm feet</p></div>
@@ -281,16 +329,30 @@ function Builder() {
               aria-label={e.kind === "free" ? `Empty slot, ${units(e.units)} at ${e.z}U` : `${e.name}, ${e.z}U to ${e.z + e.units}U. Arrow up or down moves it`}
               className={`lbl${i === sel ? " sel" : ""}${e.kind === "free" ? " free" : ""}`} data-slot={i} style={{ top: drawing.pct((e.z + e.units / 2) * U) }}><b>{e.name}</b>{e.note}</div>)}
             {backLabels.map(l => <div key={l.name} className="lbl" style={{ top: drawing.pct(l.z), cursor: "default" }}><b>{l.name}</b>{l.note}</div>)}
+            {/* The picked shelf's actions, floating just above it on the drawing. */}
+            {view.view === "front" && entry && entry.kind !== "free" && !dragging && <div className="shelf-tools" role="toolbar" aria-label={`${entry.name} actions`}
+              style={{ top: drawing.pct((entry.z + entry.units) * U) }} onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
+              <Act label="Move up (arrow up)" icon="up" disabled={moved(entry.at, 1) === settings.stack} onClick={() => move(entry.at, 1)} />
+              <Act label="Move down (arrow down)" icon="down" disabled={moved(entry.at, -1) === settings.stack} onClick={() => move(entry.at, -1)} />
+              <Act label="Duplicate" icon="copy" disabled={!dup} onClick={() => editStack(dup, sel + 1)} />
+              <Act label="View on its own in 3D" icon="cube" onClick={() => ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
+              <Act label="Remove (Delete)" icon="bin" onClick={() => { remove(entry.at); ui({ solo: null }); }} />
+            </div>}
             <div className="cap">{caption}</div>
           </>}
         </div>
-        <div className="hint">{view.view === "front"
-          ? <><span><kbd>Click</kbd> a shelf or an empty slot</span><span><kbd>Drag</kbd> or arrow keys move it</span><span><kbd>Delete</kbd> removes it</span></>
-          : is3d ? <><span><kbd>Drag</kbd> to turn</span><span>The wall buttons above the rack show or hide each wall</span></>
-          : <span>Switch to <kbd>Front</kbd> to edit shelves</span>}</div>
+        {/* The stage's bottom bar: the views and the parts list (the rack's size and space are in the head and the Overview). */}
+        <div className="stage-bar">
+          <span />
+          <div className="seg" role="group" aria-label="View">
+            {[["front", "Front"], ["left", "Left"], ["right", "Right"], ["back", "Back"], ["top", "Top"], ["bottom", "Bottom"], ["3d", "3D"]].map(([id, name]) =>
+              <button key={id} type="button" aria-pressed={String(view.view === id)} onClick={() => ui({ view: id })}>{name}</button>)}
+          </div>
+          <button type="button" className="btn" onClick={showParts}>Parts list <span className="count">{printed}</span></button>
+        </div>
       </section>
 
-      <aside>
+      <aside className="inspector">
         <div className="card" aria-live="polite">
           {!entry ? <><h2>Nothing selected</h2><p className="inspect-sub">Click a shelf or an empty slot in the rack.</p></>
             : entry.kind !== "free" ? <>
@@ -298,9 +360,11 @@ function Builder() {
               <p className="inspect-sub">{entry.note === units(entry.units) ? "" : `${entry.note} · `}{entry.z}U to {entry.z + entry.units}U from the floor</p>
               {entry.layout && <div style={{ marginTop: 12 }}><Seg label="Pi shelf" value={entry.layout} options={Object.entries(PI_LAYOUTS).map(([id, l]) => [id, l.short])}
                 onChange={id => editStack(settings.stack.map((e, i) => i === entry.at ? setPiLayout(e, id) : e))} /></div>}
+              <dl className="details">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
               <div className="inspect-actions">
                 <div><Act label={solo === sel && is3d ? "Show whole rack" : "View on its own in 3D"} icon="cube" aria-pressed={String(solo === sel && is3d)}
                   onClick={() => solo === sel && is3d ? ui({ solo: null }) : ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
+                  <Act label="Duplicate" icon="copy" disabled={!dup} onClick={() => editStack(dup, sel + 1)} />
                   <Act label="Remove" icon="bin" onClick={() => { remove(entry.at); ui({ solo: null }); }} /></div>
                 <div><Act label="Move up" icon="up" disabled={moved(entry.at, 1) === settings.stack} onClick={() => move(entry.at, 1)} />
                   <Act label="Move down" icon="down" disabled={moved(entry.at, -1) === settings.stack} onClick={() => move(entry.at, -1)} /></div>
@@ -346,31 +410,8 @@ function Builder() {
           {tabs.map(([id, name]) => <button key={id} type="button" role="tab" id={`tab-${id}`} aria-controls={`panel-${id}`} aria-selected={String(tab === id)} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)}>{name}</button>)}
         </div>
 
-        <div className="card" role="tabpanel" id="panel-devices" aria-labelledby="tab-devices" hidden={tab !== "devices"}>
-          <h2>Devices</h2>
-          {[...new Set(DEVICE_IDS.map(id => DEVICES[id].group))].map(group => <div key={group}>
-            <div className="group">{group}</div>
-            {DEVICE_IDS.filter(id => DEVICES[id].group === group).map(id => {
-              const n = count(id), next = moreOf(id), why = blocked(next);
-              return <div key={id} className={n ? "row" : "row off"}><span className="swatch" style={{ background: SWATCH[id] }} />
-                <div className="t"><b>{SHORT[id] ?? DEVICES[id].name}</b><span>{deviceNote(id)}</span></div>
-                <div className="step" role="group" aria-label={DEVICES[id].name}>
-                  <button type="button" aria-label="One fewer" disabled={!n} onClick={() => editStack(lessOf(id))}>−</button><output>{n}</output>
-                  <button type="button" aria-label="One more" disabled={!!why} title={why === "limit" ? `Max ${DEVICES[id].limit}` : why || "Add one where the planner puts it"} onClick={() => editStack(next)}>+</button></div></div>;
-            })}</div>)}
-          <div className="group">Panels and cooling</div>
-          <div className={count("blank") ? "row" : "row off"}><span className="swatch" style={{ background: SWATCH.blank }} /><div className="t"><b>Blank panel</b><span>+ adds 0.5U; pick 1U from an empty slot</span></div>
-            <div className="step" role="group" aria-label="Blank panels"><button type="button" aria-label="One fewer" disabled={!count("blank")} onClick={() => editStack(lessOf("blank"))}>−</button><output>{count("blank")}</output>
-              <button type="button" aria-label="One more" disabled={!!blocked(moreOf("blank"))} onClick={() => editStack(moreOf("blank"))}>+</button></div></div>
-          <div className="row"><span className="swatch" style={{ background: SWATCH.fan }} /><div className="t"><b>{fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}</b><span>{settings.fanSize} mm lid fan · {fanSpec(settings.fanSize).max} W</span></div>
-            <button type="button" className="switch" role="switch" aria-checked={String(settings.fan)} aria-label="Lid fan" onClick={() => change({ fan: !settings.fan })} /></div>
-          {settings.fan && <Seg label="Lid fan size" value={settings.fanSize} options={Object.keys(FANS).map(size => [Number(size), `${size} mm`])} onChange={size => change({ fanSize: size })} />}
-        </div>
-
         <div className="card" role="tabpanel" id="panel-build" aria-labelledby="tab-build" hidden={tab !== "build"}>
-          <h2>Build</h2>
-          <div className="group">Rack height</div>
-          <Seg label="Rack height" value={settings.columns} options={[["4U", "4U"], ["6U", "6U", "Not yet: the 6U corner column needs a joint to print on a 25 x 25 cm bed"]]} onChange={columns => change({ columns })} />
+          <h2>Rack settings</h2>
           <div className="group">Side vents</div>
           <div className="options" style={{ marginTop: 0 }}>
             {Object.entries(VENT_STYLES).map(([id, name]) => <button key={id} type="button" className="opt" aria-pressed={String(settings.vents === id)} onClick={() => change({ vents: id })}>

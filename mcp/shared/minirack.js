@@ -222,6 +222,12 @@ export const TRAY_FIT = 0.1;
 // The stack a new rack starts with: supply, switch, four Pis and a 1U blank on top, so the default
 // fills its 4U with no empty slot. A 1U cover has a U line inside for magnets; a half-U one does not.
 export const DEFAULT_STACK = stackAdd(rackStack({ rpi4b: 4, flexMini: 1, lrs75: 1 }), { id: "blank", units: 1 });
+// Racks to start from in the Rack builder's library, bottom up: each fits the 4U columns.
+export const RACK_PRESETS = [
+  { id: "homelab", name: "Homelab starter", note: "Supply, switch, 4 Raspberry Pis and a blank", stack: DEFAULT_STACK },
+  { id: "cluster", name: "Pi cluster", note: "Supply, switch and 6 Raspberry Pis", stack: [{ id: "lrs75", devices: 1 }, { id: "flexMini", devices: 1 }, { id: "rpi4b", devices: 2 }, { id: "rpi4b", devices: 2 }, { id: "rpi4b", devices: 2 }] },
+  { id: "desk", name: "Mac Mini desk rack", note: "Supply, switch and a Mac Mini M4", stack: [{ id: "lrs75", devices: 1 }, { id: "flexMini", devices: 1 }, { id: "macMiniM4", devices: 1 }] },
+];
 
 // Rack builder settings from outside (a document, the /rack page): the validated settings, or null
 // when a shelf is one this planner does not know. Unknown or bad options fall back to defaults.

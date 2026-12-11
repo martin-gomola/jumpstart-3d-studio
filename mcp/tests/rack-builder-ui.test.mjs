@@ -67,3 +67,20 @@ test("the page has one honest call to action and no filler copy", () => {
   assert.doesNotMatch(jsx, /Updated just now/);
   assert.doesNotMatch(jsx, /Tap \+ to add/);
 });
+
+test("every starting point in the Rack builder's library is a rack that fits the 4U columns", async () => {
+  const { RACK_PRESETS, planRack, readRackRecipe } = await import("../shared/minirack.js");
+  assert.ok(RACK_PRESETS.length >= 3);
+  for (const preset of RACK_PRESETS) {
+    assert.ok(readRackRecipe({ stack: preset.stack }), `${preset.id} reads as a recipe`);
+    const plan = planRack({ stack: preset.stack });
+    assert.deepEqual(plan.errors, [], preset.id);
+    assert.equal(plan.height, 4, `${preset.id} fits 4U`);
+  }
+});
+
+test("the picked shelf's actions float on the stage and the views sit in the stage's bar", () => {
+  assert.match(jsx, /className="shelf-tools" role="toolbar"/);
+  assert.match(jsx, /className="stage-bar"[\s\S]*aria-label="View"/);
+  assert.ok(!/<header className="bar">[\s\S]*aria-label="View"[\s\S]*<\/header>/.test(jsx), "no view switcher in the top bar");
+});

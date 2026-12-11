@@ -251,3 +251,52 @@
     .btn:not(.primary):not(:disabled):hover, .step button:not(:disabled):hover, .seg button:not([aria-pressed="true"]):hover { background: var(--fill); color: var(--ink); }
     .btn.primary:not(:disabled):hover { background: #0062c4; }
   }
+
+  /* Library | stage | inspector (after PrintableRacks' builder, in this page's own look). The library
+     holds the frame, the parts to add and racks to start from; the stage ends in a bar with the rack's
+     size, the views and the parts list; the picked shelf's actions float above it on the drawing. */
+  main { grid-template-columns: 320px minmax(0, 1fr) 360px; max-width: 1720px; }
+  .library { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .library .group.first { margin-top: 0; }
+  .library .seg button, .stage-bar .btn { white-space: nowrap; }
+  .library .seg button { padding-inline: 8px; }
+  .preset { display: grid; gap: 2px; width: 100%; padding: 10px 12px; margin-top: 8px; border-radius: 10px; text-align: left; box-shadow: inset 0 0 0 1px var(--line); }
+  .preset b { font-size: 13px; font-weight: 500; }
+  .preset span { font-size: 12px; color: var(--ink-3); }
+  .preset[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--blue); background: rgba(0,113,227,.04); }
+  .preset:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  @media (hover: hover) { .preset:not([aria-pressed="true"]):hover { background: var(--fill); } }
+  .stage { padding-bottom: 76px; }
+  .stage-bar { position: absolute; left: 16px; right: 16px; bottom: 16px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+  .stage-bar .btn { justify-self: end; display: inline-flex; align-items: center; gap: 6px; background: var(--surface); box-shadow: var(--shadow); }
+  .stage-bar .count { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  .shelf-tools { position: absolute; left: 50%; z-index: 3; display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow), inset 0 0 0 1px var(--line);
+    transform: translate(-50%, calc(-100% - 10px)); }
+  .shelf-tools .act { width: 32px; height: 32px; background: transparent; }
+  @media (hover: hover) { .shelf-tools .act:not(:disabled):hover { background: var(--fill); filter: none; } }
+  .details { margin: 14px 0 0; display: grid; }
+  .details > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px; }
+  .details dt { color: var(--ink-2); }
+  .details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  @media (min-width: 1281px) {
+    .library { position: sticky; top: 52px; max-height: calc(100vh - 52px); overflow-y: auto; overscroll-behavior: contain; padding: 24px; margin: -24px -24px 0; }
+  }
+  /* Narrower desktops: the library goes under the stage, the inspector keeps its column. */
+  @media (min-width: 1081px) and (max-width: 1280px) {
+    main { grid-template-columns: minmax(0, 1fr) 380px; grid-template-areas: "stage side" "lib side"; }
+    .stage { grid-area: stage; } .inspector { grid-area: side; } .library { grid-area: lib; }
+  }
+  @media (max-width: 1080px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    .library { order: 3; }
+    .stage-bar { position: static; margin-top: 24px; width: 100%; }
+    .stage { padding-bottom: 24px; }
+  }
+  @media (max-width: 640px) {
+    .stage-bar { grid-template-columns: 1fr auto; }
+    .stage-bar .seg { grid-column: 1 / -1; grid-row: 2; display: flex; overflow-x: auto; }
+    .stage-bar .seg button { flex: 1; padding-inline: 8px; }
+    /* No room above a shelf on a phone: the selection card has the same actions. */
+    .shelf-tools { display: none; }
+    .stage { padding-top: 112px; }
+  }
