@@ -36,6 +36,9 @@ export const STARTER_TRAY = {
   // A generated floor may run back to here before it hits the back panel (rack interior, tray frame).
   maxBack: 150,
 };
+export const LRS75_TRAY_FILE = "Tray-1U-LRS75-Face-Down.step";
+export const LRS75_TRAY_VERSION = 2;
+const LRS75_TRAY_HALF_HEIGHT = 44.45 / 2;
 
 // `order` stacks the rack: 0 at the bottom, heaviest first. `units` is the slots the device occupies.
 // Watts are estimates: `peak` is a busy device, `max` its supply rating. `external` ("mains" or "dc")
@@ -639,11 +642,14 @@ export function partRows(plan) {
   return [
     ...plan.parts.map(part => ({ id: part.file, qty: part.qty, name: part.file.replace(/\.step$/, ""), file: part.file, detail: "", pose: printSide(part.file) ?? "" })),
     ...plan.corners.map(part => { const [detail, pose] = poseSplit(part.note); return { id: part.id, qty: part.qty, name: part.name, detail, pose }; }),
-    ...plan.trays.map(tray => ({ id: tray.id, qty: tray.qty, name: tray.name, detail: "", pose: "floor down" })),
+    ...plan.trays.map(tray => ({
+      id: tray.id, qty: tray.qty, name: tray.name, detail: "",
+      ...(tray.id === "lrs75" ? { pose: "front face down", version: LRS75_TRAY_VERSION } : { pose: "floor down" }),
+    })),
     ...plan.covers.map(cover => ({ id: cover.id, qty: cover.qty, name: cover.name, detail: "", pose: "back face down" })),
     ...plan.shells.map(run => ({ id: run.id, qty: 1, name: run.name, detail: "", pose: "skin side down" })),
     ...(plan.passthrough ? [{ id: plan.passthrough.id, qty: 1, name: plan.passthrough.name, detail: "", pose: "outer flat face down" }] : []),
-  ].map(row => ({ ...row, name: rackPrintName(row.name) }));
+  ].map(row => ({ ...row, name: rackPrintName(row.name, row.version) }));
 }
 function splitItem(item) {
   const [, name, spec = "", use = ""] = /^([^(,]+?)(?:\s*\(([^)]*)\))?(?:,\s*([\s\S]*))?$/.exec(item);
@@ -2481,11 +2487,11 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
   const slot = z => FRAME.slotBase + z * MICROLAB.unit;
   const box = (id, name, [w, d, h], [x, y, z]) => primitives.push({ id, name, kind: "box", parameters: { w, d, h }, position: [x, y, z] });
   // A hole up from the box's bottom face: through when `depth` is missing. With `spacing`, a pair along X.
-  const hole = (target, id, [x, y, bottom], diameter, h, spacing) => {
+  const hole = (target, id, [x, y, bottom], diameter, h, spacing, axis = "X") => {
     primitives.push({ id, kind: "cylinder", parameters: { w: diameter, d: diameter, h: h + 1 }, position: [x, y, bottom - 1] });
     let tool = id;
     if (spacing) {
-      operations.push({ id: `${id}-pair`, type: "pattern", source: id, mode: "linear", axis: "X", count: 2, spacing },
+      operations.push({ id: `${id}-pair`, type: "pattern", source: id, mode: "linear", axis, count: 2, spacing },
         { id: `${id}-set`, type: "group", members: [`${id}-pair`], operation: "union" });
       tool = `${id}-set`;
     }
@@ -2495,7 +2501,15 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
   for (const level of plan.levels) {
     if (level.blank || level.gap) continue;
     const device = DEVICES[level.id], name = `${device.name} (size dummy)`;
-    if (level.generated) {
+    if (level.id === "lrs75") {
+      // The final tray turns the supply to face the rear. These locations match
+      // its two underside seats and the rear corner flange.
+      const id = `device-${++n}`, front = -half, bottom = slot(level.z) + 3.2;
+      const [width, depth, height] = device.size;
+      box(id, name, [depth, width, height], [0, front + 55.2, bottom]);
+      hole(id, `${id}-hole-1`, [-3, front + 29.2, bottom], 3, 3, 55, "Y");
+      hole(id, `${id}-flange`, [43, front + 100.2, bottom], 3.5, 3);
+    } else if (level.generated) {
       const front = STARTER_TRAY.front + TRAY_WALL + clearance;
       const centre = [0, -half + 52 + front + device.size[1] / 2], bottom = slot(level.z) + STARTER_TRAY.floorTop, id = `device-${++n}`;
       box(id, name, device.size, [...centre, bottom]);
@@ -2576,6 +2590,13 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
   const piTrays = new Map();   // one body per Pi tray variant (file and skins); its other shelves are instances
   for (const entry of plan.placements) {
     const angle = SIDES[entry.side];
+    if (entry.generated === "lrs75") {
+      // The final STEP has its root tapers and the rack corner cuts built in.
+      // The importer centers the face in XY, so restore the lower edge when mounted.
+      operations.push({ id: `tray-${++n}-tray`, type: "import", assetId: asset(LRS75_TRAY_FILE.replace(/\.step$/, "")),
+        position: [0, -half, slot(entry.z) + LRS75_TRAY_HALF_HEIGHT], rotation: [-90, 0, 0] });
+      continue;
+    }
     if (entry.generated) {
       take(trayPlan(entry.generated, assetIds, clearance, { prefix: `tray-${++n}-`, offset: [0, -half + 52, slot(entry.z)], chamfer: false }));
       wall(entry, `tray-${n}-tray`);
@@ -2684,6 +2705,7 @@ export function assemblyFiles(plan) {
   const files = new Set([`${CAP_FILE}.step`, ...columnFiles(plan.column), `${lidFile(plan)}.step`, "Top-Panel-Slots.step"]);
   for (const entry of plan.placements) {
     if (entry.cables) continue;
+    else if (entry.generated === "lrs75") files.add(LRS75_TRAY_FILE);
     else if (entry.generated) { files.add(STARTER_TRAY.file); for (const panel of trayFacePanels(entry.generated)) files.add(`${panel.file}.step`); }
     else if (entry.shell) continue;
     else files.add(`${entry.file}.step`);

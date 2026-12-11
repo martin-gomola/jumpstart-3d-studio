@@ -2,7 +2,7 @@
 // each one alone in its print pose. The panel and the MCP tool jumpstart_preview_minirack_part both
 // resolve ids here, against the same plan, so an id always names the part this rack prints (a 6U
 // rack's column, not the 4U catalog one). Plain module: the caller fetches the STEP assets.
-import { STARTER_TRAY, bevelledPlan, chamferedPlan, columnFiles, columnPrintPlan, cornerStripPrintPlan, grommetPlan, m3SnapFramePlan,
+import { LRS75_TRAY_FILE, LRS75_TRAY_VERSION, STARTER_TRAY, bevelledPlan, chamferedPlan, columnFiles, columnPrintPlan, cornerStripPrintPlan, grommetPlan, m3SnapFramePlan,
   minirackPartPlan, notchCoverPlan, panelPlan, passthroughPlan, rackPrintName, shellPlan, trayFacePanels, trayPlan } from "../../shared/minirack.js";
 import { CAP_FILE, MINIRACK_PARTS } from "../../shared/minirack-structure.js";
 
@@ -20,7 +20,11 @@ export function rackPartGroups(plan) {
   return [
     { title: "Structure", rows: plan.corners.filter(structure).map(corner) },
     { title: "Device trays", rows: [
-      ...plan.trays.map(tray => ({ ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "print floor down", kind: "tray", part: tray, fits: true })),
+      ...plan.trays.map(tray => {
+        const standard = { ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "print floor down", kind: "tray", part: tray, fits: true };
+        if (tray.id !== "lrs75") return standard;
+        return { ...standard, note: "print the front face on the bed", kind: "lrs75", fits: false, version: LRS75_TRAY_VERSION };
+      }),
       ...plan.covers.map(cover => ({ ref: cover.id, name: cover.name, qty: cover.qty, note: "clips into the device tray, print back face down", kind: "cover", part: cover, fits: true })),
     ] },
     { title: "Panels and shells", rows: [
@@ -35,6 +39,7 @@ export function rackPartGroups(plan) {
   ].filter(group => group.rows.length);
 }
 export const rackPartRows = plan => rackPartGroups(plan).flatMap(group => group.rows);
+export const rackPartTitle = (row, name = row.name) => rackPrintName(name, row.version);
 
 // The part a region of the Mini rack drawing shows (rack-builder-draw.js `view.pick`), or null. A
 // region is { type: "shelf", entry } for a front shelf, { type: "wall", side, entry } for a placement
@@ -63,7 +68,7 @@ const PI_TRAY_FILE = "Tray-0.5U-RPi4x2";
 export function platedParts(document, plan) {
   const plated = new Map();
   for (const row of rackPartRows(plan)) {
-    const ids = document.bodies.filter(body => body.mcpSource?.plan === rackPrintName(row.ref)).map(body => body.id);
+    const ids = document.bodies.filter(body => body.mcpSource?.plan === rackPartTitle(row, row.ref)).map(body => body.id);
     if (ids.length) plated.set(row.ref, ids);
   }
   return plated;
@@ -73,6 +78,7 @@ const catalog = part => MINIRACK_PARTS.find(entry => entry.id === part.id && ent
 // The STEP and STL files a row's plan imports.
 export function rackPartFiles(row) {
   const part = row.part;
+  if (row.kind === "lrs75") return [LRS75_TRAY_FILE];
   if (row.kind === "tray") return [STARTER_TRAY.file, ...trayFacePanels(part.id).map(panel => `${panel.file}.step`)];
   if (row.kind !== "corner") return [];
   if (catalog(part)) return part.column ? columnFiles(part.file) : [`${part.file}.step`];
@@ -83,6 +89,11 @@ export function rackPartFiles(row) {
 // clearance (per side), vents and magnet size are the rack's own.
 export function rackPartPlan(row, ids, { clearance, vents, magnet }) {
   const part = row.part;
+  if (row.kind === "lrs75") {
+    // The exported CAD solid has the arm-root tapers and bed-side screw chamfers
+    // built in. Import in its authored print orientation.
+    return { name: rackPartTitle(row, row.ref), operations: [{ id: row.ref, type: "import", assetId: ids[LRS75_TRAY_FILE] }] };
+  }
   const plan = row.kind === "tray" ? trayPlan(part.id, ids, clearance)
     : row.kind === "cover" ? notchCoverPlan(part.device, clearance)
     : row.kind === "shell" ? shellPlan(part, {}, { vents, magnet })

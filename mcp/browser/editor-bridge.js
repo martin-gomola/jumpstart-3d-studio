@@ -15,7 +15,7 @@ import { getUnit } from "../../src/units.js";
 import { clone } from "../../src/util.js";
 import { compileMcpModel, mcpModelEdited, refreshMcpModelBodyState, reviseMcpParameters } from "./plans/models.js";
 import { attachRecipe, BUILDERS, latestRecipe, mergeRebuild, normalizeRecipe, prepareRebuild, recipeStatus } from "./plans/builder-recipes.js";
-import { rackPartFiles, rackPartPlan, rackPartRows } from "./plans/rack-parts.js";
+import { rackPartFiles, rackPartPlan, rackPartRows, rackPartTitle } from "./plans/rack-parts.js";
 import { finishHandoff, offerRecipe, readHandoff } from "./builder-handoff.js";
 import { STUDIO_VERSION } from "../../src/product-info.js";
 import { inspectGeometry } from "./inspection/inspection.js";
@@ -37,7 +37,7 @@ import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
-import { MINIRACK_PARTS, minirackPartInfo, rackPrintName } from "../shared/minirack-structure.js";
+import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
 import { savedPrintArea } from "../shared/print-area.js";
 import { columnFiles, minirackPartPlan, planRack, PRINT, rackBodyColor, readRackRecipe } from "../shared/minirack.js";
 import { minirackDigest, partAsset } from "./minirack-assets.js";
@@ -914,7 +914,7 @@ export function initMcp(app) {
             const { sketches, features, primitives, operations } = plan;
             const geometryRevision = await minirackDigest(new TextEncoder().encode(JSON.stringify({ sketches, features, primitives, operations })));
             const preview = await previewModel(plan, p.includeImage !== false, [], p.section, p.expectedRevision, importAssets.filter(asset => used.has(asset.assetId)), p.requirements, p.detail, undefined, undefined, rack.colors);
-            return { ...preview, part: { id: row.ref, name: rackPrintName(row.name), qty: row.qty, note: row.note, source: "this design's rack", recipeId: stored.id, material: rack.material, geometryRevision } };
+            return { ...preview, part: { id: row.ref, name: rackPartTitle(row), qty: row.qty, note: row.note, source: "this design's rack", recipeId: stored.id, material: rack.material, geometryRevision } };
           }
         }
         const part = MINIRACK_PARTS.find(entry => entry.id === p.partId);

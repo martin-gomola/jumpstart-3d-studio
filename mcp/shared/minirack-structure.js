@@ -17,7 +17,7 @@ export const CAPS = [
 ].map(cap => ({ ...cap, file: CAP_FILE, qty: 1, printPose: "wide face down" }));
 
 export const MINIRACK_PARTS = [CORNER_COLUMN_PART, ...CAPS];
-export const rackPrintName = name => `${name}-v1`;
+export const rackPrintName = (name, version = 1) => `${name}-v${version}`;
 export const minirackPartInfo = ({ id, name, qty, printPose }) => ({ id, name: rackPrintName(name), qty, printPose });
 
 export const M3_SNAP_SEAT_FILE = "m3-snap-seat-tool-v1.step";

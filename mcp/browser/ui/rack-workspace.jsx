@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BACK_PORTS, FANS, MAGNETS, PI_LAYOUTS, fanSpec, piTrayRef, setPiLayout, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, rackPrintName, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
+import { BACK_PORTS, FANS, MAGNETS, PI_LAYOUTS, fanSpec, piTrayRef, setPiLayout, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -7,7 +7,7 @@ import { savedPrintArea } from "../../shared/print-area.js";
 import { Labelled, NumberField, PreviewProgress, SidebarRail, SidebarToggle, usePreviewView } from "./controls.jsx";
 import { latestRecipe, recipeStatus } from "../plans/builder-recipes.js";
 import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
-import { platedParts, rackPartAt, rackPartFiles, rackPartGroups, rackPartPlan, rackPartRows } from "../plans/rack-parts.js";
+import { platedParts, rackPartAt, rackPartFiles, rackPartGroups, rackPartPlan, rackPartRows, rackPartTitle } from "../plans/rack-parts.js";
 import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 import { STUDIO_VERSION } from "../../../src/product-info.js";
 
@@ -18,7 +18,7 @@ function loadMaterial() { try { const id = localStorage.getItem(MATERIAL_KEY); r
 // The id names the part in mcp/shared/minirack.js, so an assistant can find the code that generates it.
 function CopyPartId({ row }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard.writeText(`Rack part "${rackPrintName(row.name)}" (rack part id ${row.ref}${row.optional ? ", optional" : `, print ${row.qty}`})`)
+  const copy = () => navigator.clipboard.writeText(`Rack part "${rackPartTitle(row)}" (rack part id ${row.ref}${row.optional ? ", optional" : `, print ${row.qty}`})`)
     .then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); });
   return <button type="button" className="rack-part-id ai-with-pictogram" title="Copy part reference for AI" aria-label={`Copy reference to ${row.name} for AI`} onClick={copy}>
     <Labelled icon={copied ? "finish" : "copy"}>{copied ? "Copied" : <code>{row.ref}</code>}</Labelled></button>;
@@ -141,7 +141,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const body = result.bodies.find(entry => entry.name !== INLAY_NAME && !replace.includes(entry.id)) ?? result.bodies[0];
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${row.name} did not come out as one connected part.`);
-      const shown = { id: row.ref, previewId: result.previewId, name: rackPrintName(row.name) };
+      const shown = { id: row.ref, previewId: result.previewId, name: rackPartTitle(row) };
       if (show && seq !== previewSeq.current) return null;
       if (show) { setPreview(shown); setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false }); }
       return shown;
@@ -220,8 +220,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   function removePart(row) {
     const ids = plated.get(row.ref);
     if (!ids || busy) return;
-    removeBodies(ids, `Remove ${rackPrintName(row.name)}`);
-    remember(`${rackPrintName(row.name)} removed from the plate.`, 1);
+    removeBodies(ids, `Remove ${rackPartTitle(row)}`);
+    remember(`${rackPartTitle(row)} removed from the plate.`, 1);
   }
   const togglePlate = row => onPlate(row) ? removePart(row) : addPart(row);
   // A variant changes the recipe; every part on the plate whose build changes with it is rebuilt there.
@@ -239,7 +239,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       if (!shown || !await applyPreview(shown)) break;
       steps++;
     }
-    remember(steps ? `${variant} changed; ${steps === 1 ? `${rackPrintName(stale[0][1].name)} rebuilt` : `${steps} parts rebuilt`} on the plate.` : `${variant} changed.`, steps, before);
+    remember(steps ? `${variant} changed; ${steps === 1 ? `${rackPartTitle(stale[0][1])} rebuilt` : `${steps} parts rebuilt`} on the plate.` : `${variant} changed.`, steps, before);
     // The part on the stage is shown again as it now builds.
     const shownRow = showing && nextRows.find(entry => entry.ref === follow);
     if (shownRow) await previewPart(shownRow, { use: next });
@@ -334,7 +334,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         <section className="rm-card" id="rack-selection" aria-label="Selection" aria-live="polite">
           <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
           {!pickedRow ? <><h2>Nothing selected</h2><p className="rm-note">Click a part on the rack or in the list.</p></> : <>
-            <h2>{rackPrintName(pickedRow.name)} <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span></h2>
+            <h2>{rackPartTitle(pickedRow)} <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span></h2>
             <p className="rm-note">{pickedRow.optional ? "Optional" : `Print ${pickedRow.qty}`}, {pickedRow.note}.</p>
             {pickedRow.ref === "corner-lid" && settings.fan && <p className="rm-note">Fan: {fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}, {fanSpec(settings.fanSize).size.join(" × ")} mm, {fanSpec(settings.fanSize).max} W, screwed through the lid at a {fanSpec(settings.fanSize).pitch} mm hole pitch.</p>}
             {variantsOf(pickedRow).map(variant => <div key={variant.label} className="rm-variant">
@@ -370,7 +370,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
             <ul className="rm-parts" aria-label={group.title}>
               {group.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(picked === row.ref)}>
                 <button type="button" className="rm-part-open" aria-pressed={String(picked === row.ref)} onClick={() => select(picked === row.ref ? null : row)}>
-                  <b>{rackPrintName(row.name)}</b><span>{[row.optional ? "Optional" : `Print ${row.qty}`, ...variantsOf(row, { all: false }).map(v => v.options.find(([id]) => id === v.value)?.[1])].filter(Boolean).join(", ")}</span>
+                  <b>{rackPartTitle(row)}</b><span>{[row.optional ? "Optional" : `Print ${row.qty}`, ...variantsOf(row, { all: false }).map(v => v.options.find(([id]) => id === v.value)?.[1])].filter(Boolean).join(", ")}</span>
                 </button>
                 {onPlate(row) && <span className="rm-plated">On plate</span>}
               </li>)}

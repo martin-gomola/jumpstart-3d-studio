@@ -65,11 +65,10 @@ Numbers people compare use tabular figures. Ids and anything copied use a monosp
 | Element | Radius |
 | --- | --- |
 | Stage | 20 px |
-| Card | 14 px |
-| Option card, swatch tile | 10 px |
-| Segmented group / its buttons | 11 px / 8 px |
-| Field | 8 px |
-| Checkbox | 5 px |
+| Card | 16 px |
+| Panel, segmented group | 12 px |
+| Control, option card, field | 8 px |
+| Small detail, checkbox | 4 px |
 | Button, chip, stepper, pictogram button | full pill or circle |
 
 Cards and the stage lift with one soft shadow:

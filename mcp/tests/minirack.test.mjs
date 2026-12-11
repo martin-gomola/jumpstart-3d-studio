@@ -11,15 +11,16 @@ import { gunzipSync } from "node:zlib";
 import opencascade from "../../third_party/replicad-opencascadejs/dist/replicad_single.js";
 import { ACCENT, CHAMFER, CORNER, COVER, DEVICES, innerGusset, chamferedPlan, coverSize, faceWindowWidth, notchCoverPlan, GRIP, GUSSET, SHELL, TRAY_SPLICE, TRAY_WALL, PANEL, passthroughPlan, planRack, trayFacePanels, trayPlan, rackAssemblyPlan, assemblyFiles, shellFootprint, shellPlan, shellSpan, STARTER_TRAY, ventFields } from "../shared/minirack.js";
 import { buildModelPlan } from "../browser/plans/model-plan.js";
+import { rackPartFiles, rackPartPlan, rackPartRows } from "../browser/plans/rack-parts.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
-import { M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
+import { LRS75_TRAY_FILE, M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
 import { CAPS, CORNER_COLUMN_PART } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const rackAsset = file => readFile(join(root, file === M3_SNAP_SEAT_FILE ? "src/assets/minirack" : "third_party/microlab-2/step", file));
+const rackAsset = file => readFile(join(root, [M3_SNAP_SEAT_FILE, LRS75_TRAY_FILE].includes(file) ? "src/assets/minirack" : "third_party/microlab-2/step", file));
 
 // Stand-in asset ids for the plan-shape tests, which never reach the kernel.
 const FAKE_IDS = Object.fromEntries(["Tray-1U-Template-Starter-2", "Panel-0.5U-Solid", "Panel-1U-Solid", "Panel-2U-Solid"]
@@ -107,6 +108,57 @@ test("generated trays build as one connected solid on the Microlab starter tray"
     kernel.setAsset(ids[file], "step", new Uint8Array(part));
   }
   const rack = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
+  const faceDownTray = rackPartRows(rack).find(row => row.ref === "tray-lrs75");
+  const [faceDownFile] = rackPartFiles(faceDownTray);
+  const faceDownAsset = ids[faceDownFile];
+  const faceDownPlan = rackPartPlan(faceDownTray, ids, {});
+  const faceDownDocument = buildModelPlan({
+    id: "face-down-tray", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [],
+    assets: { [faceDownAsset]: { kind: "step", name: faceDownFile, data: "" } },
+  }, faceDownPlan).document;
+  assert.equal(faceDownDocument.bodies.length, 1);
+  const [faceDownBody] = faceDownDocument.bodies;
+  const [faceDownResult] = kernel.buildBodies([{ id: faceDownBody.id, rev: faceDownBody.id, node: kernel.resolveNode(faceDownBody.node, faceDownDocument) }]);
+  assert.ok(faceDownResult.mesh, faceDownResult.error);
+  const faceDownMesh = faceDownResult.mesh;
+  const topology = inspectTriangleMesh(faceDownMesh);
+  assert.equal(topology.disconnectedComponents, 1);
+  assert.deepEqual([topology.boundaryEdges, topology.nonManifoldEdges, topology.inconsistentWindingEdges], [0, 0, 0]);
+  const { min, max } = faceDownMesh.bbox;
+  assert.ok(Math.abs(min[2]) < 0.001, `front face on bed: ${min[2]} mm`);
+  [199.6, 44.45, 106.7].forEach((size, axis) => assert.ok(Math.abs(max[axis] - min[axis] - size) < 0.01, `print axis ${axis}: ${max[axis] - min[axis]} mm`));
+  const faceDownPrint = inspectPrintability(faceDownMesh, { overhangAngle: 45, baseZone: 0.02 });
+  assert.ok(faceDownPrint.overhangArea < 0.02, `overhang area: ${faceDownPrint.overhangArea} mm²`);
+  const armWidths = z => sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, 10, z] }).intervals
+    .map(([a, b]) => b - a);
+  const [leftRoot, rightRoot] = armWidths(3.3), [leftArm, rightArm] = armWidths(4.7);
+  assert.ok(leftRoot > leftArm + 1 && rightRoot > rightArm + 1, "both arm roots taper into the front face");
+  const span = (y, z) => sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, y, z] }).intervals;
+  assert.ok(span(20.225, 5.5).some(([a, b]) => Math.abs(b - a - 194.6) < 0.02), "the lower root runs between both chamfers");
+  for (const y of [-21.975, 21.975]) {
+    const [[a, b]] = span(y, 1);
+    assert.ok(Math.abs(b - a - 195.1) < 0.02, "the front has a 2.5 mm corner chamfer at each end");
+  }
+  for (const x of [-50.2, 50.2]) {
+    const heights = [5, 20, 30, 38.1].map(z => {
+      const { intervals } = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, z] });
+      assert.equal(intervals.length, 1, "the sidewall and arm have a continuous section");
+      return intervals[0][1] - intervals[0][0];
+    });
+    assert.ok(heights[0] > 44 && heights.every((h, i) => i === 0 || h < heights[i - 1]), "each sidewall tapers smoothly out of the full-height root");
+  }
+  for (const [x, depth] of [[-3, 29.2], [-3, 84.2], [43, 100.2]]) {
+    const bore = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, depth] });
+    assert.deepEqual(bore.intervals, [], "the rotated supply's mounting holes pass through the tray");
+  }
+  for (const y of [-11.125, 11.125]) {
+    const screwMouths = z => {
+      const [left, middle, right] = sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, y, z] }).intervals;
+      return [middle[0] - left[1], right[0] - middle[1]];
+    };
+    const [leftMouth, rightMouth] = screwMouths(0.1), [leftBore, rightBore] = screwMouths(2.5);
+    assert.ok(leftMouth > leftBore + 1 && rightMouth > rightBore + 1, "the bed-side screw holes have a lead-in");
+  }
   const assets = Object.fromEntries(Object.entries(ids).map(([file, id]) => [id, { kind: "step", name: file, data: "" }]));
   const assembly = buildModelPlan({ id: "rack", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [], assets }, rackAssemblyPlan(rack, ids));
   const world = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] }, boxes = {};
@@ -897,14 +949,14 @@ test("device dummies sit at datasheet size: Pis on the stock standoffs, the fan 
   assert.ok(fanHoles.every(p => p.parameters.h === 26));
   // LRS-75 bottom: 2 x M3 55 mm apart, at most 3 mm deep, and the 3.5 mm flange hole.
   const lrsBox = primitives.find(p => /LRS-75/.test(p.name)), lrsHoles = primitives.filter(p => p.id.startsWith(`${lrsBox.id}-`));
-  assert.deepEqual(lrsHoles.map(p => [+(p.position[0] - lrsBox.position[0]).toFixed(2), +(p.position[1] - lrsBox.position[1]).toFixed(2), p.parameters.w, p.parameters.h]), [[-29, -3, 3, 4], [-45, 43, 3.5, 4]]);
-  assert.ok(operations.some(op => op.source === `${lrsBox.id}-hole-1` && op.spacing === 55));
+  assert.deepEqual(lrsHoles.map(p => [+(p.position[0] - lrsBox.position[0]).toFixed(2), +(p.position[1] - lrsBox.position[1]).toFixed(2), p.parameters.w, p.parameters.h]), [[-3, -26, 3, 4], [43, 45, 3.5, 4]]);
+  assert.ok(operations.some(op => op.source === `${lrsBox.id}-hole-1` && op.axis === "Y" && op.spacing === 55));
   assert.deepEqual(pis[0].parameters, { w: 56.5, d: 85.6, h: 17 });
   const fan = primitives.find(p => p.id === "device-fan");
   assert.deepEqual(fan.parameters, { w: 120, d: 120, h: 25 });
   assert.ok(Math.abs(fan.position[2] + 25 - 230.3) < 1e-9); // under the grille of a 4U rack's lid
   const lrs = primitives.find(p => /LRS-75/.test(p.name));
-  assert.deepEqual(lrs.parameters, { w: 99, d: 97, h: 30 });
+  assert.deepEqual(lrs.parameters, { w: 97, d: 99, h: 30 });
   // A full rack has no room left: the boxes are dropped rather than breaking the plan.
   const heavy = planRack({ counts: { macMiniM4: 1, lrs75: 1, flexMini: 2 }, columns: "6U", fan: true });
   assert.ok(deviceDummies(heavy, 0.6, 1).skipped > 1);
@@ -1319,24 +1371,16 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   assert.equal(panel.operations.find(op => op.id === "magnet-pockets").layout.points.length, 2 * 3);
 });
 
-test("the LRS-75 tray has clearance holes under the supply's bottom threads, and M3 x 5 to fill them", async () => {
-  const { trayPlan, deviceDummies, SCREW_CLEARANCE, STARTER_TRAY } = await import("../shared/minirack.js");
-  const ids = new Proxy({}, { get: () => "1".repeat(64) });
-  const holes = trayPlan("lrs75", ids).primitives.filter(p => /screw-hole/.test(p.id));
-  assert.equal(holes.length, 1);
-  assert.equal(SCREW_CLEARANCE, 3.2);
-  assert.deepEqual([holes[0].parameters.w, holes[0].parameters.d], [3.2, 3.2]);
-  assert.ok(holes[0].parameters.h > STARTER_TRAY.floorTop + 1, "right through the floor");
-  // Same spot as the dummy's threads: dummy and tray share the tray's offset in the rack.
+test("the final LRS-75 tray mounts in the rack with the correct pose and its existing M3 screws", () => {
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
-  const { primitives } = deviceDummies(plan), lrs = primitives.find(p => /LRS-75/.test(p.name)), thread = primitives.find(p => p.id === `${lrs.id}-hole-1`);
-  assert.ok(Math.abs(holes[0].position[0] - thread.position[0]) < 1e-9 && Math.abs(holes[0].position[1] + (-106 + 52) - thread.position[1]) < 1e-9);
-  assert.ok(!trayPlan("flexMini", ids).primitives.some(p => /screw-hole/.test(p.id)));
-  // 2.6 mm floor plus at most 3 mm inside the case: M3 x 5, two of them.
+  const ids = Object.fromEntries(assemblyFiles(plan).map((file, i) => [file, String(i + 1).padStart(64, "0")]));
+  const assembly = rackAssemblyPlan(plan, ids);
+  const imported = assembly.operations.find(op => op.type === "import" && op.assetId === ids[LRS75_TRAY_FILE]);
+  assert.deepEqual(imported.rotation, [-90, 0, 0]);
+  assert.ok(Math.abs(imported.position[2] - 44.45 / 2 - 25.15) < 1e-9 && imported.position[1] === -106);
   const screws = plan.hardware.find(entry => entry.id === "screw-psu");
   assert.equal(screws.qty, 2);
   assert.match(screws.item, /M3 × 5/);
-  assert.ok(5 - STARTER_TRAY.floorTop <= 3);
 });
 
 test("column nut traps keep M3 clearance on both walls and the 4U has roof reliefs", async () => {
