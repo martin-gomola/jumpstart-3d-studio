@@ -15,7 +15,7 @@ import { rackPartFiles, rackPartPlan, rackPartRows } from "../browser/plans/rack
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { buildHolePattern } from "../browser/plans/hole-pattern.js";
 import { inspectPrintability, inspectTriangleMesh, sampleSolidIntervals } from "../shared/geometry.js";
-import { LRS75_TRAY_FILE, M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
+import { LRS75_FACE_THICKNESS, LRS75_MOUNT, LRS75_TRAY_FILE, M3_SNAP_SEAT_FILE, TRAY_FIT } from "../shared/minirack.js";
 import { CAPS, CORNER_COLUMN_PART } from "../shared/minirack-structure.js";
 import { parseSTL } from "../../src/meshimport.js";
 
@@ -129,28 +129,69 @@ test("generated trays build as one connected solid on the Microlab starter tray"
   [199.6, 44.45, 106.7].forEach((size, axis) => assert.ok(Math.abs(max[axis] - min[axis] - size) < 0.01, `print axis ${axis}: ${max[axis] - min[axis]} mm`));
   const faceDownPrint = inspectPrintability(faceDownMesh, { overhangAngle: 45, baseZone: 0.02 });
   assert.ok(faceDownPrint.overhangArea < 0.02, `overhang area: ${faceDownPrint.overhangArea} mm²`);
+  const [front] = sampleSolidIntervals(faceDownMesh, { axis: "z", point: [70, -10, 0] }).intervals;
+  assert.ok(Math.abs(front[0]) < 0.001 && Math.abs(front[1] - LRS75_FACE_THICKNESS) < 0.02, "the front face matches the side-panel rim without shifting the bed face");
+  for (const x of [-89.3, 89.3]) for (const y of [-11.125, 11.125]) {
+    assert.deepEqual(sampleSolidIntervals(faceDownMesh, { axis: "z", point: [x, y, 0] }).intervals, [], "the extended panel keeps all four rack holes through");
+  }
   const armWidths = z => sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, 10, z] }).intervals
     .map(([a, b]) => b - a);
-  const [leftRoot, rightRoot] = armWidths(3.3), [leftArm, rightArm] = armWidths(4.7);
-  assert.ok(leftRoot > leftArm + 1 && rightRoot > rightArm + 1, "both arm roots taper into the front face");
+  const [leftRoot, rightRoot] = armWidths(4.05), [leftArm, rightArm] = armWidths(4.7);
+  assert.ok(leftRoot > leftArm + 0.6 && rightRoot > rightArm + 0.6, "both arm roots taper into the front face");
   const span = (y, z) => sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, y, z] }).intervals;
-  assert.ok(span(20.225, 5.5).some(([a, b]) => Math.abs(b - a - 194.6) < 0.02), "the lower root runs between both chamfers");
+  const rootSections = [4.05, 4.24, 4.44, 4.7, 5.5].map(z => span(20.225, z));
+  assert.ok(rootSections.every(intervals => intervals.length === 3), "only the three arm roots extend from the front");
+  const rootWidth = ([a, b]) => b - a;
+  for (let arm = 0; arm < 3; arm++) {
+    const widths = rootSections.map(intervals => rootWidth(intervals[arm]));
+    assert.ok(widths.slice(1, 4).every((width, i) => width < widths[i] - 0.1), "each root tapers continuously");
+    assert.ok(Math.abs(widths[4] - widths[3]) < 0.02, "the taper ends flush with the arm");
+  }
+  assert.deepEqual(rootSections.at(-1).map(interval => interval.map(value => +value.toFixed(1))),
+    [[-52.4, -40], [-11, 5], [40, 52.4]]);
   for (const y of [-21.975, 21.975]) {
     const [[a, b]] = span(y, 1);
     assert.ok(Math.abs(b - a - 195.1) < 0.02, "the front has a 2.5 mm corner chamfer at each end");
   }
   for (const x of [-50.2, 50.2]) {
-    const heights = [5, 20, 30, 38.1].map(z => {
+    const heights = [5, 20, 30, 34].map(z => {
       const { intervals } = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, z] });
       assert.equal(intervals.length, 1, "the sidewall and arm have a continuous section");
       return intervals[0][1] - intervals[0][0];
     });
     assert.ok(heights[0] > 44 && heights.every((h, i) => i === 0 || h < heights[i - 1]), "each sidewall tapers smoothly out of the full-height root");
+    const side = sampleSolidIntervals(faceDownMesh, { axis: "z", point: [x, 21, 0] }).intervals;
+    assert.equal(side.length, 1, "the short front support remains solid");
+    assert.ok(Math.abs(side[0][1] - 34.21) < 0.02, "the outboard support ends on the angled trim");
   }
-  for (const [x, depth] of [[-3, 29.2], [-3, 84.2], [43, 100.2]]) {
-    const bore = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, depth] });
-    assert.deepEqual(bore.intervals, [], "the rotated supply's mounting holes pass through the tray");
+  for (const depth of [29.2, 84.2]) {
+    const at = x => sampleSolidIntervals(faceDownMesh, { axis: "y", point: [x, 0, depth] }).intervals;
+    assert.deepEqual(at(-3), [], "both M3 holes pass through the central arm");
+    assert.equal(at(0).length, 1, "the central arm surrounds each mounting hole");
+    const [seat] = at(0);
+    assert.ok(Math.abs(rootWidth(seat) - LRS75_MOUNT.seat) < 0.02, "the measured M3 seat matches its BOM allowance");
   }
+  const [leftTransition, , rightTransition] = span(20.625, 38);
+  assert.ok([leftTransition, rightTransition].every(tie => Math.abs(rootWidth(tie) - 5.3) < 0.02), "the diagonal ties widen gradually inside the side supports");
+  const shoulders = [34, 38, 42, 44.5].map(z => span(20.625, z));
+  assert.ok(shoulders.every(section => section.length === 3), "each tip blends into a single diagonal with no isolated slices");
+  for (const edge of [section => -section[0][0], section => section[2][1]]) {
+    const extents = shoulders.map(edge);
+    assert.ok(extents.slice(1).every((width, i) => width < extents[i] - 1), "the outboard silhouette narrows into the diagonal");
+  }
+  const [leftTie, centreArm, rightTie] = span(20.625, 60);
+  assert.ok(leftTie?.[1] < centreArm?.[0] && rightTie?.[0] > centreArm?.[1], "the two ties approach the central arm diagonally");
+  for (const y of [19.425, 20.625, 21.825]) {
+    const [left, , right] = span(y, 60);
+    assert.ok([left, right].every(tie => Math.abs(rootWidth(tie) - 4.3) < 0.02), "the rectangular ties are 4.3 mm wide across their thickness");
+  }
+  for (const [a, b] of [leftTie, rightTie]) {
+    const [tie] = sampleSolidIntervals(faceDownMesh, { axis: "y", point: [(a + b) / 2, 0, 60] }).intervals;
+    assert.ok(Math.abs(rootWidth(tie) - 2.6) < 0.02, "the rectangular ties are 2.6 mm thick");
+  }
+  assert.equal(span(20.625, 79).length, 1, "both ties connect to the central arm before the rear M3 hole");
+  const [rear, ...otherRearSpans] = span(20.225, 100);
+  assert.ok(rear?.[0] < -3 && rear[1] > 0 && otherRearSpans.length === 0, "only the central arm reaches the rear");
   for (const y of [-11.125, 11.125]) {
     const screwMouths = z => {
       const [left, middle, right] = sampleSolidIntervals(faceDownMesh, { axis: "x", point: [0, y, z] }).intervals;
@@ -1380,7 +1421,7 @@ test("the final LRS-75 tray mounts in the rack with the correct pose and its exi
   assert.ok(Math.abs(imported.position[2] - 44.45 / 2 - 25.15) < 1e-9 && imported.position[1] === -106);
   const screws = plan.hardware.find(entry => entry.id === "screw-psu");
   assert.equal(screws.qty, 2);
-  assert.match(screws.item, /M3 × 5/);
+  assert.match(screws.item, /M3 × 5.*3\.2 mm seat.*nominal 1\.8 mm.*maximum 3 mm/);
 });
 
 test("column nut traps keep M3 clearance on both walls and the 4U has roof reliefs", async () => {

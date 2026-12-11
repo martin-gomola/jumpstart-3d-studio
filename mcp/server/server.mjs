@@ -3,6 +3,7 @@ import { createLanEditor } from "./lan-editor.mjs";
 import { AR_TTL_MINUTES, createArShares, PUBLIC_AR_TTL_MINUTES } from "./ar-shares.mjs";
 import { buildSlicerHandoffLinks, createSlicerHandoff } from "./slicer-handoff.mjs";
 import { createAgentTrace } from "./agent-trace.mjs";
+import { rackPrint } from "./rack-print.mjs";
 
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -624,7 +625,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.69" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.77" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -778,7 +779,12 @@ async function serveStatic(req, res, pathname, networkEditor = false, sharing = 
 const handleAr = createArShares();
 const handleSlicer = createSlicerHandoff();
 const server = createServer((req, res) => {
-  const pathname = new URL(req.url || "/", `http://${req.headers.host || `${HOST}:${PORT}`}`).pathname;
+  const url = new URL(req.url || "/", `http://${req.headers.host || `${HOST}:${PORT}`}`);
+  const { pathname } = url;
+  if (pathname === "/__mcp/rack-print" || pathname.startsWith("/__mcp/rack-print/")) {
+    void rackPrint(req, res, url, allowedLocalRequest(req) && (req.method !== "POST" || req.headers.origin === `http://${req.headers.host}`), { docs: DOCS, exportsDir: EXPORTS });
+    return;
+  }
   if (pathname === "/slicer-handoff" || pathname.startsWith("/slicer-handoff/")) {
     void handleSlicer(req, res, pathname, allowedLocalRequest(req) && req.headers.origin === `http://${req.headers.host}`);
     return;
@@ -911,6 +917,17 @@ async function executeTool(name, args) {
     case "jumpstart_inspect_geometry": return await run("inspect_geometry", { ...args, editorId: host(args) });
     case "jumpstart_select_geometry": return await run("select_geometry", { ...args, editorId: host(args) });
     case "jumpstart_save_document": return await run("save_document", { ...args, editorId: host(args) });
+    case "jumpstart_export_project": {
+      const { documentId, revision, byteLength, base64 } = await run("export_project", { editorId: host(args), expectedRevision: args.expectedRevision });
+      if (typeof base64 !== "string" || base64.length > Math.ceil(32 * 1024 * 1024 / 3) * 4) throw new Error("Invalid project backup payload");
+      const bytes = Buffer.from(base64, "base64");
+      if (!bytes.length || bytes.length !== byteLength || bytes.length > 32 * 1024 * 1024) throw new Error("Project backup failed size validation");
+      const project = JSON.parse(bytes.toString("utf8"));
+      if (project.app !== "jumpstart-3d" || project.version !== 1 || project.doc?.id !== documentId || !Array.isArray(project.doc.bodies) || !Array.isArray(project.doc.sketches)) throw new Error("Invalid native project backup");
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const path = await writeExport(`${sanitizeName(args.name || "project")}-${sha256.slice(0, 12)}.json`, bytes);
+      return { path, documentId, revision, byteLength, sha256 };
+    }
     case "jumpstart_reopen_document": return await run("reopen_document", { ...args, editorId: host(args) });
     case "jumpstart_apply_model": return await run("apply_model", { editorId: host(args), previewId: args.previewId });
     case "jumpstart_undo": return await run("undo", { editorId: host(args), expectedRevision: args.expectedRevision });
@@ -1036,7 +1053,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.69" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.77" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1046,7 +1063,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.69" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.77" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

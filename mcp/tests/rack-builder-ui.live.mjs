@@ -53,6 +53,19 @@ try {
   await page.goto(url);
   await page.waitForSelector(".rack svg");
 
+  // The Parts tab gets the inspector's height; native summaries keep both readouts reachable.
+  const inspectorSections = page.locator(".inspector-section");
+  assert.equal(await inspectorSections.count(), 2);
+  assert.equal(await page.locator(".inspector-section[open]").count(), 2);
+  await page.getByRole("tab", { name: /^Parts/ }).click();
+  assert.equal(await page.locator(".inspector-section[open]").count(), 0);
+  assert.equal(await page.getByText("Parts to print").isVisible(), true);
+  await inspectorSections.first().locator("summary").focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await inspectorSections.first().evaluate(el => el.open), true, "the selected part opens from the keyboard");
+  await page.getByRole("tab", { name: "Rack settings" }).click();
+  assert.equal(await page.locator(".inspector-section[open]").count(), 2);
+
   // DC2: one primary action, in the top bar.
   assert.equal(await page.locator("button.btn.primary").count(), 1);
   assert.equal(await page.locator(".bar button.btn.primary").count(), 1);

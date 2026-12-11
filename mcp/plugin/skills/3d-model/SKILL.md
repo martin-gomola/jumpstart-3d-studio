@@ -15,8 +15,7 @@ Use the installed `jumpstart` MCP with a running local editor. Model coordinates
 
 ## Load the relevant workflow
 
-Read only the references needed for the request. Do not preload every recipe or
-copy the entire tool catalog into working notes.
+Read only the references needed for the request. Keep the tool catalog in discovery.
 
 For a change to an existing part, follow [edit-3d-model](../edit-3d-model/SKILL.md),
 including when the request starts here or shifts from creation to revision.
@@ -28,6 +27,7 @@ For a check-only request, use the inspection or fit reference below.
 | Drawer organization, multi-bin layouts and fitting a measured drawer | [Drawer layouts](references/drawer-layouts.md) |
 | Gridfinity inserts, bins, baseplates, measured cutouts and item-source research for those models | [Gridfinity](references/gridfinity.md) |
 | Frames, trays, brackets, hooks, cups, parameter models | [Household parts](references/household-parts.md) |
+| Loaded or fastened FDM parts and feedback from a physical print | [Load-bearing FDM parts](references/load-bearing-fdm.md) |
 | Rebuilding an STL housing, softer corners, honeycomb or other wall perforations | [Perforated housings](references/perforated-housings.md) |
 | Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md); [Geared machines](references/geared-machines.md) |
 | Phone holders, board mounts, assemblies, linked instances, hinges, revolute joints, and MiniRack catalog parts | [Mounts and assemblies](references/mounts-and-assemblies.md) |

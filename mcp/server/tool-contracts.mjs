@@ -14,7 +14,7 @@ const editorId = id;
 const expectedRevision = id;
 const point = { type: "array", minItems: 3, maxItems: 3, items: number };
 const object = (properties, required = []) => ({ type: "object", additionalProperties: false, properties, required });
-const section = { ...object({ axis, offset: number, flip: { type: "boolean" } }, ["axis", "offset"]), description: "Section image plane. Defaults to X through the middle of the proposal; detail previews omit the section image." };
+const section = { ...object({ axis, offset: number, flip: { type: "boolean" } }, ["axis", "offset"]), description: "Optional section image plane. Defaults to a central X cut." };
 const expr = object({ $expr: { type: "string", minLength: 1, maxLength: 256, description: "Named parameters with + - * / and parentheses, plus sin, cos, tan, asin, acos, atan, atan2 (degrees), sqrt, abs, min, max, round, floor and ceil." } }, ["$expr"]);
 function references(schema) {
   if (schema.type === "number" || schema.type === "integer") return { oneOf: [schema, expr] };
@@ -42,6 +42,7 @@ export function extendMcpTools(tools, basePlan) {
     ["jumpstart_select_geometry", "Select native geometry by geometric predicates", "Query body-local native signatures by type, axis, extreme, coordinate, nearby point, plane normal, cylinder radius or external/internal material orientation. Returns candidates and ambiguity; never silently picks. Requires a current revision and rejects stale geometry fingerprints.", object({ editorId, bodyId: id, previewId: id, expectedRevision, expectedFingerprint: id, query: object({ kind: { type: "string", enum: ["edge", "face"] }, type: { type: "string", maxLength: 30 }, axis, extreme: { type: "string", enum: ["min", "max"] }, coordinate: number, near: point, tolerance, unique: { type: "boolean" }, external: { type: "boolean" }, radius: positive, normal: point }, ["kind"]) }, ["bodyId", "expectedRevision", "expectedFingerprint", "query"])],
     ["jumpstart_save_document", "Save the current local project", "Save the exact native document and parameter templates in browser-local project storage. No remote upload or version bump. Reject stale revisions or failed storage writes.", object({ editorId, expectedRevision }, ["expectedRevision"])],
     ["jumpstart_reopen_document", "Reopen the current saved local project", "Read the current project's saved local document through native serialization and restore it as a recoverable edit. Requires the same document id and current revision; retains undo history. Does not open arbitrary projects or accept arbitrary document JSON.", object({ editorId, expectedRevision, documentId: id }, ["expectedRevision", "documentId"])],
+    ["jumpstart_export_project", "Export an editable project backup", "Write the current native project as an editable JumpStart .json file, including its feature tree, sketches, parameters, and assets. Does not require browser-local storage and does not change the document.", object({ editorId, expectedRevision, name: { type: "string", minLength: 1, maxLength: 80 } }, ["expectedRevision"])],
   ].map(([name, title, description, inputSchema]) => ({ name, title, description, inputSchema }));
   extra.find(tool => tool.name === "jumpstart_save_document").inputSchema.properties.versioned = { type: "boolean", description: "Save a new native version locally; default false. A versioned save changes the document revision." };
   extra.find(tool => tool.name === "jumpstart_inspect_geometry").inputSchema.properties.printOrientations = { ...object({ overhangAngle: { type: "number", minimum: 0, maximum: 89 }, baseZone: { type: "number", minimum: 0, maximum: 10 } }), description: "Read-only print pose advice: lay the six axis directions and the largest flat faces on the bed and rank them by overhang area, bed contact and height. Returns rotations; the document is unchanged." };
@@ -53,6 +54,7 @@ export function extendMcpTools(tools, basePlan) {
     includeFeatureTree:{type:"boolean",description:"Default true; false omits body featureTree."}});
   const inspector = all.find(tool => tool.name === "jumpstart_inspect_geometry");
   Object.assign(inspector.inputSchema.properties, {
+    sections: { type: "array", minItems: 1, maxItems: 4, description: "Named sections cut from the same world-space mesh and revision.", items: object({ id, label: id, axis, offset: number }, ["id", "label", "axis", "offset"]) },
     againstBodyId: { ...id, description: "Measure a native/STEP pair against this second body in the same current document or preview. Requires expectedRevision." },
     pairChecks: pairChecksSchema,
   });
@@ -117,6 +119,7 @@ function annotationsFor(name) {
     jumpstart_apply_model: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     jumpstart_undo: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     jumpstart_export_model: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    jumpstart_export_project: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     jumpstart_render_drawing: READ_ONLY,
     jumpstart_export_drawing: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     jumpstart_save_document: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },

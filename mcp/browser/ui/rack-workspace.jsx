@@ -10,6 +10,8 @@ import { rackDrawing, shelvesOf } from "./rack-builder-draw.js";
 import { platedParts, rackPartAt, rackPartFiles, rackPartGroups, rackPartPlan, rackPartRows, rackPartTitle } from "../plans/rack-parts.js";
 import { finishHandoff, onOffer, putHandoff, takeOffered } from "../builder-handoff.js";
 import { STUDIO_VERSION } from "../../../src/product-info.js";
+import { LRS75_SECTIONS } from "../../shared/lrs75-pilot.js";
+import { Lrs75PrintPilot, TraySection } from "./lrs75-pilot.jsx";
 
 const CLEARANCE = { min: 0, max: 6, step: 0.1 };   // the total, both sides
 const MATERIAL_KEY = "jumpstart.rackMaterial";
@@ -28,9 +30,23 @@ function CopyPartId({ row }) {
 // Structure-Cap-v2.step tessellates with a few, and slicers drop them.
 const onePiece = mesh => !!mesh?.triangleCount && !mesh.boundaryEdges && !mesh.nonManifoldEdges && !mesh.inconsistentWindingEdges && mesh.disconnectedComponents === 1;
 
-function TrayPreview({ preview, createPreviewView }) {
-  const ref = useRef(null), fallback = usePreviewView(ref, preview.previewId, createPreviewView);
+function TrayCanvas({ preview, createPreviewView, mountedTray }) {
+  const ref = useRef(null), fallback = usePreviewView(ref, preview.previewId,
+    id => createPreviewView(id, undefined, { mountedTray }));
   return <div ref={ref} className="ai-preview-content">{fallback && <p className="ai-template-note">The interactive 3D view is unavailable.</p>}</div>;
+}
+
+function TrayPreview({ preview, createPreviewView }) {
+  const [view, setView] = useState("print");
+  if (!preview.sections) return <TrayCanvas preview={preview} createPreviewView={createPreviewView} />;
+  const section = preview.sections.find(entry => entry.id === view);
+  return <div className="rm-pilot-preview">
+    <div className="rm-seg rm-pilot-views" role="group" aria-label="Tray views">
+      {[["print", "Print pose"], ["mounted", "Mounted pose"], ...preview.sections.map(s => [s.id, s.label])].map(([id, label]) =>
+        <button key={id} type="button" className="rm-seg-btn" aria-pressed={view === id} onClick={() => setView(id)}>{label}</button>)}
+    </div>
+    {section ? <TraySection section={section} /> : <TrayCanvas key={view} preview={preview} createPreviewView={createPreviewView} mountedTray={view === "mounted"} />}
+  </div>;
 }
 
 // The editor's Mini rack panel manages the rack's parts: pick one on the drawing or in the list, then
@@ -42,6 +58,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // The tray fit as people think of it: the total around a device. Plans take half of it per side.
   const [clearance, setClearance] = useState(String(TRAY_FIT * 2));
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [optionsOpen, setOptionsOpen] = useState(true);
   const [preview, setPreview] = useState(null);
   // The part picked on the drawing or in the list (its rack part id), and the side the drawing shows.
   const [picked, setPicked] = useState(null);
@@ -139,9 +156,12 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       // The lid's inlay may come in several pieces (ring and scales); the part itself must be one.
       const body = result.bodies.find(entry => entry.name !== INLAY_NAME && !replace.includes(entry.id)) ?? result.bodies[0];
-      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true });
+      const pilot = row.kind === "lrs75" && show;
+      const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true,
+        ...(pilot ? { sections: LRS75_SECTIONS } : {}) });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${row.name} did not come out as one connected part.`);
       const shown = { id: row.ref, previewId: result.previewId, name: rackPartTitle(row) };
+      if (pilot) Object.assign(shown, { sections: inspection.sections, bodyId: body.id, assetId: importAssets[0].assetId });
       if (show && seq !== previewSeq.current) return null;
       if (show) { setPreview(shown); setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false }); }
       return shown;
@@ -334,23 +354,34 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         <section className="rm-card" id="rack-selection" aria-label="Selection" aria-live="polite">
           <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
           {!pickedRow ? <><h2>Nothing selected</h2><p className="rm-note">Click a part on the rack or in the list.</p></> : <>
-            <h2>{rackPartTitle(pickedRow)} <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span></h2>
-            <p className="rm-note">{pickedRow.optional ? "Optional" : `Print ${pickedRow.qty}`}, {pickedRow.note}.</p>
-            {pickedRow.ref === "corner-lid" && settings.fan && <p className="rm-note">Fan: {fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}, {fanSpec(settings.fanSize).size.join(" × ")} mm, {fanSpec(settings.fanSize).max} W, screwed through the lid at a {fanSpec(settings.fanSize).pitch} mm hole pitch.</p>}
-            {variantsOf(pickedRow).map(variant => <div key={variant.label} className="rm-variant">
-              <span id={`rack-variant-${variant.label}`}>{variant.label}</span>
-              <div className="rm-seg" role="group" aria-labelledby={`rack-variant-${variant.label}`}>
-                {variant.options.map(([id, name]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(variant.value === id)} disabled={busy}
-                  onClick={() => { if (variant.value === id) return; const follow = variant.follow?.(id); setVariant(pickedRow, variant.label, variant.set(id), follow); if (follow) setPicked(follow); }}>{name}</button>)}</div>
-              {variant.scope && <small>{variant.scope}</small>}
-            </div>)}
+            <div className="rm-selection-head">
+              <div className="rm-selection-title">
+                <h2>{rackPartTitle(pickedRow)}</h2>
+                <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span>
+              </div>
+              <button type="button" className="rm-options-toggle" aria-expanded={optionsOpen} aria-controls="rack-options" onClick={() => setOptionsOpen(open => !open)}>
+                {optionsOpen ? "Hide options" : "Show options"}
+              </button>
+            </div>
+            {pickedRow.fits && !clearanceValid && <p className="rm-note rm-warn">Set a tray fit between {CLEARANCE.min} and {CLEARANCE.max} mm first.</p>}
             <div className="rm-inspect-actions">
               <button type="button" className={onPlate(pickedRow) ? "rm-btn" : "rm-btn rm-primary"} disabled={blocked(pickedRow)} onClick={() => togglePlate(pickedRow)}>{onPlate(pickedRow) ? "Remove from plate" : "Add to plate"}</button>
               <button type="button" className="rm-btn rm-icon" aria-label="Show alone" title="Show alone, in its print pose" aria-pressed={String(preview?.id === pickedRow.ref)} disabled={blocked(pickedRow)} onClick={() => previewPart(pickedRow)}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6" /></svg></button>
               <CopyPartId row={pickedRow} />
             </div>
-            {pickedRow.fits && !clearanceValid && <p className="rm-note rm-warn">Set a tray fit between {CLEARANCE.min} and {CLEARANCE.max} mm first.</p>}
+            {preview?.sections && preview.id === pickedRow.ref && <Lrs75PrintPilot key={preview.previewId} preview={preview} request={request} />}
+            <div id="rack-options" className="rm-options" hidden={!optionsOpen}>
+              <p className="rm-note">{pickedRow.optional ? "Optional" : `Print ${pickedRow.qty}`}, {pickedRow.note}.</p>
+              {pickedRow.ref === "corner-lid" && settings.fan && <p className="rm-note">Fan: {fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}, {fanSpec(settings.fanSize).size.join(" × ")} mm, {fanSpec(settings.fanSize).max} W, screwed through the lid at a {fanSpec(settings.fanSize).pitch} mm hole pitch.</p>}
+              {variantsOf(pickedRow).map(variant => <div key={variant.label} className="rm-variant">
+                <span id={`rack-variant-${variant.label}`}>{variant.label}</span>
+                <div className="rm-seg" role="group" aria-labelledby={`rack-variant-${variant.label}`}>
+                  {variant.options.map(([id, name]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(variant.value === id)} disabled={busy}
+                    onClick={() => { if (variant.value === id) return; const follow = variant.follow?.(id); setVariant(pickedRow, variant.label, variant.set(id), follow); if (follow) setPicked(follow); }}>{name}</button>)}</div>
+                {variant.scope && <small>{variant.scope}</small>}
+              </div>)}
+            </div>
           </>}
         </section>
         {(saved || grams > 0) && <section className="rm-card" aria-label="This rack">

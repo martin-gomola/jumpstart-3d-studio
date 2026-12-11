@@ -121,6 +121,11 @@
   /* Inspector */
   aside { display: flex; flex-direction: column; gap: 16px; }
   .card { background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .inspector > .inspector-section { padding: 0; border: 0; }
+  .inspector > .inspector-section:first-of-type { margin-top: 0; }
+  .inspector-section > summary { padding: 18px; }
+  .inspector-section > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; border-radius: var(--radius); }
+  .inspector-section-content { padding: 14px 18px 18px; border-top: 1px solid var(--line); }
   .card h2 { font-size: 15px; font-weight: 600; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: baseline; }
   .card h2 small { font-size: 12px; font-weight: 400; color: var(--ink-3); }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border-radius: var(--radius-control); overflow: hidden; margin-top: 14px; }

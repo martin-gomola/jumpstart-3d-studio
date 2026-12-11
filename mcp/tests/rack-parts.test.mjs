@@ -1,9 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rackPartFiles, rackPartPlan, rackPartRows } from "../browser/plans/rack-parts.js";
+import { rackPartFiles, rackPartGroups, rackPartPlan, rackPartRows } from "../browser/plans/rack-parts.js";
 import { DEFAULT_STACK, planRack } from "../shared/minirack.js";
 
 const fakeIds = row => Object.fromEntries(rackPartFiles(row).map((file, i) => [file, String(i).padStart(64, "f")]));
+
+test("the parts list separates trays from panels", () => {
+  const groups = rackPartGroups(planRack({ stack: DEFAULT_STACK }));
+  const trays = groups.find(group => group.title === "Trays");
+  assert.ok(trays?.rows.some(row => row.kind === "tray"));
+  assert.ok(trays?.rows.some(row => row.ref.startsWith("chamfer-Tray-")), "Pi trays are listed with trays");
+  assert.ok(groups.some(group => group.title === "Panels" && group.rows.some(row => row.kind === "shell")));
+  assert.ok(!groups.find(group => group.title === "Panels")?.rows.some(row => row.ref.startsWith("chamfer-Tray-")));
+});
 
 test("a rack part id names the part that rack prints: a 6U rack's column is the 6U column", () => {
   const four = planRack({ stack: DEFAULT_STACK }), six = planRack({ stack: [...DEFAULT_STACK, { id: "macMiniM4", devices: 1 }] });
@@ -22,7 +31,7 @@ test("every part of a rack has one id, and every id builds a plan of its own", (
       for (const row of rows) {
         const plan = rackPartPlan(row, fakeIds(row), { clearance: 0.1, vents: "triangle" });
         assert.ok((plan.operations?.length || plan.primitives?.length || plan.features?.length), `${row.ref} builds something`);
-        assert.equal(plan.name, `${row.ref}-v${row.ref === "tray-lrs75" ? 2 : 1}`);
+        assert.equal(plan.name, `${row.ref}-v${row.ref === "tray-lrs75" ? 9 : 1}`);
       }
     }
   }

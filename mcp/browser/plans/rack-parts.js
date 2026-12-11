@@ -12,6 +12,7 @@ export const STARTING_POINTS = [
 ];
 const structure = part => part.column || part.strip || part.file === CAP_FILE || part.id === "corner-lid" || part.id === "corner-floor";
 const accessories = part => part.frame || part.grommet;
+const trayPart = part => part.file?.startsWith("Tray-") || part.name?.toLowerCase().includes("tray");
 
 // The parts in the panel's groups. Each row: ref (the copied id), name, qty, note, optional, and what
 // to build (kind plus the plan entry it comes from).
@@ -19,18 +20,19 @@ export function rackPartGroups(plan) {
   const corner = part => ({ ref: part.id, name: part.name, qty: part.qty, note: part.note, optional: !!part.optional, kind: "corner", part });
   return [
     { title: "Structure", rows: plan.corners.filter(structure).map(corner) },
-    { title: "Device trays", rows: [
+    { title: "Trays", rows: [
       ...plan.trays.map(tray => {
         const standard = { ref: `tray-${tray.id}`, name: tray.name, qty: tray.qty, note: "print floor down", kind: "tray", part: tray, fits: true };
         if (tray.id !== "lrs75") return standard;
         return { ...standard, note: "print the front face on the bed", kind: "lrs75", fits: false, version: LRS75_TRAY_VERSION };
       }),
       ...plan.covers.map(cover => ({ ref: cover.id, name: cover.name, qty: cover.qty, note: "clips into the device tray, print back face down", kind: "cover", part: cover, fits: true })),
+      ...plan.corners.filter(part => !structure(part) && !accessories(part) && trayPart(part)).map(corner),
     ] },
-    { title: "Panels and shells", rows: [
+    { title: "Panels", rows: [
       ...plan.shells.map(run => ({ ref: run.id, name: run.name, qty: 1, note: "print outer face down", kind: "shell", part: run })),
       ...(plan.passthrough ? [{ ref: plan.passthrough.id, name: plan.passthrough.name, qty: 1, note: "print outer face down", kind: "passthrough", part: plan.passthrough }] : []),
-      ...plan.corners.filter(part => !structure(part) && !accessories(part)).map(corner),
+      ...plan.corners.filter(part => !structure(part) && !accessories(part) && !trayPart(part)).map(corner),
     ] },
     { title: "Accessories", rows: plan.corners.filter(accessories).map(corner) },
     // Empty stock frames, chamfered and countersunk like the rack's own trays: a start for a part of

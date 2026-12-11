@@ -106,11 +106,13 @@ export function measureSocketArray(mesh, check, tolerance = 0.0001) {
 
 export function inspectGeometry(mesh, options = {}) {
   const tolerance = options.tolerance ?? 0.0001;
-  const estimatedPasses = 1 + (options.frame ? 8 : 0) + (options.printOrientations ? 40 : 0) + (options.samples?.length || 0) * 2 + (options.section ? 2 : 0) + (options.checks || []).reduce((sum, check) => sum + checkPasses(check), 0);
+  const estimatedPasses = 1 + (options.frame ? 8 : 0) + (options.printOrientations ? 40 : 0) + (options.samples?.length || 0) * 2 + (options.section ? 2 : 0) + (options.sections?.length || 0) * 2 + (options.checks || []).reduce((sum, check) => sum + checkPasses(check), 0);
   if (mesh.triangles.length / 3 * estimatedPasses > 8000000) throw new Error("Inspection exceeds the 8 million triangle-visit budget; inspect fewer checks or use a coarser tessellation");
   const meshValidation = options.mesh === false ? undefined : inspectTriangleMesh(mesh, { tolerance });
   if (meshValidation) meshValidation.valid = meshValidation.triangleCount > 0 && !meshValidation.degenerateTriangles && !meshValidation.boundaryEdges && !meshValidation.nonManifoldEdges && !meshValidation.inconsistentWindingEdges && meshValidation.disconnectedComponents === 1;
   const section = options.section ? sectionTriangleMesh(mesh, { ...options.section, tolerance }) : undefined;
+  const sections = options.sections?.map(({ id, label, axis, offset }) =>
+    ({ id, label, ...sectionTriangleMesh(mesh, { axis, offset, tolerance }) }));
   const samples = (options.samples || []).map((sample) => sampleSolidIntervals(mesh, { ...sample, tolerance }));
   const checks = (options.checks || []).map((check) => {
     try {
@@ -160,7 +162,7 @@ export function inspectGeometry(mesh, options = {}) {
     try { printOrientations = rankPrintOrientations(mesh, { ...options.printOrientations, tolerance }); }
     catch (error) { printOrientations = { error: error.message, guidance: failureGuidance(error) }; }
   }
-  return { coordinateSpace: "world", units: "mm", meshValidation, section, samples, checks, ...(printOrientations ? { printOrientations } : {}), ...(options.frame ? { frame: inspectRectangularFrame(mesh, options.frame, tolerance) } : {}),
+  return { coordinateSpace: "world", units: "mm", meshValidation, section, sections, samples, checks, ...(printOrientations ? { printOrientations } : {}), ...(options.frame ? { frame: inspectRectangularFrame(mesh, options.frame, tolerance) } : {}),
     geometricRequirements: checks.length ? checks.every((check) => check.pass === true) ? "passed" : checks.some((check) => check.pass === false) ? "failed" : "unknown" : "not_requested",
     physicalFit: "unverified", manufacturingPerformance: "unverified" };
 }

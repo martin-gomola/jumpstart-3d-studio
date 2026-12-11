@@ -1,6 +1,7 @@
 import { checkPrintFit } from "./print-area.js";
 import { MCP_PLAN_LIMITS } from "../browser/plans/plan-input.js";
 import { CAP_FILE, CAPS, COLUMN_4U_FILE, COLUMNS, CORNER_COLUMN_PART, CAP_SINK, FOOT_NUT, M3_FIRST_PANEL_ROW, M3_SNAP_SEAT_FILE, SOCKET, rackPrintName } from "./minirack-structure.js";
+import { LRS75_TRAY_FILE } from "./lrs75-pilot.js";
 
 export { CAP_SINK, FOOT_NUT, M3_SNAP_SEAT_FILE, SOCKET, rackPrintName };
 
@@ -36,9 +37,11 @@ export const STARTER_TRAY = {
   // A generated floor may run back to here before it hits the back panel (rack interior, tray frame).
   maxBack: 150,
 };
-export const LRS75_TRAY_FILE = "Tray-1U-LRS75-Face-Down.step";
-export const LRS75_TRAY_VERSION = 2;
+export { LRS75_TRAY_FILE };
+export const LRS75_TRAY_VERSION = 9;
+export const LRS75_FACE_THICKNESS = FRAME.panel;
 const LRS75_TRAY_HALF_HEIGHT = 44.45 / 2;
+export const LRS75_MOUNT = { seat: 3.2, screw: 5, maxPenetration: 3 };
 
 // `order` stacks the rack: 0 at the bottom, heaviest first. `units` is the slots the device occupies.
 // Watts are estimates: `peak` is a busy device, `max` its supply rating. `external` ("mains" or "dc")
@@ -489,8 +492,9 @@ export function planRack({ counts = {}, stack = null, fan = true, fanSize = 120,
     ...(screws > CAP_FLANGE_SCREWS ? [{ id: "screw-panel", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), walls, panels and trays, flush`, qty: screws - CAP_FLANGE_SCREWS }] : []),
     ...(screws ? [{ id: "screw-flange", item: `M3 × ${JOINTS.panel.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), cap flanges into the columns, flush`, qty: Math.min(screws, CAP_FLANGE_SCREWS) }] : []),
     ...(screws ? [{ id: "nut", item: `M3 hex nut (ISO 4032 / DIN 934)`, qty: screws }] : []),
-    // The LRS-75 allows 3 mm of screw inside its case; through the 2.6 mm tray floor that is M3 x 5.
-    ...(generated.has("lrs75") ? [{ id: "screw-psu", item: "M3 × 5 socket head screw (ISO 4762), supply through its 2.6 mm tray floor, 2.4 mm into the case (the LRS-75 allows 3 mm, so not longer)", qty: 2 * generated.get("lrs75") }] : []),
+    ...(generated.has("lrs75") ? [{ id: "screw-psu",
+      item: `M3 × ${LRS75_MOUNT.screw} socket head screw (ISO 4762), through the ${LRS75_MOUNT.seat} mm seat, nominal ${(LRS75_MOUNT.screw - LRS75_MOUNT.seat).toFixed(1)} mm into the case (maximum ${LRS75_MOUNT.maxPenetration} mm)`,
+      qty: 2 * generated.get("lrs75") }] : []),
     // The lid's corner holes are countersunk (LID_SINK), so its head sits flush like the walls'.
     ...(column ? [{ id: "screw-lid", item: `M3 × ${JOINTS.cap.length} countersunk screw (ISO 10642 / DIN 7991, ${shown}), lid into the caps, flush`, qty: 4 },
       { id: "screw-cap", item: `M3 × ${JOINTS.cap.length} socket head screw (ISO 4762), floor into the caps`, qty: 4 }] : []),
@@ -2504,7 +2508,7 @@ export function deviceDummies(plan, clearance = TRAY_FIT, room = Infinity) {
     if (level.id === "lrs75") {
       // The final tray turns the supply to face the rear. These locations match
       // its two underside seats and the rear corner flange.
-      const id = `device-${++n}`, front = -half, bottom = slot(level.z) + 3.2;
+      const id = `device-${++n}`, front = -half, bottom = slot(level.z) + LRS75_MOUNT.seat;
       const [width, depth, height] = device.size;
       box(id, name, [depth, width, height], [0, front + 55.2, bottom]);
       hole(id, `${id}-hole-1`, [-3, front + 29.2, bottom], 3, 3, 55, "Y");

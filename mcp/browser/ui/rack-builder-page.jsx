@@ -353,55 +353,58 @@ function Builder() {
       </section>
 
       <aside className="inspector">
-        <div className="card" aria-live="polite">
-          {!entry ? <><h2>Nothing selected</h2><p className="inspect-sub">Click a shelf or an empty slot in the rack.</p></>
-            : entry.kind !== "free" ? <>
-              <h2>{entry.name} <small>{units(entry.units)}</small></h2>
-              <p className="inspect-sub">{entry.note === units(entry.units) ? "" : `${entry.note} · `}{entry.z}U to {entry.z + entry.units}U from the floor</p>
-              {entry.layout && <div style={{ marginTop: 12 }}><Seg label="Pi shelf" value={entry.layout} options={Object.entries(PI_LAYOUTS).map(([id, l]) => [id, l.short])}
-                onChange={id => editStack(settings.stack.map((e, i) => i === entry.at ? setPiLayout(e, id) : e))} /></div>}
-              <dl className="details">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-              <div className="inspect-actions">
-                <div><Act label={solo === sel && is3d ? "Show whole rack" : "View on its own in 3D"} icon="cube" aria-pressed={String(solo === sel && is3d)}
-                  onClick={() => solo === sel && is3d ? ui({ solo: null }) : ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
-                  <Act label="Duplicate" icon="copy" disabled={!dup} onClick={() => editStack(dup, sel + 1)} />
-                  <Act label="Remove" icon="bin" onClick={() => { remove(entry.at); ui({ solo: null }); }} /></div>
-                <div><Act label="Move up" icon="up" disabled={moved(entry.at, 1) === settings.stack} onClick={() => move(entry.at, 1)} />
-                  <Act label="Move down" icon="down" disabled={moved(entry.at, -1) === settings.stack} onClick={() => move(entry.at, -1)} /></div>
-              </div>
-            </> : <>
-              <h2>Empty slot <small>{units(entry.units)}</small></h2>
-              <p className="inspect-sub">{entry.z}U to {entry.z + entry.units}U from the floor · fill it with</p>
-              {entry.at !== undefined && <div className="inspect-actions"><div><Act label="Close the gap: shelves above move down" icon="bin" onClick={() => remove(entry.at)} /></div></div>}
-              {FILL.map((item, i) => {
-                const next = fill(item, entry.at), why = blocked(next);
-                const need = why === "limit" ? `Max ${DEVICES[item.id]?.limit ?? ""}` : why ? `Needs ${units(item.units)}` : "";
-                return <div key={i} className={need ? "row off" : "row"}><span className="swatch" style={{ background: SWATCH[item.id] }} />
-                  <div className="t"><b>{item.name}</b><span>{item.note}</span></div>
-                  {need ? <span className="need" title={why === "limit" ? undefined : why}>{need}</span>
-                    : <Act label={`Add ${item.name} ${units(item.units)}`} icon="plus" onClick={() => editStack(next, entry.at ?? settings.stack.length)} />}</div>;
-              })}
-            </>}
-        </div>
+        <details className="card inspector-section" aria-live="polite" open={tab !== "parts"}>
+          <summary>{!entry ? <h2>Nothing selected</h2> : entry.kind !== "free" ? <h2>{entry.name} <small>{units(entry.units)}</small></h2> : <h2>Empty slot <small>{units(entry.units)}</small></h2>}</summary>
+          <div className="inspector-section-content">
+            {!entry ? <p className="inspect-sub">Click a shelf or an empty slot in the rack.</p>
+              : entry.kind !== "free" ? <>
+                <p className="inspect-sub">{entry.note === units(entry.units) ? "" : `${entry.note} · `}{entry.z}U to {entry.z + entry.units}U from the floor</p>
+                {entry.layout && <div style={{ marginTop: 12 }}><Seg label="Pi shelf" value={entry.layout} options={Object.entries(PI_LAYOUTS).map(([id, l]) => [id, l.short])}
+                  onChange={id => editStack(settings.stack.map((e, i) => i === entry.at ? setPiLayout(e, id) : e))} /></div>}
+                <dl className="details">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+                <div className="inspect-actions">
+                  <div><Act label={solo === sel && is3d ? "Show whole rack" : "View on its own in 3D"} icon="cube" aria-pressed={String(solo === sel && is3d)}
+                    onClick={() => solo === sel && is3d ? ui({ solo: null }) : ui({ solo: sel, view: "3d", rx: -16, ry: 28 })} />
+                    <Act label="Duplicate" icon="copy" disabled={!dup} onClick={() => editStack(dup, sel + 1)} />
+                    <Act label="Remove" icon="bin" onClick={() => { remove(entry.at); ui({ solo: null }); }} /></div>
+                  <div><Act label="Move up" icon="up" disabled={moved(entry.at, 1) === settings.stack} onClick={() => move(entry.at, 1)} />
+                    <Act label="Move down" icon="down" disabled={moved(entry.at, -1) === settings.stack} onClick={() => move(entry.at, -1)} /></div>
+                </div>
+              </> : <>
+                <p className="inspect-sub">{entry.z}U to {entry.z + entry.units}U from the floor · fill it with</p>
+                {entry.at !== undefined && <div className="inspect-actions"><div><Act label="Close the gap: shelves above move down" icon="bin" onClick={() => remove(entry.at)} /></div></div>}
+                {FILL.map((item, i) => {
+                  const next = fill(item, entry.at), why = blocked(next);
+                  const need = why === "limit" ? `Max ${DEVICES[item.id]?.limit ?? ""}` : why ? `Needs ${units(item.units)}` : "";
+                  return <div key={i} className={need ? "row off" : "row"}><span className="swatch" style={{ background: SWATCH[item.id] }} />
+                    <div className="t"><b>{item.name}</b><span>{item.note}</span></div>
+                    {need ? <span className="need" title={why === "limit" ? undefined : why}>{need}</span>
+                      : <Act label={`Add ${item.name} ${units(item.units)}`} icon="plus" onClick={() => editStack(next, entry.at ?? settings.stack.length)} />}</div>;
+                })}
+              </>}
+          </div>
+        </details>
 
-        <div className="card">
-          <h2>Overview <small>{p.supply > 0 ? `${Math.round(p.max / p.supply * 100)}% worst-case` : "No 5 V supply"}</small></h2>
-          <div className="stats">
-            <div className="stat"><span>Rack space</span><b><span>{plan.used}</span><em> / {units(height)}</em></b></div>
-            <div className="stat"><span>5 V supply</span><b><span>{p.supply}</span><em> W</em></b></div>
-            <div className="stat"><span>AC outlets</span><b>{p.outlets}</b></div>
-          </div>
-          <div className="meter">
-            <div className="meter-row"><span>5 V load</span><span className="readout">{readout}</span></div>
-            <div className="bullet" role="img" aria-label={`5 V load: ${readout}.${p.supply ? ` Marks at 80 % derating, ${(p.supply * .8).toFixed(0)} W, and the ${p.supply} W rating.` : ""}`}>
-              {p.supply > 0 && <><i className="zone" style={{ width: pct(p.supply * .8) }} /><i className="zone caution" style={{ left: pct(p.supply * .8), width: `calc(${pct(p.supply)} - ${pct(p.supply * .8)})` }} /></>}
-              <i className="range" style={{ width: pct(p.max) }} /><i className="bar" style={{ width: pct(p.peak) }} />
-              {p.supply > 0 && <><i className="mark" style={{ left: pct(p.supply * .8) }} /><i className="mark rating" style={{ left: pct(p.supply) }} /></>}
+        <details className="card inspector-section" open={tab !== "parts"}>
+          <summary><h2>Overview <small>{p.supply > 0 ? `${Math.round(p.max / p.supply * 100)}% worst-case` : "No 5 V supply"}</small></h2></summary>
+          <div className="inspector-section-content">
+            <div className="stats">
+              <div className="stat"><span>Rack space</span><b><span>{plan.used}</span><em> / {units(height)}</em></b></div>
+              <div className="stat"><span>5 V supply</span><b><span>{p.supply}</span><em> W</em></b></div>
+              <div className="stat"><span>AC outlets</span><b>{p.outlets}</b></div>
             </div>
-            {[...plan.errors, ...actionable, ...plan.warnings.filter(setupNote)].map(text => <p key={text} className={setupNote(text) ? "note" : "note warn"}>{text}</p>)}
-            {message && <p className="note warn" role="status">{message}</p>}
+            <div className="meter">
+              <div className="meter-row"><span>5 V load</span><span className="readout">{readout}</span></div>
+              <div className="bullet" role="img" aria-label={`5 V load: ${readout}.${p.supply ? ` Marks at 80 % derating, ${(p.supply * .8).toFixed(0)} W, and the ${p.supply} W rating.` : ""}`}>
+                {p.supply > 0 && <><i className="zone" style={{ width: pct(p.supply * .8) }} /><i className="zone caution" style={{ left: pct(p.supply * .8), width: `calc(${pct(p.supply)} - ${pct(p.supply * .8)})` }} /></>}
+                <i className="range" style={{ width: pct(p.max) }} /><i className="bar" style={{ width: pct(p.peak) }} />
+                {p.supply > 0 && <><i className="mark" style={{ left: pct(p.supply * .8) }} /><i className="mark rating" style={{ left: pct(p.supply) }} /></>}
+              </div>
+              {[...plan.errors, ...actionable, ...plan.warnings.filter(setupNote)].map(text => <p key={text} className={setupNote(text) ? "note" : "note warn"}>{text}</p>)}
+              {message && <p className="note warn" role="status">{message}</p>}
+            </div>
           </div>
-        </div>
+        </details>
 
         <div className="seg tabs" role="tablist" aria-label="Rack settings" onKeyDown={event => {
           const k = { ArrowRight: 1, ArrowLeft: -1 }[event.key]; if (!k) return;

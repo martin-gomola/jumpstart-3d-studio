@@ -1,6 +1,9 @@
 version: 12
 status: not-run
 cases:
+  - prompt: "The printed power-supply tray only bears on the middle arm. Shorten the side arms and verify face-down printing in JumpStart."
+    expected: invoke
+    mode: implicit
   - prompt: "Build three identical hinged arms on a base using linked instances in JumpStart."
     expected: invoke
     mode: implicit

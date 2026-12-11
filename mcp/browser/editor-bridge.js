@@ -6,6 +6,7 @@ import { bodyRole, selectExportBodies } from "../../src/bodyRoles.js";
 import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
 import { compileFramePlan } from "./plans/frame-plan.js";
+import { matrixForTransform, matrixMultiply } from "./plans/plan-geometry.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { deleteBodies } from "../../src/ops.js";
 import { applyFeaturePatterns, resizeBodyDocument } from "./plans/model-plan.js";
@@ -760,6 +761,15 @@ export function initMcp(app) {
     return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors, ...(status.body.mcpPhoneCradle ? { phoneCradle: clone(status.body.mcpPhoneCradle) } : {}) };
   }
 
+  function projectBytes(doc) {
+    const text = JSON.stringify({ app: "jumpstart-3d", version: 1, doc });
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.byteLength > MAX_EXPORT_BYTES) throw new Error("Project exceeds the 32 MiB backup limit");
+    const decoded = JSON.parse(new TextDecoder().decode(bytes));
+    if (JSON.stringify(decoded.doc) !== JSON.stringify(doc)) throw new Error("Project backup failed serialization readback");
+    return bytes;
+  }
+
   function applyModel(previewId) {
     assertIdle();
     if (applied.has(previewId)) return applied.get(previewId);
@@ -988,6 +998,22 @@ export function initMcp(app) {
         const result = app.projects.saveLocalMcp({ versioned: p.versioned === true });
         return { ...result, revision: currentRevision() };
       }
+      case "export_project": {
+        assertIdle(); checkRevision(p.expectedRevision);
+        const bytes = projectBytes(store.doc);
+        return { documentId: store.doc.id, revision: currentRevision(), byteLength: bytes.byteLength, base64: base64(bytes) };
+      }
+      case "download_tray_project": {
+        const source = inspectionSource(p);
+        const preview = previews.get(p.previewId);
+        const body = preview.compiled.document.bodies.find(body => body.id === p.bodyId);
+        const asset = preview.compiled.document.assets?.[body?.node.asset];
+        if (source.nativeBody.node.t !== "step" || body.node.mods?.length || !asset) throw new Error("An unedited catalog tray preview is required");
+        const doc = { ...newDoc(p.name, "advanced"), seq: preview.compiled.document.seq,
+          bodies: [body], assets: { [body.node.asset]: asset } };
+        await app.projects.saveModel(`${p.name}.json`, projectBytes(doc));
+        return { saved: true };
+      }
       case "reopen_document": {
         assertIdle(); checkRevision(p.expectedRevision);
         const result = app.projects.reopenLocalMcp(p.documentId);
@@ -1054,6 +1080,7 @@ export function initMcp(app) {
     const meshes = preview.compiled.affectedBodyIds.map(id => {
       const mesh = preview.geometries.get(id).mesh;
       const bin = preview.compiled.document.bodies.find(body => body.id === id)?.mcpGridfinity;
+      if (cameraState?.mountedTray) return { ...mesh, matrix: matrixMultiply(matrixForTransform([0, 0, 22.225], [-90, 0, 0]), mesh.matrix) };
       return bin?.fingerScoop ? { ...mesh, scoop: bin } : mesh;
     });
     if (baseplateId) {

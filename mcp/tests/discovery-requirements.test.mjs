@@ -5,9 +5,17 @@ import { evaluateRequirements, validateRequirements, comparePreviewBodies } from
 import { failureGuidance } from "../shared/failure-guidance.js";
 import { validateToolInput } from "../shared/schema.js";
 import { readFile, readdir } from "node:fs/promises";
+import { inspectGeometry } from "../browser/inspection/inspection.js";
 
 const cube = { vertices: [0,0,0, 2,0,0, 2,2,0, 0,2,0, 0,0,2, 2,0,2, 2,2,2, 0,2,2], triangles: [0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7] };
 const state = (mesh = cube) => ({ document: { bodies: [{ id: "native" }, { id: "other" }] }, featureBodyIds: { block: "native", copies: ["native", "other"] }, geometries: new Map([["native", { mesh }]]), beforeSignatures: new Map([["other", "old"]]), afterSignatures: new Map([["other", "old"]]) });
+
+test("named sections preserve axis, label and offset from the same world-space mesh", () => {
+  const cuts = [{ id: "root", label: "Support root", axis: "X", offset: 1 }, { id: "hole", label: "Mount seat", axis: "Z", offset: 0.5 }];
+  const { sections } = inspectGeometry(cube, { sections: cuts, mesh: false });
+  assert.deepEqual(sections.map(({ id, label, axis, offset }) => ({ id, label, axis, offset })), cuts);
+  assert.ok(sections.every(section => section.segments.length > 0));
+});
 
 test("focused discovery filters copies, rejects unknown names and keeps the full catalog compatible", () => {
   const typed = (...types) => types.map((type) => ({ properties: { type: { const: type } } }));

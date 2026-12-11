@@ -6,7 +6,7 @@
 
 ![Docker Compose](https://img.shields.io/badge/Run-Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![MCP](https://img.shields.io/badge/AI-Local%20MCP-477652)
-![Studio 0.1.69](https://img.shields.io/badge/Studio-0.1.69-1f4fa8)
+![Studio 0.1.77](https://img.shields.io/badge/Studio-0.1.77-1f4fa8)
 ![Editor 3.0.8.62](https://img.shields.io/badge/Editor-JumpStart%203D%203.0.8.62-365F40)
 [![MIT License](https://img.shields.io/badge/License-MIT-6B7D5C.svg)](LICENSE)
 
@@ -103,8 +103,20 @@ the CAD engine, so it takes a few seconds to open. The demo has no AI agent conn
 | `make down` | Stop the app |
 | `make logs` | See server messages |
 | `make mcp-config` | Print the MCP config for TOML-based clients |
+| `make rack-slicer` | Run local Mini rack print verification with Bambu Studio on the Mac host |
 | `npm run build` | Rebuild the browser app into `build/site/` |
 | `npm test` | Run the MCP regression tests |
+
+### Mini rack print verification
+
+On the Mac that runs the localhost editor, start `make rack-slicer` with
+Bambu Studio and its X2D presets installed. In **Mini rack → Trays**, select
+**LRS-75 tray** to see its print and mounted poses, named sections, and
+editable project download. **Verify print** checks the bundled STEP revision
+using X2D PETG at 0.20 mm, front face down, with supports and raft off.
+The host runner picks up the request through the existing Docker exports mount
+and returns the sliced 3MF and a short report. Physical test results are recorded
+in the browser for the selected asset revision.
 
 ## What this repo adds to JumpStart 3D
 

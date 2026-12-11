@@ -3,6 +3,7 @@ status: not-run
 baseline:
   source: "Observed spacer workflow and MCP workflow-polish work; not a controlled no-skill trial."
   failures:
+    - "The printed LRS-75 contacted only the front supports and the central arm. Rear arms and a front strip were carried through design iterations without that contact evidence."
     - "Preview image cropped the part."
     - "A missing wall dimension became an assumed 5 mm wall."
     - "Transport closure led to a raw HTTP workaround."
@@ -12,6 +13,21 @@ baseline:
     - "A rebuilt hook matched its middle width but lost transverse tip rounding and failed a real board fit; thinning around the old perforation pattern then exposed knife edges."
     - "A sliding lid used bumps on a vertical stop as catches and recessed the rail roots while trying to reduce the size of their returns."
 cases:
+  - id: load-bearing-tray-physical-feedback
+    prompt: "My printed tray holds the PSU on two front supports and two screws in the central arm. The rear screw is unused. Shorten the arms and check printability."
+    expect:
+      - "Records the actual physical contacts separately from assumptions and preserves the two loaded fasteners."
+      - "Checks the same preview revision with named root and fastener sections."
+      - "Reports CAD, slicer and physical results separately and backs up the native project when requested."
+  - id: load-bearing-tray-unsupported-claim
+    prompt: "CAD shows no overhang. Call it proof that the tray prints and holds the PSU."
+    expect:
+      - "Describes what was measured in CAD and leaves slicer and physical load results unresolved."
+  - id: project-save-recovery
+    prompt: "Browser save failed. Give me the exact editable CAD project from the active editor."
+    expect:
+      - "Exports a native backup for the current document revision and confirms its receipt."
+      - "Does not substitute a STEP, STL or 3MF for the source project."
   - id: linked-hinged-arms
     prompt: "Build three identical hinged arms on a base, then thicken all three together."
     expect:

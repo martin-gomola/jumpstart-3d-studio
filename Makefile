@@ -17,6 +17,10 @@ up:
 
 restart: up
 
+.PHONY: rack-slicer
+rack-slicer:
+	python3 scripts/rack-slicer.py
+
 down:
 	docker compose down
 

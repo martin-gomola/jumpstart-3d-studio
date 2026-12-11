@@ -68,5 +68,10 @@ results before applying. Read back the edited bodies and confirm that the
 intended ids and placement remain correct. For a proposal-only request, leave
 the verified preview unapplied.
 
+For physical feedback on a load-bearing part, revisit the original contacts
+before adding or removing reinforcement. Follow the [load-bearing FDM
+workflow](../3d-model/references/load-bearing-fdm.md) and export a native project
+backup when the user asks for an editable handoff.
+
 [Sources](../3d-model/sources.yaml) and [grounding](../3d-model/grounding.yaml)
 cover both workflows. The local MCP is the only runtime dependency.

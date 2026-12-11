@@ -68,6 +68,12 @@ test("the page has one honest call to action and no filler copy", () => {
   assert.doesNotMatch(jsx, /Tap \+ to add/);
 });
 
+test("the selection and overview cards collapse by default on the Parts tab", () => {
+  assert.equal(jsx.match(/className="card inspector-section"[^>]*open=\{tab !== "parts"\}/g)?.length, 2);
+  assert.equal(jsx.match(/<summary>[\s\S]*?<\/summary>/g)?.length >= 2, true);
+  assert.match(css, /\.inspector-section > summary:focus-visible/);
+});
+
 test("every starting point in the Rack builder's library is a rack that fits the 4U columns", async () => {
   const { RACK_PRESETS, planRack, readRackRecipe } = await import("../shared/minirack.js");
   assert.ok(RACK_PRESETS.length >= 3);
