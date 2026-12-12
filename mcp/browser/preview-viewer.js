@@ -19,7 +19,7 @@ function markScoopWall(geometry, { fingerScoop, width, depth, wall }) {
 }
 
 // Read-only view of cached preview meshes; never connects to the editor scene.
-export function previewViewer(meshes, cameraState = {}, { focusDetail = false, onPick, onDraw, canFocusDetail } = {}) {
+export function previewViewer(meshes, cameraState = {}, { focusDetail = false, onPick, onDraw, canFocusDetail, controlsHost } = {}) {
   const controlsLabel = "Interactive 3D preview. Drag or use arrow keys to rotate. Scroll or use plus and minus to zoom. Press zero to reset."
     + (focusDetail ? " Double-click the body to focus on that point." : "");
   const canvas = el("canvas", { tabindex: "0", role: "region", "aria-label": controlsLabel });
@@ -27,9 +27,11 @@ export function previewViewer(meshes, cameraState = {}, { focusDetail = false, o
   const reset = el("button", { type: "button" }, "Reset view");
   const top = el("button", { type: "button" }, "Top view");
   const closer = el("button", { type: "button" }, "Zoom in"), further = el("button", { type: "button" }, "Zoom out");
-  const element = el("div", { class: "ai-preview-viewer" }, frame,
-    el("div", { class: "ai-template-actions" }, reset, top, ...(focusDetail ? [closer, further] : [])),
-    el("p", { class: "ai-template-note" }, focusDetail ? "Drag to rotate. Double-click a spot to focus and zoom." : "Drag to rotate. Scroll to zoom. X width · Y depth · Z up."));
+  const controls = el("div", { class: "ai-template-actions", role: "group", "aria-label": "3D view controls" },
+    reset, top, ...(focusDetail ? [closer, further] : []));
+  const element = el("div", { class: "ai-preview-viewer" }, frame);
+  if (!controlsHost) element.append(controls, el("p", { class: "ai-template-note" },
+    focusDetail ? "Drag to rotate. Double-click a spot to focus and zoom." : "Drag to rotate. Scroll to zoom. X width · Y depth · Z up."));
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   const scene = new THREE.Scene(), camera = new THREE.OrthographicCamera();
@@ -185,10 +187,11 @@ export function previewViewer(meshes, cameraState = {}, { focusDetail = false, o
   const resize = new ResizeObserver(draw), theme = new MutationObserver(recolor);
   resize.observe(frame); theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui"] });
   setMeshes(meshes); recolor();
+  controlsHost?.append(controls);
   return { element, frame, setMeshes, projectVisible, focusPoint, dispose() {
     if (disposed) return;
     disposed = true; resize.disconnect(); theme.disconnect();
     clearMeshes(); material.dispose(); scoopMaterial.dispose(); contextMaterial.dispose(); edgeMaterial.dispose();
-    renderer.dispose(); renderer.forceContextLoss(); element.remove();
+    renderer.dispose(); renderer.forceContextLoss(); controls.remove(); element.remove();
   } };
 }

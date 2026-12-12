@@ -34,6 +34,17 @@ part exists. Read only the references needed for the edit:
    Establish baseline dimensions and the interfaces, bodies or material that
    must stay unchanged before constructing the preview.
 
+## Interpret saved notes
+
+When a user points to a saved section note, read it with
+`jumpstart_list_section_notes` using the same editor, body and section. A line,
+arrow or highlight identifies a location. Its optional text records intent;
+never infer a geometry change from the marker alone. For a 2D view or section,
+call `jumpstart_render_note_view` when the coordinates do not identify which
+feature is marked. If intent is missing or still ambiguous, describe the
+marked feature and ask what change is wanted before previewing. Preview the
+agreed edit and wait for approval before applying it.
+
 ## Preview the smallest suitable change
 
 A change to a printed part keeps it within the companion `print-design` skill:

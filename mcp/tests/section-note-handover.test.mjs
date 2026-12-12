@@ -17,9 +17,21 @@ test("model note handover identifies the document part and includes current note
   assert.match(prompt, /Document doc-2, captured at revision rev-4/);
   assert.match(prompt, /sectionId=view-X, bodyId=body-7/);
   assert.match(prompt, /#14 text; text "Keep the rib"; body-local XYZ in mm: \[2\.13, 3, 4\]/);
-  assert.match(prompt, /#16 line; no text; body-local XYZ in mm: \[0, 2\.17, 13\.07\] → \[0, -2\.2, 13\.12\]/);
+  assert.match(prompt, /#16 line; no intent text; body-local XYZ in mm: \[0, 2\.17, 13\.07\] → \[0, -2\.2, 13\.12\]/);
   assert.match(prompt, /editor with documentId doc-2/);
+  assert.match(prompt, /jumpstart_render_note_view/);
+  assert.match(prompt, /If intent text is missing/);
   assert.match(prompt, /Do not apply until I approve/);
+});
+
+test("surface arrows carry intent separately from their location", () => {
+  const prompt = sectionNoteHandover({
+    model: { name: "Panel", bodyId: "body", documentId: "doc", revision: "rev", shapeFingerprint: "shape" },
+    section: { id: "view-3d", label: "3D view", kind: "3d" },
+    notes: [{ noteId: 31, kind: "arrow", text: "Continue the rim", localAnchor: [1, 2, 3], localPoints: [[1, 2, 4], [1, 2, 3]], revision: "rev" }],
+  });
+  assert.match(prompt, /intent "Continue the rim"/);
+  assert.match(prompt, /sectionId=view-3d/);
 });
 
 test("catalog handover uses the preview body and reports older notes separately", () => {

@@ -23,6 +23,7 @@ import { inspectGeometry } from "./inspection/inspection.js";
 import { sectionTriangleMesh, selectGeometry } from "../shared/geometry.js";
 import { LRS75_SECTIONS, LRS75_TRAY_FILE } from "../shared/lrs75-pilot.js";
 import { normalizeSectionNote } from "../shared/section-notes.js";
+import { sectionNotesSvg } from "../shared/section-note-render.js";
 import { modelNoteLocation, modelNoteView, notePointInWorld, surfaceNoteLocation, surfaceNoteText, SURFACE_NOTE_VIEW } from "../shared/model-notes.js";
 import { listSectionNotes, saveSectionNote } from "./section-notes.js";
 import { initNotesWorkspace } from "./ui/model-notes.jsx";
@@ -1043,10 +1044,11 @@ export function initMcp(app) {
         if (p.deleteSequence !== undefined) return saveSectionNote(scope, p);
         const world = point => notePointInWorld(body.m, point);
         if (is3D && p.replaceSequence !== undefined && p.editText !== undefined) {
-          const text = surfaceNoteText(p.editText);
           return saveSectionNote(scope, p, previous => {
-            const { sequence, ...saved } = previous;
-            return { ...saved, ...scope, text, points: previous.localPoints.map(world), anchor: world(previous.localAnchor) };
+            const { sequence, text: oldText, ...saved } = previous;
+            const nextText = previous.kind === "text" ? surfaceNoteText(p.editText)
+              : typeof p.editText === "string" && p.editText.trim() ? surfaceNoteText(p.editText) : "";
+            return { ...saved, ...scope, ...(nextText ? { text: nextText } : {}), points: previous.localPoints.map(world), anchor: world(previous.localAnchor) };
           });
         }
         const { kind, text, points, anchor, anchorKind } = is3D ? surfaceNoteLocation(mesh, p.note) : modelNoteLocation(mesh, view, p.note);
@@ -1079,6 +1081,36 @@ export function initMcp(app) {
           return { ...note, sameRevision, placementStatus: "current", currentPoints: note.localPoints.map(world),
             ...(note.localAnchor ? { currentAnchor: world(note.localAnchor) } : {}) };
         }) };
+      }
+      case "render_note_view": {
+        checkRevision(p.expectedRevision);
+        const allNotes = [];
+        let after = 0, page;
+        do {
+          page = await listSectionNotes(store.doc.id, { currentOnly: true, limit: 50, after });
+          allNotes.push(...page.notes);
+          after = page.nextCursor;
+        } while (page.hasMore);
+        checkRevision(p.expectedRevision);
+        const target = allNotes.find(note => note.noteId === p.noteId && note.part.bodyScope === "document");
+        if (!target) throw new Error("The saved note was not found in this document. Read the notes again.");
+        const { body, mesh, shape } = notesTarget(target.part.bodyId);
+        if (shape !== target.part.shapeFingerprint) throw new Error("The marked geometry changed. Reopen Notes and choose a current mark.");
+        const match = /^(view|section)-([XYZ])$/.exec(target.section.id || "");
+        if (!match) throw new Error("This screenshot tool supports saved 2D views and sections, not 3D surface marks.");
+        const view = modelNoteView(mesh, match[1], match[2], match[1] === "section" ? target.section.offset : undefined);
+        const viewNotes = [];
+        let viewAfter = 0, viewPage;
+        do {
+          viewPage = await listSectionNotes(store.doc.id, { sectionId: target.section.id, bodyId: body.id, currentOnly: true, limit: 50, after: viewAfter });
+          viewNotes.push(...viewPage.notes);
+          viewAfter = viewPage.nextCursor;
+        } while (viewPage.hasMore);
+        const currentNotes = viewNotes.filter(note => note.part.shapeFingerprint === shape);
+        const imageDataUrl = await drawingImage(sectionNotesSvg(mesh, view, currentNotes), { width: 1280, height: 900 }, 1280);
+        checkRevision(p.expectedRevision);
+        return { documentId: store.doc.id, revision: p.expectedRevision, bodyId: body.id, sectionId: target.section.id, targetNoteId: p.noteId,
+          geometryFingerprint: shape, noteCount: currentNotes.length, excludedGeometryChangedNotes: viewNotes.length - currentNotes.length, imageDataUrl };
       }
       case "select_geometry": {
         const { selectors } = inspectionSource(p);
@@ -1230,7 +1262,7 @@ export function initMcp(app) {
     try {
       const { command } = await post("/poll", { editorId }, pollAbort.signal);
       if (command) {
-        const reading = ["get_document", "inspect_geometry", "list_section_notes", "select_geometry", "list_editors", "get_tutorial_status", "render_drawing", "export_drawing"].includes(command.action);
+          const reading = ["get_document", "inspect_geometry", "list_section_notes", "select_geometry", "list_editors", "get_tutorial_status", "render_drawing", "render_note_view", "export_drawing"].includes(command.action);
         if (!reading) clearTimeout(statusTimer);
         showStatus({ action: command.action, checking: false, online: true, recent: true, ...(reading ? {} : { error: null, outcome: null }) });
         const before = currentRevision();

@@ -48,7 +48,7 @@ export async function saveSectionNote(note, { replaceSequence, deleteSequence } 
               : previous.part.id !== part.id || previous.part.assetId !== part.assetId)) {
           return reject(new Error("This mark changed or is on another drawing. Reopen Notes to refresh."));
         }
-        if (updateText && previous.kind !== "text") return reject(new Error("Select a text note to edit."));
+        if (updateText && !["arrow", "line", "highlight", "text"].includes(previous.kind)) return reject(new Error("Select a saved note to edit."));
         store.delete(sequence);
         const noteId = identity(previous).noteId;
         add(deleteSequence

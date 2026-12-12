@@ -6,7 +6,7 @@
 
 ![Docker Compose](https://img.shields.io/badge/Run-Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![MCP](https://img.shields.io/badge/AI-Local%20MCP-477652)
-![Studio 0.1.86](https://img.shields.io/badge/Studio-0.1.86-1f4fa8)
+![Studio 0.1.88](https://img.shields.io/badge/Studio-0.1.88-1f4fa8)
 ![Editor 3.0.8.62](https://img.shields.io/badge/Editor-JumpStart%203D%203.0.8.62-365F40)
 [![MIT License](https://img.shields.io/badge/License-MIT-6B7D5C.svg)](LICENSE)
 
@@ -132,6 +132,10 @@ text. Notes retain their body-local location through placement changes.
 Agents can pass the actual `bodyId` to **jumpstart_list_section_notes** and
 check `placementStatus` before using the current-world coordinates. When the
 body's shape changes, the original coordinates and revision remain available.
+Add a short intent to arrows, lines, and highlights when requesting a change.
+For 2D views and sections, `jumpstart_render_note_view` returns a PNG with the
+current geometry and saved marks overlaid. A mark without intent still needs
+clarification before the agent previews a model change.
 
 Use **Select** to drag an existing mark or either of its handles, edit its
 text, or delete it. MCP returns the same `noteId` for changes, with a new

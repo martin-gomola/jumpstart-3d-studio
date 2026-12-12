@@ -13,6 +13,7 @@ export const MCP_TOOL_GROUPS = [
     tools: [
       "jumpstart_list_editors", "jumpstart_get_document", "jumpstart_get_capabilities",
       "jumpstart_inspect_geometry", "jumpstart_select_geometry", "jumpstart_list_section_notes",
+      "jumpstart_render_note_view",
       "jumpstart_save_document", "jumpstart_reopen_document",
     ],
   },

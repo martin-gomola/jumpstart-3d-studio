@@ -15,7 +15,8 @@ export function surfaceNoteText(text) {
 export function surfaceNoteLocation(mesh, input) {
   const { kind, faceIndex, weights } = input ?? {};
   if (kind !== "arrow" && kind !== "text") throw new Error("Choose Arrow or Text.");
-  const text = kind === "text" ? surfaceNoteText(input.text) : "";
+  const text = kind === "text" ? surfaceNoteText(input.text)
+    : typeof input.text === "string" && input.text.trim() ? surfaceNoteText(input.text) : "";
   if (!Number.isSafeInteger(faceIndex) || faceIndex < 0 || faceIndex >= mesh.triangles.length / 3 ||
       !Array.isArray(weights) || weights.length !== 3 ||
       !weights.every(weight => Number.isFinite(weight) && weight >= -1e-8 && weight <= 1 + 1e-8) ||

@@ -52,6 +52,7 @@ try {
   const a = await screen(.4, .45), b = await screen(.54, .62);
   const after = await rpc("jumpstart_list_section_notes", { editorId });
   assert.deepEqual(after.notes, []);
+  await page.getByLabel("Intent (recommended)").fill("Blend the marked corner");
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 4 });
@@ -59,6 +60,7 @@ try {
   await page.getByText("1 saved note", { exact: false }).waitFor();
   const first = await rpc("jumpstart_list_section_notes", { editorId, after: after.nextCursor });
   assert.equal(first.notes[0].kind, "arrow");
+  assert.equal(first.notes[0].text, "Blend the marked corner");
   assert.equal(first.notes[0].part.id, "tray-lrs75");
   assert.equal(first.notes[0].part.bodyScope, "catalog-preview");
   assert.equal(first.notes[0].revision, first.revision);
@@ -136,7 +138,7 @@ try {
     return [point.x, point.y];
   });
   await page.mouse.click(...textCenter);
-  await page.getByLabel("Edit text", { exact: true }).waitFor();
+  await page.getByLabel("Edit note text", { exact: true }).waitFor();
   await removeMark.click();
   await page.getByText("2 saved notes", { exact: false }).waitFor();
   const toolbarDeletion = await rpc("jumpstart_list_section_notes", { editorId, after: deleted.nextCursor });

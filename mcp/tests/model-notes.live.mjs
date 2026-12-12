@@ -85,6 +85,15 @@ try {
   assert.equal(next.notes[0].text, "Check this section");
   assert.ok(Math.abs(next.notes[0].localPoints[0][0] - location.point[0]) < 0.2);
   assert.ok(Math.abs(next.notes[0].localPoints[0][2] + location.point[1]) < 0.2);
+  const renderResponse = await fetch(origin + "/__mcp/rpc", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name: "jumpstart_render_note_view", arguments: {
+      editorId, expectedRevision: solid.revision, noteId: next.notes[0].noteId,
+    } } }),
+  });
+  const rendered = await renderResponse.json();
+  assert.ok(!rendered.error && !rendered.result?.isError, JSON.stringify(rendered.error ?? rendered.result?.content));
+  assert.ok(rendered.result.content.some(item => item.type === "image" && item.mimeType === "image/png"), "MCP returns an annotated PNG image");
   await dialog.getByRole("button", { name: "Zoom in", exact: true }).click();
   await fit.filter({ hasText: "156%" }).waitFor();
   await dialog.getByRole("button", { name: "Zoom out", exact: true }).click();
@@ -94,17 +103,31 @@ try {
   await dialog.getByRole("button", { name: "3D", exact: true }).click();
   const canvas = dialog.getByRole("region", { name: /Interactive 3D preview/ });
   await canvas.waitFor();
+  const zoomIn = dialog.getByRole("button", { name: "Zoom in", exact: true });
+  const sidebar = dialog.locator("#notes-saved-marks");
+  assert.ok((await zoomIn.boundingBox()).y < (await canvas.boundingBox()).y);
+  const desktopCanvas = await canvas.boundingBox();
+  assert.ok((await sidebar.boundingBox()).x >= desktopCanvas.x + desktopCanvas.width);
+  await dialog.getByRole("button", { name: "Hide saved marks", exact: true }).click();
+  await sidebar.waitFor({ state: "hidden" });
+  assert.ok((await canvas.boundingBox()).width > desktopCanvas.width);
+  await dialog.getByRole("button", { name: "Show saved marks", exact: true }).click();
+  await sidebar.waitFor();
   const normalZoom = await canvas.screenshot();
   await canvas.dblclick();
   assert.notDeepEqual(await canvas.screenshot(), normalZoom);
   await dialog.getByRole("button", { name: "Reset view", exact: true }).click();
   assert.deepEqual(await canvas.screenshot(), normalZoom);
   await dialog.getByRole("button", { name: "Top view", exact: true }).click();
+  await dialog.getByRole("button", { name: "Arrow", exact: true }).click();
+  const fitBounds = await canvas.boundingBox();
+  await page.mouse.click(fitBounds.x + 5, fitBounds.y + 5);
+  await dialog.getByText("Choose a point on the visible surface.", { exact: true }).waitFor();
+  await dialog.getByRole("button", { name: "Orbit", exact: true }).click();
   await canvas.dblclick();
   await dialog.getByRole("button", { name: "Arrow", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "Intent (recommended)" }).fill("Continue the rim around the corner");
   const bounds = await canvas.boundingBox();
-  await page.mouse.click(bounds.x + 5, bounds.y + 5);
-  await dialog.getByText("Choose a point on the visible surface.", { exact: true }).waitFor();
   await page.mouse.click(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2 - 15);
   await dialog.getByText("Saved for MCP.", { exact: true }).waitFor();
   const arrowPage = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: next.nextCursor });
@@ -115,7 +138,8 @@ try {
   assert.equal(arrow.localAnchor[2], 20);
   assert.deepEqual(arrow.currentAnchor, arrow.anchor);
   const mark = dialog.locator(`.notes-surface-overlay [data-note-id="${arrow.noteId}"]`);
-  const arrowButton = dialog.getByRole("button", { name: `Arrow #${arrow.noteId}`, exact: true });
+  const arrowButton = dialog.getByRole("button", { name: `Arrow #${arrow.noteId} · Continue the rim around the corner`, exact: true });
+  assert.ok(await sidebar.getByRole("button", { name: `Arrow #${arrow.noteId} · Continue the rim around the corner`, exact: true }).isVisible());
   await mark.waitFor();
   const atTop = await mark.getAttribute("transform");
   await dialog.getByRole("button", { name: "Zoom out", exact: true }).click();
@@ -127,8 +151,13 @@ try {
   await dialog.getByRole("button", { name: /#\d+ Inspect top face/ }).waitFor();
   const textPage = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: arrowPage.nextCursor });
   assert.equal(textPage.notes[0].text, "Inspect top face");
-  assert.ok(Math.hypot(...textPage.notes[0].localAnchor.slice(0, 2)) < 0.1);
   assert.equal(textPage.notes[0].localAnchor[2], 20);
+  const keyboardMark = dialog.locator(`.notes-surface-overlay [data-note-id="${textPage.notes[0].noteId}"]`);
+  assert.ok(await keyboardMark.evaluate(mark => {
+    const surface = mark.closest(".ai-preview-canvas").getBoundingClientRect();
+    const point = new DOMPoint(0, 0).matrixTransform(mark.getScreenCTM());
+    return Math.hypot(point.x - (surface.x + surface.width / 2), point.y - (surface.y + surface.height / 2)) < 2;
+  }));
   const target = await mark.evaluate(svg => {
     const point = new DOMPoint(0, 0).matrixTransform(svg.getScreenCTM());
     const hit = document.elementFromPoint(point.x, point.y);
@@ -165,7 +194,7 @@ try {
   await dialog.getByRole("button", { name: "3D", exact: true }).click();
   const noteTextButton = dialog.getByRole("button", { name: `#${textPage.notes[0].noteId} Inspect top face`, exact: true });
   await noteTextButton.click();
-  await dialog.getByRole("textbox", { name: "Edit text" }).fill("Check this face");
+  await dialog.getByRole("textbox", { name: "Edit note text" }).fill("Check this face");
   await dialog.getByRole("button", { name: "Save text", exact: true }).click();
   const updatedTextButton = dialog.getByRole("button", { name: `#${textPage.notes[0].noteId} Check this face`, exact: true });
   await updatedTextButton.waitFor();
@@ -176,6 +205,13 @@ try {
   await updatedTextButton.waitFor({ state: "hidden" });
   const deletion = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: textEdit.nextCursor });
   assert.equal(deletion.notes[0].change, "deleted");
+  await page.setViewportSize({ width: 390, height: 740 });
+  await arrowButton.click();
+  await sidebar.getByRole("button", { name: "Show on model", exact: true }).click();
+  await sidebar.waitFor({ state: "hidden" });
+  const narrowZoom = await zoomIn.boundingBox();
+  assert.ok(narrowZoom.y >= 0 && narrowZoom.y < (await canvas.boundingBox()).y);
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await dialog.getByRole("button", { name: "Back to editor" }).click();
   await dialog.waitFor({ state: "hidden" });
   const moved = await apply({ name: "Move notes fixture", operations: [

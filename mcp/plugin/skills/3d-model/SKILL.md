@@ -53,7 +53,7 @@ For a check-only request, use the inspection or fit reference below.
 3. Read only the existing reference bodies relevant to the new model. Use
    `bodyIds` and omit selectors, feature trees or sketches when they are unnecessary.
    A body whose `source` names a `generator` comes from code: change that code, not the document.
-   Use MCP geometry for dimensions; use available localhost screenshots for visual context, particularly mating sides, slope, and camera orientation.
+   Use MCP geometry for dimensions and localhost screenshots for context. For saved section notes, read placement first: a line, arrow or highlight marks location; optional text states intent. Use `jumpstart_render_note_view` if a 2D mark is unclear, and ask when intent is absent or ambiguous.
 
 ## Specify
 

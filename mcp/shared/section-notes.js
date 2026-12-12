@@ -24,8 +24,9 @@ export function normalizeSectionNote(section, input) {
   const board = sectionBoard(section);
   if (!board || !SECTION_NOTE_KINDS.includes(input?.kind)) throw new Error("Choose a note tool and a visible drawing.");
   const { kind, points } = input;
-  const text = kind === "text" && typeof input.text === "string" ? input.text.trim() : "";
+  const text = typeof input.text === "string" ? input.text.trim() : "";
   if (kind === "text" && (!text || text.length > SECTION_NOTE_MAX_TEXT)) throw new Error("Enter a note of 1–240 characters.");
+  if (text.length > SECTION_NOTE_MAX_TEXT) throw new Error("Note intent must be 240 characters or fewer.");
   const [minX, minY, width, height] = board.viewBox;
   if (!Array.isArray(points) || points.length !== (kind === "text" ? 1 : 2) ||
       !points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&

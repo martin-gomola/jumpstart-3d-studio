@@ -54,11 +54,11 @@ function Mark({ kind, points, text, scale, middle }) {
         {text.length > 42 ? text.slice(0, 41) + "…" : text}
       </text></g>;
   }
-  if (kind === "highlight") return <rect className="rm-note-highlight" x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(a[0] - b[0])} height={Math.abs(a[1] - b[1])} />;
+  if (kind === "highlight") return <><title>{text || "Highlighted area"}</title><rect className="rm-note-highlight" x={Math.min(a[0], b[0])} y={Math.min(a[1], b[1])} width={Math.abs(a[0] - b[0])} height={Math.abs(a[1] - b[1])} /></>;
   const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
   const head = Math.min(scale * 2.4, length * 0.4);
   const ux = length ? dx / length : 0, uy = length ? dy / length : 0;
-  return <g>
+  return <g><title>{text || (kind === "arrow" ? "Arrow" : "Line")}</title>
     <line x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />
     {kind === "arrow" && length > 0 && <polygon points={`${b[0]},${b[1]} ${b[0] - head * (ux + uy * 0.4)},${b[1] - head * (uy - ux * 0.4)} ${b[0] - head * (ux - uy * 0.4)},${b[1] - head * (uy + ux * 0.4)}`} />}
   </g>;
@@ -146,12 +146,12 @@ export function TraySection({ section, preview, request, model, image }) {
       setNotes(old => [...old.filter(entry => entry.noteId !== note.noteId), ...(removing ? [] : [note])]);
       if (editing) select(removing ? null : note);
       setMessage(removing ? "Deleted." : editing ? "Changes saved." : "Saved for MCP.");
-      if (!editing && input.kind === "text") setText("");
+      if (!editing) setText("");
     } catch (error) { setMessage(error.message); }
     finally { writing.current = false; }
   }
-  const create = points => write({ kind, points, ...(kind === "text" ? { text } : {}) });
-  const edit = (note, points, label = note.text) => write({ kind: note.kind, points, ...(note.kind === "text" ? { text: label } : {}) }, note);
+  const create = points => write({ kind, points, ...(text.trim() ? { text: text.trim() } : {}) });
+  const edit = (note, points, label = note.text ?? "") => write({ kind: note.kind, points, ...(label.trim() ? { text: label.trim() } : {}) }, note);
   function chooseTool(next) {
     cancel();
     if (next !== "select") select(null);
@@ -232,13 +232,13 @@ export function TraySection({ section, preview, request, model, image }) {
       </div>
       <button type="button" className="rm-btn" disabled={loading || !visible.length} onClick={deleteMark}>Delete mark</button>
     </div>
-    {kind === "select" && selected?.kind === "text" && <div className="rm-note-actions">
-      <label className="rm-section-text">Edit text <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
+    {kind === "select" && selected && <div className="rm-note-actions">
+      <label className="rm-section-text">{selected.kind === "text" ? "Edit note text" : "Edit intent"} <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
       <button type="button" className="rm-btn" onClick={() => void edit(selected, coordinates(selected), editText)}
-        disabled={!editText.trim() || editText === selected.text}>Save text</button>
+        disabled={selected.kind === "text" && !editText.trim() || editText.trim() === (selected.text ?? "")}>Save text</button>
     </div>}
-    {kind === "text" && <label className="rm-section-text">Note text
-      <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setText(event.target.value)} />
+    {kind !== "select" && <label className="rm-section-text">{kind === "text" ? "Note text" : "Intent (recommended)"}
+      <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "What should change at this mark?"} onChange={event => setText(event.target.value)} />
     </label>}
     <svg ref={drawing} role="img" aria-label={section.label} aria-describedby="rack-section-note-controls" tabIndex={0} viewBox={frame.join(" ")}
       onKeyDown={press} onBlur={() => setCursor(null)}
@@ -286,7 +286,7 @@ export function TraySection({ section, preview, request, model, image }) {
         {painted.map(note => {
           const points = coordinates(note), [a, b = a] = points;
           return <g key={note.noteId} data-note-id={note.noteId} className={kind === "select" ? "rm-note-selectable" : undefined}
-            tabIndex={kind === "select" ? 0 : undefined} aria-label={`Select ${note.kind} ${visible.indexOf(note) + 1}`}
+            tabIndex={kind === "select" ? 0 : undefined} aria-label={`Select ${note.kind} ${visible.indexOf(note) + 1}${note.text ? `: ${note.text}` : ""}`}
             onFocus={() => { if (kind === "select") select(note); }}>
             {kind === "select" && (note.kind === "text"
               ? <circle className="rm-note-hit-dot" cx={a[0]} cy={a[1]} r={scale * 2} />

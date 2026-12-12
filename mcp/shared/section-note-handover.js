@@ -31,13 +31,13 @@ export function sectionNoteHandover({ model, preview, section, notes, older = 0,
       if (surface) {
         const world = note.currentAnchor ?? (note.revision === revision ? note.anchor : null);
         const point = value => `[${value.join(", ")}]`;
-        const text = note.text ? `; text ${JSON.stringify(note.text)}` : "";
+        const text = note.text ? `; ${note.kind === "text" ? "text" : "intent"} ${JSON.stringify(note.text)}` : "";
         lines.push(`- #${note.noteId} (noteId ${note.noteId}) ${note.kind}${text}; note revision ${note.revision}; body-local XYZ in mm: ${point(note.localAnchor)}${world ? `; current world XYZ in mm: ${point(world)}` : ""}.`);
         return;
       }
       const location = points.length ? `; ${pointsKind} in mm: ${points.map(formatPoint).join(" → ")}` : "";
-      const text = note.text ? `; text ${JSON.stringify(note.text)}` : "";
-      const noText = note.text ? "" : "; no text";
+      const text = note.text ? `; ${note.kind === "text" ? "text" : "intent"} ${JSON.stringify(note.text)}` : "";
+      const noText = note.text ? "" : "; no intent text";
       lines.push(`- #${note.noteId} ${note.kind}${text}${noText}${location}.`);
     });
   } else if (notesError) lines.push(`- Notes could not be loaded in the editor: ${notesError}.`);
@@ -50,7 +50,9 @@ export function sectionNoteHandover({ model, preview, section, notes, older = 0,
       ? `2. Call jumpstart_get_document with its editorId; confirm bodyId ${bodyId} and the geometry fingerprint.`
       : `2. Call jumpstart_get_document with its editorId; this catalog preview body may not exist in the saved document. Reopen the preview if it has expired.`,
     `3. Call jumpstart_list_section_notes with the same editorId, sectionId=${section.id}, ${filters.slice(1).join(", ")}. ${surface ? "Match the noteId and check placementStatus before using currentAnchor." : "Compare the returned notes and placement status when available."}`,
-    "4. A line, arrow, or highlight marks a location; use any accompanying text for intent. If the goal is unclear, explain your interpretation and ask what change is wanted.",
+    model
+      ? `4. If the mark's location is unclear from its coordinates, call jumpstart_render_note_view with the same editorId, expectedRevision=${revision}, and the noteId of the relevant mark; use its image only to identify the marked feature. A line, arrow, or highlight gives location, while accompanying intent text gives the requested change. If intent text is missing or the goal remains unclear, state what the mark identifies and ask what change is wanted before previewing.`
+      : "4. A line, arrow, or highlight gives location, while accompanying intent text gives the requested change. If intent text is missing or the goal remains unclear, explain the visual context you have and ask what change is wanted before previewing.",
     "5. For an agreed change, preview it first. Do not apply until I approve.");
   return lines.join("\n");
 }

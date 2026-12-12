@@ -14,6 +14,7 @@ test("notes on an orthographic view attach to the first visible surface", () => 
   assert.equal(noteSurfacePoint(mesh, "Y", [9, 0, 7]), null);
   const note = modelNoteLocation(mesh, view, { kind: "arrow", points: [[8,-6], [2,-2]] });
   assert.equal(note.anchorKind, "surface");
+  assert.equal(modelNoteLocation(mesh, view, { kind: "arrow", text: "Continue the rim", points: [[8,-6], [2,-2]] }).text, "Continue the rim");
   assert.deepEqual(note.anchor, [2,-2,2]);
   assert.deepEqual(note.points, [[8,-2,6], [2,-2,2]]);
   const empty = modelNoteLocation(mesh, view, { kind: "text", text: "Gap", points: [[9,-7]] });
