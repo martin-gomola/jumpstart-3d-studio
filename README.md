@@ -6,7 +6,7 @@
 
 ![Docker Compose](https://img.shields.io/badge/Run-Docker%20Compose-2496ED?logo=docker&logoColor=white)
 ![MCP](https://img.shields.io/badge/AI-Local%20MCP-477652)
-![Studio 0.1.82](https://img.shields.io/badge/Studio-0.1.82-1f4fa8)
+![Studio 0.1.86](https://img.shields.io/badge/Studio-0.1.86-1f4fa8)
 ![Editor 3.0.8.62](https://img.shields.io/badge/Editor-JumpStart%203D%203.0.8.62-365F40)
 [![MIT License](https://img.shields.io/badge/License-MIT-6B7D5C.svg)](LICENSE)
 
@@ -138,7 +138,14 @@ text, or delete it. MCP returns the same `noteId` for changes, with a new
 cursor and a `change` value of `updated` or `deleted`.
 In **View** and **Section**, scroll over a detail to zoom around the pointer,
 or use the **−** and **+** controls. Click the zoom percentage to fit the drawing.
-In **3D**, drag to orbit and double-click the body to focus and zoom.
+In **3D**, drag to orbit and double-click the body to focus and zoom. Choose
+**Arrow** or **Text**, then click the surface to anchor a mark. Select a mark on
+the model or in the list to move its point, edit its text, or return to its
+location with **Show on model**. **Copy for AI** includes its stable ID, body,
+revision and position. Use
+`sectionId: "view-3d"` to read these marks through MCP. `localAnchor` is the
+picked point in body-local millimetres. When `placementStatus` is `current`,
+`currentAnchor` is the same point in the body's current world placement.
 
 ## What this repo adds to JumpStart 3D
 

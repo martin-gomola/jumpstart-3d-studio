@@ -12,6 +12,7 @@ import { RackWorkspace } from "./rack-workspace.jsx";
 import { ComponentsWorkspace } from "./components-workspace.jsx";
 import { Labelled, NumberField, DimensionGuide, SidebarToggle, revealInvalid } from "./controls.jsx";
 import { iconLabel } from "./pictograms.js";
+import { initAiConnectionTools } from "./ai-connection-tools.jsx";
 
 const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["components", "Components", "pipe"], ["settings", "Printer & settings", "gear"]];
 const HEADINGS = Object.fromEntries(MODES.map(([key, title]) => [key, title]));
@@ -23,6 +24,7 @@ export function initTemplatePanel({ request, subscribe, createPreviewView, getDo
   const root = document.getElementById("ai-templates-panel");
   const tabs = [...document.querySelectorAll('.ai-workspace-tabs [role="tab"]')];
   if (!root || !tabs.length) return;
+  initAiConnectionTools();
   for (const [id, name] of [["ai-templates-tab", "add"], ["ai-connection-tab", "plug"]]) iconLabel(document.getElementById(id), name);
   iconLabel(document.getElementById("ai-setup-close"), "arrowLeft");
   // Commit each planner change before returning, so chained clicks see current controls.

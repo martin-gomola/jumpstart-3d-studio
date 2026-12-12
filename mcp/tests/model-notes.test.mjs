@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { modelNoteLocation, modelNoteView, notePointInWorld, noteSurfacePoint } from "../shared/model-notes.js";
+import { modelNoteLocation, modelNoteView, notePointInWorld, noteSurfacePoint, surfaceNoteLocation } from "../shared/model-notes.js";
 
 const mesh = {
   vertices: [0,-2,0, 10,-2,0, 0,-2,8, 0,3,0, 10,3,0, 0,3,8],
@@ -28,4 +28,14 @@ test("section notes retain the chosen plane and body-local positions map to a ch
   assert.equal(note.anchorKind, "section-plane");
   assert.deepEqual(note.points, [[3,0,2],[3,0,4]]);
   assert.deepEqual(notePointInWorld([0,1,0,0,-1,0,0,0,0,0,1,0,10,20,30,1], [3,0,2]), [10,23,32]);
+});
+
+test("3D notes resolve the picked triangle in body coordinates and reject off-surface input", () => {
+  const pick = { kind: "text", text: " Corner ", faceIndex: 1, weights: [0.55, 0.2, 0.25] };
+  assert.deepEqual(surfaceNoteLocation(mesh, pick), {
+    kind: "text", text: "Corner", points: [[2, 3, 2]], anchor: [2, 3, 2], anchorKind: "surface",
+  });
+  assert.throws(() => surfaceNoteLocation(mesh, { ...pick, faceIndex: 2 }), /visible surface/);
+  assert.throws(() => surfaceNoteLocation(mesh, { ...pick, weights: [1, 0.1, -0.1] }), /visible surface/);
+  assert.throws(() => surfaceNoteLocation(mesh, { ...pick, weights: [1, 0.1, 0.1] }), /visible surface/);
 });

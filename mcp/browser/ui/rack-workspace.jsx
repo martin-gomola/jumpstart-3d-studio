@@ -162,7 +162,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       const inspection = await request("inspect_geometry", { previewId: result.previewId, bodyId: body.id, mesh: true,
         ...(pilot ? { sections: LRS75_SECTIONS } : {}) });
       if (!onePiece(inspection.meshValidation)) throw new Error(`${row.name} did not come out as one connected part.`);
-      const shown = { id: row.ref, previewId: result.previewId, name: rackPartTitle(row) };
+      const shown = { id: row.ref, previewId: result.previewId, documentId: result.document.id, revision: result.revision, name: rackPartTitle(row) };
       if (pilot) Object.assign(shown, { sections: inspection.sections, bodyId: body.id, assetId: importAssets[0].assetId });
       if (show && seq !== previewSeq.current) return null;
       if (show) { setPreview(shown); setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false }); }

@@ -23,7 +23,7 @@ import { inspectGeometry } from "./inspection/inspection.js";
 import { sectionTriangleMesh, selectGeometry } from "../shared/geometry.js";
 import { LRS75_SECTIONS, LRS75_TRAY_FILE } from "../shared/lrs75-pilot.js";
 import { normalizeSectionNote } from "../shared/section-notes.js";
-import { modelNoteLocation, modelNoteView, notePointInWorld } from "../shared/model-notes.js";
+import { modelNoteLocation, modelNoteView, notePointInWorld, surfaceNoteLocation, surfaceNoteText, SURFACE_NOTE_VIEW } from "../shared/model-notes.js";
 import { listSectionNotes, saveSectionNote } from "./section-notes.js";
 import { initNotesWorkspace } from "./ui/model-notes.jsx";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
@@ -1034,15 +1034,28 @@ export function initMcp(app) {
         if (p.documentId !== store.doc.id || p.revision !== currentRevision()) throw new Error("The document changed. Reopen Notes for the selected body.");
         const { body, mesh, shape } = notesTarget(p.bodyId);
         if (shape !== p.shapeFingerprint) throw new Error("The selected geometry changed. Reopen Notes for this body.");
-        const view = modelNoteView(mesh, p.view?.kind, p.view?.axis, p.view?.offset);
+        const is3D = p.view?.kind === "3d";
+        const view = is3D ? SURFACE_NOTE_VIEW : modelNoteView(mesh, p.view?.kind, p.view?.axis, p.view?.offset);
         const scope = { documentId: p.documentId, revision: p.revision,
-          section: { id: view.id, label: view.label, axis: view.axis, offset: view.offset, kind: view.kind, pose: "body-local" },
+          section: { id: view.id, label: view.label, kind: view.kind, pose: "body-local",
+            ...(is3D ? {} : { axis: view.axis, offset: view.offset }) },
           part: { bodyId: body.id, name: body.name, bodyScope: "document", shapeFingerprint: shape } };
         if (p.deleteSequence !== undefined) return saveSectionNote(scope, p);
-        const { kind, text, points, anchor, anchorKind } = modelNoteLocation(mesh, view, p.note);
+        const world = point => notePointInWorld(body.m, point);
+        if (is3D && p.replaceSequence !== undefined && p.editText !== undefined) {
+          const text = surfaceNoteText(p.editText);
+          return saveSectionNote(scope, p, previous => {
+            const { sequence, ...saved } = previous;
+            return { ...saved, ...scope, text, points: previous.localPoints.map(world), anchor: world(previous.localAnchor) };
+          });
+        }
+        const { kind, text, points, anchor, anchorKind } = is3D ? surfaceNoteLocation(mesh, p.note) : modelNoteLocation(mesh, view, p.note);
+        const angle = p.note?.viewAngle;
+        const viewAngle = is3D && Array.isArray(angle) && angle.length === 2 &&
+          angle.every(Number.isFinite) && Math.abs(angle[0]) <= Math.PI && Math.abs(angle[1]) <= Math.PI / 2 ? angle : null;
         return saveSectionNote({ ...scope, kind, ...(text ? { text } : {}), anchorKind,
-          localPoints: points, points: points.map(point => notePointInWorld(body.m, point)),
-          ...(anchor ? { localAnchor: anchor, anchor: notePointInWorld(body.m, anchor) } : {}) }, p);
+          localPoints: points, points: points.map(world), ...(viewAngle ? { viewAngle } : {}),
+          ...(anchor ? { localAnchor: anchor, anchor: world(anchor) } : {}) }, p);
       }
       case "list_section_notes": {
         const documentId = store.doc.id;

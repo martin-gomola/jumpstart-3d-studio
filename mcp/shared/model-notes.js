@@ -1,9 +1,34 @@
 import { sectionTriangleMesh } from "./geometry.js";
-import { normalizeSectionNote, sectionAxes } from "./section-notes.js";
+import { normalizeSectionNote, SECTION_NOTE_MAX_TEXT, sectionAxes } from "./section-notes.js";
 
 export const MODEL_NOTE_AXES = [
   { axis: "Y", label: "Front" }, { axis: "X", label: "Left" }, { axis: "Z", label: "Top" },
 ];
+export const SURFACE_NOTE_VIEW = { id: "view-3d", label: "3D view", kind: "3d" };
+export function surfaceNoteText(text) {
+  const value = typeof text === "string" ? text.trim() : "";
+  if (!value || value.length > SECTION_NOTE_MAX_TEXT) throw new Error("Enter a note of 1–240 characters.");
+  return value;
+}
+
+// Reconstruct the picked point on the checked mesh, in body-local millimetres.
+export function surfaceNoteLocation(mesh, input) {
+  const { kind, faceIndex, weights } = input ?? {};
+  if (kind !== "arrow" && kind !== "text") throw new Error("Choose Arrow or Text.");
+  const text = kind === "text" ? surfaceNoteText(input.text) : "";
+  if (!Number.isSafeInteger(faceIndex) || faceIndex < 0 || faceIndex >= mesh.triangles.length / 3 ||
+      !Array.isArray(weights) || weights.length !== 3 ||
+      !weights.every(weight => Number.isFinite(weight) && weight >= -1e-8 && weight <= 1 + 1e-8) ||
+      Math.abs(weights.reduce((sum, weight) => sum + weight, 0) - 1) > 1e-8) {
+    throw new Error("Pick a point on the visible surface.");
+  }
+  const vertices = Array.from(mesh.triangles.slice(faceIndex * 3, faceIndex * 3 + 3));
+  const anchor = [0, 1, 2].map(axis => {
+    const position = vertices.reduce((sum, index, i) => sum + mesh.vertices[index * 3 + axis] * weights[i], 0);
+    return Math.round(position * 1000) / 1000 || 0;
+  });
+  return { kind, ...(text ? { text } : {}), points: [anchor], anchor, anchorKind: "surface" };
+}
 
 export function modelNoteView(mesh, kind, axis, offset) {
   const settings = MODEL_NOTE_AXES.find(view => view.axis === axis);

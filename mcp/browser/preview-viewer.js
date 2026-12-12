@@ -19,7 +19,7 @@ function markScoopWall(geometry, { fingerScoop, width, depth, wall }) {
 }
 
 // Read-only view of cached preview meshes; never connects to the editor scene.
-export function previewViewer(meshes, cameraState = {}, { focusDetail = false } = {}) {
+export function previewViewer(meshes, cameraState = {}, { focusDetail = false, onPick, onDraw, canFocusDetail } = {}) {
   const controlsLabel = "Interactive 3D preview. Drag or use arrow keys to rotate. Scroll or use plus and minus to zoom. Press zero to reset."
     + (focusDetail ? " Double-click the body to focus on that point." : "");
   const canvas = el("canvas", { tabindex: "0", role: "region", "aria-label": controlsLabel });
@@ -43,18 +43,36 @@ export function previewViewer(meshes, cameraState = {}, { focusDetail = false } 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 2));
   const light = new THREE.DirectionalLight(0xffffff, 2); light.position.set(1, -2, 4); scene.add(light);
   const center = new THREE.Vector3(), homeCenter = new THREE.Vector3();
+  const ray = new THREE.Raycaster();
+  const sameSurface = (point, hit) =>
+    hit && Math.hypot(...point.map((value, i) => value - hit.point.getComponent(i))) <= 0.01;
+  function hitAt(point) {
+    ray.setFromCamera(point, camera);
+    return ray.intersectObjects(models.children.filter(object => object.isMesh), false)[0];
+  }
+  function projectVisible(point) {
+    const projected = new THREE.Vector3(...point).project(camera);
+    if ([projected.x, projected.y, projected.z].some(value => Math.abs(value) > 1)) return null;
+    // Stored surface points are rounded to 0.001 mm.
+    if (!sameSurface(point, hitAt(projected))) return null;
+    return [(projected.x + 1) * canvas.clientWidth / 2, (1 - projected.y) * canvas.clientHeight / 2];
+  }
   let radius = 1;
   let { yaw = -Math.PI / 4, pitch = 0.65, zoom = 1 } = cameraState;
   let drag = null, disposed = false;
+  const aim = () => {
+    camera.position.set(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)).multiplyScalar(radius * 3).add(center);
+    camera.up.set(0, Math.abs(pitch) === Math.PI / 2 ? 1 : 0, Math.abs(pitch) === Math.PI / 2 ? 0 : 1);
+    camera.lookAt(center); camera.updateMatrixWorld();
+  };
   const draw = () => {
     if (disposed || !frame.clientWidth || !frame.clientHeight) return;
     const width = frame.clientWidth, height = frame.clientHeight, aspect = width / height;
     renderer.setSize(width, height, false);
     const span = radius * 1.15 * zoom / Math.min(aspect, 1);
     Object.assign(camera, { left: -span * aspect, right: span * aspect, top: span, bottom: -span, near: radius * 0.001, far: radius * 10 });
-    camera.position.set(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)).multiplyScalar(radius * 3).add(center);
-    camera.up.set(0, Math.abs(pitch) === Math.PI / 2 ? 1 : 0, Math.abs(pitch) === Math.PI / 2 ? 0 : 1);
-    camera.lookAt(center); camera.updateProjectionMatrix(); renderer.render(scene, camera);
+    aim(); camera.updateProjectionMatrix(); renderer.render(scene, camera);
+    onDraw?.(projectVisible);
   };
   const update = () => {
     pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch));
@@ -91,28 +109,61 @@ export function previewViewer(meshes, cameraState = {}, { focusDetail = false } 
   top.onclick = () => { pitch = Math.PI / 2; update(); };
   closer.onclick = () => { zoom /= 1.25; update(); };
   further.onclick = () => { zoom *= 1.25; update(); };
-  if (focusDetail) canvas.ondblclick = event => {
+  function pointerHit(event) {
     const bounds = canvas.getBoundingClientRect();
     const point = new THREE.Vector2((event.clientX - bounds.left) * 2 / bounds.width - 1, 1 - (event.clientY - bounds.top) * 2 / bounds.height);
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(point, camera);
-    const [hit] = ray.intersectObjects(models.children.filter(object => object.isMesh), false);
+    return hitAt(point);
+  }
+  const picked = hit => hit?.barycoord ? { faceIndex: hit.faceIndex, weights: hit.barycoord.toArray(),
+    viewAngle: [Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch] } : null;
+  function focusPoint(point, savedAngle) {
+    const oldCenter = center.clone(), oldAngle = [yaw, pitch];
+    center.set(...point);
+    const angles = [oldAngle, ...(savedAngle ? [savedAngle] : []),
+      ...[0, Math.PI / 4, -Math.PI / 4].flatMap(p => Array.from({ length: 8 }, (_, i) => [i * Math.PI / 4, p])),
+      [0, Math.PI / 2], [0, -Math.PI / 2]];
+    for (const angle of angles) {
+      [yaw, pitch] = angle;
+      aim();
+      if (sameSurface(point, hitAt(new THREE.Vector2()))) {
+        zoom = Math.min(zoom, 0.35); update(); return true;
+      }
+    }
+    center.copy(oldCenter);
+    [yaw, pitch] = oldAngle;
+    aim();
+    return false;
+  }
+  if (focusDetail) canvas.ondblclick = event => {
+    if (canFocusDetail && !canFocusDetail()) return;
+    const hit = pointerHit(event);
     if (!hit) return;
     center.copy(hit.point); zoom = Math.min(zoom, 0.35); update();
   };
   canvas.onpointerdown = event => {
     if (event.button !== 0) return;
     event.preventDefault(); canvas.focus(); canvas.setPointerCapture(event.pointerId);
-    drag = { x: event.clientX, y: event.clientY };
+    drag = { x: event.clientX, y: event.clientY, moved: false };
   };
   canvas.onpointermove = event => {
     if (!drag) return;
+    if (onPick && !drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) return;
     yaw -= (event.clientX - drag.x) * 0.01; pitch += (event.clientY - drag.y) * 0.01;
-    drag = { x: event.clientX, y: event.clientY }; update();
+    drag = { x: event.clientX, y: event.clientY, moved: true }; update();
   };
-  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = () => { drag = null; };
+  canvas.onpointerup = event => {
+    if (onPick && drag && !drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4)
+      onPick(() => picked(pointerHit(event)));
+    drag = null;
+  };
+  canvas.onpointercancel = canvas.onlostpointercapture = () => { drag = null; };
   canvas.addEventListener("wheel", event => { event.preventDefault(); zoom *= Math.exp(Math.max(-100, Math.min(100, event.deltaY)) * 0.002); update(); }, { passive: false });
   canvas.onkeydown = event => {
+    if (onPick && event.key === "Enter") {
+      event.preventDefault(); event.stopPropagation();
+      if (!event.repeat) onPick(() => picked(hitAt(new THREE.Vector2())));
+      return;
+    }
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "0"].includes(event.key)) return;
     event.preventDefault(); event.stopPropagation();
     if (event.key === "0") return home();
@@ -134,7 +185,7 @@ export function previewViewer(meshes, cameraState = {}, { focusDetail = false } 
   const resize = new ResizeObserver(draw), theme = new MutationObserver(recolor);
   resize.observe(frame); theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui"] });
   setMeshes(meshes); recolor();
-  return { element, setMeshes, dispose() {
+  return { element, frame, setMeshes, projectVisible, focusPoint, dispose() {
     if (disposed) return;
     disposed = true; resize.disconnect(); theme.disconnect();
     clearMeshes(); material.dispose(); scoopMaterial.dispose(); contextMaterial.dispose(); edgeMaterial.dispose();

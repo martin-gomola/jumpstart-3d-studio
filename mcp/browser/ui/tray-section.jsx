@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { sectionBoard, SECTION_NOTE_MAX_TEXT } from "../../shared/section-notes.js";
+import { sectionNoteHandover } from "../../shared/section-note-handover.js";
 
 const tools = [["select", "Select"], ["arrow", "Arrow"], ["line", "Line"], ["highlight", "Highlight"], ["text", "Text"]];
 
@@ -72,6 +73,7 @@ export function TraySection({ section, preview, request, model, image }) {
   const [loading, setLoading] = useState(true);
   const [picked, setPicked] = useState(null), [editText, setEditText] = useState("");
   const [viewport, setViewport] = useState(null);
+  const [notesError, setNotesError] = useState("");
   const full = board?.viewBox;
   useEffect(() => {
     const svg = drawing.current;
@@ -90,6 +92,7 @@ export function TraySection({ section, preview, request, model, image }) {
   }, [full]);
   useEffect(() => {
     let active = true;
+    setLoading(true); setNotes([]); setNotesError(""); setPicked(null);
     (async () => {
       const current = [];
       let after = 0, page;
@@ -100,7 +103,7 @@ export function TraySection({ section, preview, request, model, image }) {
         after = page.nextCursor;
       } while (active && page.hasMore);
       if (active) setNotes(current);
-    })().catch(error => { if (active) setMessage(error.message); })
+    })().catch(error => { if (active) { setNotesError(error.message); setMessage(error.message); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [request, section.id, model?.bodyId, preview?.assetId]);
@@ -149,6 +152,25 @@ export function TraySection({ section, preview, request, model, image }) {
   }
   const create = points => write({ kind, points, ...(kind === "text" ? { text } : {}) });
   const edit = (note, points, label = note.text) => write({ kind: note.kind, points, ...(note.kind === "text" ? { text: label } : {}) }, note);
+  function chooseTool(next) {
+    cancel();
+    if (next !== "select") select(null);
+    setKind(next);
+    setMessage("");
+  }
+  function deleteMark() {
+    if (writing.current) return;
+    drawing.current?.focus();
+    if (selected) void write(null, selected, true);
+    else chooseTool("select");
+  }
+  async function copyInstructions() {
+    try {
+      const content = sectionNoteHandover({ model, preview, section, notes: visible, older, notesError });
+      await navigator.clipboard.writeText(content);
+      setMessage("Instructions copied. Paste them into your AI agent's chat.");
+    } catch { setMessage("Unable to copy instructions. Check clipboard access and try again."); }
+  }
   function begin(at, pointerId) {
     if (!at || writing.current || loading) return;
     if (kind === "text") {
@@ -200,7 +222,7 @@ export function TraySection({ section, preview, request, model, image }) {
     <div className="rm-section-toolbar">
       <div className="rm-seg rm-section-tools" role="group" aria-label="Annotation tools">
         {tools.map(([id, label]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={kind === id}
-          onClick={() => { cancel(); if (id !== "select") select(null); setKind(id); setMessage(""); }}>{label}</button>)}
+          onClick={() => chooseTool(id)}>{label}</button>)}
       </div>
       <div className="rm-seg" role="group" aria-label="Drawing zoom">
         <button type="button" className="rm-seg-btn" aria-label="Zoom out" disabled={!viewport} onClick={() => zoomBy(1 / ZOOM_STEP)}>−</button>
@@ -208,14 +230,12 @@ export function TraySection({ section, preview, request, model, image }) {
           onClick={() => zoomBy(null)}>{zoom}%</button>
         <button type="button" className="rm-seg-btn" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM * 100} onClick={() => zoomBy(ZOOM_STEP)}>+</button>
       </div>
+      <button type="button" className="rm-btn" disabled={loading || !visible.length} onClick={deleteMark}>Delete mark</button>
     </div>
-    {kind === "select" && selected && <div className="rm-note-actions">
-      {selected.kind === "text" && <div>
-        <label className="rm-section-text">Edit text <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
-        <button type="button" className="rm-btn" onClick={() => void edit(selected, coordinates(selected), editText)}
-          disabled={!editText.trim() || editText === selected.text}>Save text</button>
-      </div>}
-      <button type="button" className="rm-btn" onClick={() => void write(null, selected, true)}>Delete mark</button>
+    {kind === "select" && selected?.kind === "text" && <div className="rm-note-actions">
+      <label className="rm-section-text">Edit text <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
+      <button type="button" className="rm-btn" onClick={() => void edit(selected, coordinates(selected), editText)}
+        disabled={!editText.trim() || editText === selected.text}>Save text</button>
     </div>}
     {kind === "text" && <label className="rm-section-text">Note text
       <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setText(event.target.value)} />
@@ -233,7 +253,8 @@ export function TraySection({ section, preview, request, model, image }) {
           select(note);
           if (note) {
             const handle = event.target.dataset.handle;
-            start.current = { at, pointerId: event.pointerId, note, points: coordinates(note), handle: handle === undefined ? null : Number(handle) };
+            start.current = { at, pointerId: event.pointerId, note, points: coordinates(note),
+              clientX: event.clientX, clientY: event.clientY, handle: handle === undefined ? null : Number(handle) };
           }
         } else begin(at, event.pointerId);
         if (start.current?.pointerId === event.pointerId) drawing.current.setPointerCapture(event.pointerId);
@@ -252,6 +273,7 @@ export function TraySection({ section, preview, request, model, image }) {
         const drag = start.current;
         if (!at) return cancel();
         if (!drag.note) return void create([drag.at, at]);
+        if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) return cancel();
         const points = editPoints(drag, at);
         if (points.some((point, i) => Math.hypot(point[0] - drag.points[i][0], point[1] - drag.points[i][1]) >= 0.1))
           void edit(drag.note, points);
@@ -280,8 +302,10 @@ export function TraySection({ section, preview, request, model, image }) {
     </svg>
     <figcaption>{model ? section.kind === "section" ? `${section.axis} = ${section.offset} mm in body coordinates` : section.label
       : printPlane(section)} · {visible.length} saved {visible.length === 1 ? "note" : "notes"}{older > 0 && ` · ${older} from earlier geometry`}</figcaption>
+    <div className="rm-note-actions"><button type="button" className="rm-btn" disabled={loading} onClick={() => void copyInstructions()}>Copy instructions</button></div>
     <p id="rack-section-note-controls" className="rm-note">{kind === "select"
-      ? "Select a mark, drag it or its handles, or press Delete."
+      ? selected ? "Click Delete mark or press Delete to remove the selected mark. Drag it or its handles to move it."
+        : "Select a mark on the drawing to move or delete it."
       : <>{kind === "text" ? "Click to place text." : "Drag to place a mark."} With keyboard, use arrows and Enter.</>} Scroll over the drawing to zoom.</p>
     <p className="rm-note" role="status">{message}</p>
   </figure>;

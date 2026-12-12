@@ -25,7 +25,7 @@ async function transaction(mode, start) {
 const range = (documentId, after) => IDBKeyRange.bound([documentId, after], [documentId, Number.MAX_SAFE_INTEGER], true);
 const identity = note => ({ ...note, noteId: note.noteId ?? note.sequence, change: note.change ?? "created" });
 
-export async function saveSectionNote(note, { replaceSequence, deleteSequence } = {}) {
+export async function saveSectionNote(note, { replaceSequence, deleteSequence } = {}, updateText) {
   return transaction("readwrite", (store, done, reject) => {
     const add = entry => {
       const put = store.add(entry);
@@ -48,11 +48,12 @@ export async function saveSectionNote(note, { replaceSequence, deleteSequence } 
               : previous.part.id !== part.id || previous.part.assetId !== part.assetId)) {
           return reject(new Error("This mark changed or is on another drawing. Reopen Notes to refresh."));
         }
+        if (updateText && previous.kind !== "text") return reject(new Error("Select a text note to edit."));
         store.delete(sequence);
         const noteId = identity(previous).noteId;
         add(deleteSequence
           ? { noteId, change: "deleted", kind: previous.kind, documentId: note.documentId, revision: note.revision, section: note.section, part }
-          : { ...note, noteId, change: "updated" });
+          : { ...(updateText ? updateText(previous) : note), noteId, change: "updated" });
       };
       return;
     }

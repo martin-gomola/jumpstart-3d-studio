@@ -17,7 +17,7 @@ async function rpc(name, args) {
 const previous = new Set((await rpc("jumpstart_list_editors", {})).editors.map(editor => editor.editorId));
 const browser = await chromium.launch({ args: ["--enable-webgl", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, permissions: ["clipboard-read", "clipboard-write"] });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(origin + "/?mcp=1");
@@ -99,6 +99,83 @@ try {
   assert.notDeepEqual(await canvas.screenshot(), normalZoom);
   await dialog.getByRole("button", { name: "Reset view", exact: true }).click();
   assert.deepEqual(await canvas.screenshot(), normalZoom);
+  await dialog.getByRole("button", { name: "Top view", exact: true }).click();
+  await canvas.dblclick();
+  await dialog.getByRole("button", { name: "Arrow", exact: true }).click();
+  const bounds = await canvas.boundingBox();
+  await page.mouse.click(bounds.x + 5, bounds.y + 5);
+  await dialog.getByText("Choose a point on the visible surface.", { exact: true }).waitFor();
+  await page.mouse.click(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2 - 15);
+  await dialog.getByText("Saved for MCP.", { exact: true }).waitFor();
+  const arrowPage = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: next.nextCursor });
+  const [arrow] = arrowPage.notes;
+  assert.equal(arrow.kind, "arrow");
+  assert.equal(arrow.anchorKind, "surface");
+  assert.equal(arrow.revision, solid.revision);
+  assert.equal(arrow.localAnchor[2], 20);
+  assert.deepEqual(arrow.currentAnchor, arrow.anchor);
+  const mark = dialog.locator(`.notes-surface-overlay [data-note-id="${arrow.noteId}"]`);
+  const arrowButton = dialog.getByRole("button", { name: `Arrow #${arrow.noteId}`, exact: true });
+  await mark.waitFor();
+  const atTop = await mark.getAttribute("transform");
+  await dialog.getByRole("button", { name: "Zoom out", exact: true }).click();
+  assert.notEqual(await mark.getAttribute("transform"), atTop);
+  await dialog.getByRole("button", { name: "Text", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "Note text" }).fill("Inspect top face");
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: /#\d+ Inspect top face/ }).waitFor();
+  const textPage = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: arrowPage.nextCursor });
+  assert.equal(textPage.notes[0].text, "Inspect top face");
+  assert.ok(Math.hypot(...textPage.notes[0].localAnchor.slice(0, 2)) < 0.1);
+  assert.equal(textPage.notes[0].localAnchor[2], 20);
+  const target = await mark.evaluate(svg => {
+    const point = new DOMPoint(0, 0).matrixTransform(svg.getScreenCTM());
+    const hit = document.elementFromPoint(point.x, point.y);
+    if (hit?.closest("[data-note-id]") !== svg) {
+      throw new Error(`Marker click hit ${hit?.tagName} ${hit?.getAttribute("class")} at ${point.x}, ${point.y}`);
+    }
+    return [point.x, point.y];
+  });
+  await page.mouse.click(...target);
+  assert.equal(await arrowButton.getAttribute("aria-pressed"), "true");
+  await dialog.getByRole("button", { name: "Move point", exact: true }).click();
+  await canvas.focus();
+  await page.keyboard.press("Enter");
+  await dialog.getByText("Changes saved.", { exact: true }).waitFor();
+  const relocated = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: textPage.nextCursor });
+  const [updatedArrow] = relocated.notes;
+  assert.equal(updatedArrow.change, "updated");
+  assert.equal(updatedArrow.noteId, arrow.noteId);
+  assert.notDeepEqual(updatedArrow.localAnchor, arrow.localAnchor);
+  await dialog.getByRole("button", { name: "Copy for AI", exact: true }).click();
+  await dialog.getByText("Copied for AI.", { exact: true }).waitFor();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  for (const value of [`noteId ${arrow.noteId}`, bodyId, solid.revision, `[${updatedArrow.localAnchor.join(", ")}]`, "sectionId=view-3d"]) {
+    assert.ok(copied.includes(value), `Copy for AI includes ${value}`);
+  }
+  await canvas.focus();
+  for (let i = 0; i < 22; i++) await page.keyboard.press("ArrowDown");
+  await mark.waitFor({ state: "hidden" });
+  const beforeFocus = await canvas.screenshot();
+  await dialog.getByRole("button", { name: "Show on model", exact: true }).click();
+  assert.notDeepEqual(await canvas.screenshot(), beforeFocus);
+  await mark.waitFor();
+  await dialog.getByRole("button", { name: "View", exact: true }).click();
+  await dialog.getByRole("button", { name: "3D", exact: true }).click();
+  const noteTextButton = dialog.getByRole("button", { name: `#${textPage.notes[0].noteId} Inspect top face`, exact: true });
+  await noteTextButton.click();
+  await dialog.getByRole("textbox", { name: "Edit text" }).fill("Check this face");
+  await dialog.getByRole("button", { name: "Save text", exact: true }).click();
+  const updatedTextButton = dialog.getByRole("button", { name: `#${textPage.notes[0].noteId} Check this face`, exact: true });
+  await updatedTextButton.waitFor();
+  const textEdit = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: relocated.nextCursor });
+  assert.equal(textEdit.notes[0].change, "updated");
+  assert.deepEqual(textEdit.notes[0].localAnchor, textPage.notes[0].localAnchor);
+  await dialog.getByRole("button", { name: "Delete mark", exact: true }).click();
+  await updatedTextButton.waitFor({ state: "hidden" });
+  const deletion = await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d", after: textEdit.nextCursor });
+  assert.equal(deletion.notes[0].change, "deleted");
   await dialog.getByRole("button", { name: "Back to editor" }).click();
   await dialog.waitFor({ state: "hidden" });
   const moved = await apply({ name: "Move notes fixture", operations: [
@@ -108,6 +185,9 @@ try {
   assert.equal(afterMove.placementStatus, "current");
   assert.equal(afterMove.sameRevision, false);
   assert.ok(Math.abs(afterMove.currentAnchor[0] - first.notes[0].anchor[0] - 40) < 0.001);
+  const [movedArrow] = (await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d" })).notes;
+  assert.deepEqual(movedArrow.localAnchor, updatedArrow.localAnchor);
+  assert.deepEqual(movedArrow.currentAnchor, updatedArrow.anchor.map((value, axis) => value + (axis === 0 ? 40 : 0)));
   const edited = await apply({ name: "Edit notes fixture", primitives: [
     { id: "cutter", kind: "box", parameters: { w: 6, d: 6, h: 4 }, position: [50, 0, 18] },
   ], operations: [{ id: "trim", type: "combine", target: bodyId, tool: "cutter", operation: "cut" }] }, moved.revision);
@@ -115,8 +195,11 @@ try {
   const afterEdit = (await rpc("jumpstart_list_section_notes", { editorId, bodyId })).notes[0];
   assert.equal(afterEdit.placementStatus, "geometry-changed");
   assert.equal(afterEdit.currentAnchor, undefined);
+  const [staleArrow] = (await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d" })).notes;
+  assert.equal(staleArrow.placementStatus, "geometry-changed");
+  assert.equal(staleArrow.currentAnchor, undefined);
   assert.deepEqual(errors, []);
-  console.log("Notes views, section zoom and hit coordinates, 3D focus, MCP coordinates and stale geometry passed.");
+  console.log("Notes views, section zoom, 3D surface marks, MCP coordinates and stale geometry passed.");
 } finally {
   await browser.close();
 }

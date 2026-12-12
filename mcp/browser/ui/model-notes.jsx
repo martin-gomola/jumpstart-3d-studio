@@ -1,24 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MODEL_NOTE_AXES, modelNoteView } from "../../shared/model-notes.js";
 import { sectionAxes } from "../../shared/section-notes.js";
 import { modelNoteImage } from "../model-note-image.js";
 import { TraySection } from "./tray-section.jsx";
-import { previewViewer } from "../preview-viewer.js";
-
-const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-function NotesPreview3D({ mesh }) {
-  const host = useRef(null), [error, setError] = useState("");
-  useLayoutEffect(() => {
-    let view;
-    try {
-      view = previewViewer([{ ...mesh, matrix: IDENTITY }], {}, { focusDetail: true });
-      host.current.append(view.element);
-    } catch { setError("The interactive 3D view is unavailable."); }
-    return () => view?.dispose();
-  }, [mesh]);
-  return <div ref={host} className="notes-preview-3d">{error && <p className="rm-note" role="status">{error}</p>}</div>;
-}
+import { SurfaceNotes } from "./surface-notes.jsx";
 
 function NotesWorkspace({ name, description, back, close, children }) {
   return <section className="rack-manager notes-workspace" aria-labelledby="model-notes-title">
@@ -59,7 +45,7 @@ function ModelNotes({ target, request, close }) {
         <output>{offset.toFixed(2)} mm</output>
       </label>}
     </div>
-    {kind === "3d" ? <NotesPreview3D mesh={mesh} /> : result.error ? <p className="rm-note notes-workspace-error" role="status">{result.error}</p>
+    {kind === "3d" ? <SurfaceNotes mesh={mesh} model={model} request={request} /> : result.error ? <p className="rm-note notes-workspace-error" role="status">{result.error}</p>
       : <TraySection key={kind + axis} section={result.section} image={result.image} model={model} request={request} />}
   </NotesWorkspace>;
 }

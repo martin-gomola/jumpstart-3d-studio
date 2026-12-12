@@ -66,7 +66,7 @@ try {
   assert.deepEqual((await rpc("jumpstart_list_section_notes", { editorId, after: first.nextCursor })).notes, []);
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await page.getByLabel("Note text").fill("<b>Blend here</b>");
-  const textPoint = await screen(.5, .61);
+  const textPoint = await screen(.58, .61);
   await page.mouse.click(textPoint.x, textPoint.y);
   await page.getByText("2 saved notes", { exact: false }).waitFor();
   assert.equal(await drawing.locator("b").count(), 0);
@@ -125,6 +125,22 @@ try {
   const deleted = await rpc("jumpstart_list_section_notes", { editorId, after: move.nextCursor });
   assert.deepEqual(deleted.notes.map(({ noteId, change }) => [noteId, change]), [[arrow.noteId, "deleted"]]);
   assert.equal(deleted.notes[0].points, undefined);
+  const removeMark = page.getByRole("button", { name: "Delete mark", exact: true });
+  await page.getByRole("button", { name: "Arrow", exact: true }).click();
+  await removeMark.click();
+  await page.getByRole("button", { name: "Select", exact: true, pressed: true }).waitFor();
+  assert.deepEqual((await rpc("jumpstart_list_section_notes", { editorId, after: deleted.nextCursor })).notes, []);
+  const textMark = drawing.locator(`[data-note-id="${more.notes[0].noteId}"] .rm-note-hit-dot`);
+  const textCenter = await textMark.evaluate(circle => {
+    const point = new DOMPoint(circle.cx.baseVal.value, circle.cy.baseVal.value).matrixTransform(circle.getScreenCTM());
+    return [point.x, point.y];
+  });
+  await page.mouse.click(...textCenter);
+  await page.getByLabel("Edit text", { exact: true }).waitFor();
+  await removeMark.click();
+  await page.getByText("2 saved notes", { exact: false }).waitFor();
+  const toolbarDeletion = await rpc("jumpstart_list_section_notes", { editorId, after: deleted.nextCursor });
+  assert.deepEqual(toolbarDeletion.notes.map(({ noteId, change }) => [noteId, change]), [[more.notes[0].noteId, "deleted"]]);
   const reopened = await rpc("jumpstart_preview_minirack_part", { editorId, partId: first.notes[0].part.id,
     expectedRevision: first.revision, includeImage: false });
   assert.equal(reopened.valid, true);
@@ -135,7 +151,7 @@ try {
   assert.equal(await page.getByRole("button", { name: "Open in Notes" }).evaluate(button => document.activeElement === button), true);
   await page.reload();
   await openSection("Brace and support tips");
-  await page.getByText("3 saved notes", { exact: false }).waitFor();
+  await page.getByText("2 saved notes", { exact: false }).waitFor();
   assert.deepEqual(errors, []);
   console.log("Read-only rack section, Notes dialog and return focus, four annotation tools, MCP cursor and persistence passed.");
 } finally {

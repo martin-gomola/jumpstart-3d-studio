@@ -158,6 +158,14 @@
 .ai-setup-local p { color: var(--ink-2); }
 #ai-connection-panel #ai-geometry-context:empty { display: none; }
 #ai-connection-panel .ai-setup-copy-status:empty { position: absolute; min-block-size: 0; }
+.ai-tool-catalog { min-inline-size: 0; }
+.ai-tool-catalog summary { inline-size: fit-content; color: var(--ink); cursor: pointer; font-weight: 600; }
+.ai-tool-catalog summary span { color: var(--ink-2); font-weight: 400; }
+.ai-tool-catalog-note { margin: 8px 0 24px; color: var(--ink-2); font-size: 12px; line-height: 1.45; }
+.ai-tool-catalog-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 24px; }
+.ai-tool-catalog-groups h3 { margin: 0 0 8px; font-size: 13px; }
+.ai-tool-catalog-groups ul { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.25em; }
+.ai-tool-catalog-groups code { font: 400 12px/1.4 var(--f-mono); overflow-wrap: anywhere; }
 @media (width < 40rem) {
   #ai-connection-panel { scroll-padding-block-start: calc(var(--ai-status-controlHeight) * 2); }
   #ai-connection-panel .ai-setup-current { position: sticky; inset-block-start: 0; z-index: 1; }
@@ -805,7 +813,7 @@
 .ai-setup-panel .rack-manager .rm-section-board svg { max-height: min(48vh, 480px); touch-action: none; cursor: crosshair; }
 .ai-setup-panel .rack-manager .rm-section-board svg:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; border-radius: var(--radius-detail); }
 .ai-setup-panel .rack-manager .rm-section-tools { flex-wrap: wrap; }
-.ai-setup-panel .rack-manager .rm-section-toolbar { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.ai-setup-panel .rack-manager .rm-section-toolbar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .ai-setup-panel .rack-manager .rm-section-text { display: flex; align-items: center; gap: 8px; color: var(--rm-ink-2); font-size: 13px; }
 .ai-setup-panel .rack-manager .rm-section-text input { width: min(44vw, 280px); padding: 5px 8px; color: var(--rm-ink); background: var(--rm-surface); border: 1px solid var(--rm-line); border-radius: var(--radius-detail); }
 .ai-setup-panel .rack-manager .rm-section-marks { color: light-dark(#a33117, #ffab7b); fill: currentColor; }
@@ -833,6 +841,21 @@
 .ai-setup-panel .notes-workspace .rm-section-board svg { width: min(100%, 840px); max-height: min(43dvh, 420px); }
 .notes-workspace-error { align-self: start; }
 .notes-preview-3d { flex: 1; min-height: 260px; background: var(--rm-stage-a); border-radius: var(--radius-stage); padding: 12px; }
+.notes-preview-3d .ai-preview-canvas { position: relative; }
+.notes-preview-3d .notes-surface-picking canvas { cursor: crosshair; }
+.notes-surface-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; color: light-dark(#a33117, #ffab7b); }
+.notes-surface-overlay path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.notes-surface-overlay circle, .notes-surface-overlay text { fill: currentColor; stroke: var(--rm-stage-a); paint-order: stroke; }
+.notes-surface-overlay text { stroke-width: 3; font-size: 13px; font-weight: 600; pointer-events: none; }
+.notes-surface-overlay .is-selected { color: var(--blue); }
+.notes-surface-overlay .is-pickable { cursor: pointer; pointer-events: visiblePainted; }
+.notes-surface-overlay .is-pickable circle.notes-surface-hit { fill: transparent; stroke: none; }
+.notes-surface-overlay .is-pickable path.notes-surface-hit { stroke: transparent; stroke-width: 16px; }
+.notes-surface-overlay .notes-surface-hit { fill: none; stroke: none; }
+.notes-surface-crosshair { display: none; color: var(--blue); }
+.notes-surface-picking canvas:focus-visible + .notes-surface-overlay .notes-surface-crosshair { display: block; }
+.notes-preview-3d .rm-note-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.notes-preview-3d .rm-note-actions button[aria-pressed="true"] { color: var(--blue); }
 .ai-setup-panel .rack-manager .rm-print-pilot { display: grid; gap: 6px; border-top: 1px solid var(--rm-line); padding-top: 10px; }
 .ai-setup-panel .rack-manager .rm-print-pilot .rm-inspect-actions { flex-wrap: wrap; }
 .ai-setup-panel .rack-manager .rm-print-pilot a.rm-btn { display: grid; place-items: center; text-decoration: none; }
