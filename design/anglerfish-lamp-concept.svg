@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420mm" height="297mm" viewBox="0 0 420 297">
+<defs>
+  <marker id="arrow" markerWidth="5" markerHeight="5" refX="2.5" refY="2.5" orient="auto-start-reverse" markerUnits="strokeWidth"><path d="M0,0 L5,2.5 L0,5 z" fill="#252a2d"/></marker>
+  <style>
+    .frame{fill:none;stroke:#252a2d;stroke-width:.45}.line{fill:none;stroke:#252a2d;stroke-width:.55;stroke-linecap:round;stroke-linejoin:round}.fine{fill:none;stroke:#252a2d;stroke-width:.3;stroke-linecap:round;stroke-linejoin:round}.hidden{fill:none;stroke:#59636a;stroke-width:.35;stroke-dasharray:2 1.4}.center{fill:none;stroke:#59636a;stroke-width:.25;stroke-dasharray:5 1 .8 1}.dim{fill:none;stroke:#252a2d;stroke-width:.3;marker-start:url(#arrow);marker-end:url(#arrow)}.ext{fill:none;stroke:#59636a;stroke-width:.25}.txt{font:3.1px Arial,sans-serif;fill:#252a2d}.small{font:2.55px Arial,sans-serif;fill:#343a3e}.tiny{font:2.15px Arial,sans-serif;fill:#343a3e}.head{font:bold 5.2px Arial,sans-serif;fill:#15191b}.subhead{font:bold 3.2px Arial,sans-serif;fill:#252a2d}.box{fill:#fff;stroke:#7a8388;stroke-width:.25}.accent{fill:#e2a72c;stroke:#252a2d;stroke-width:.35}.light{fill:#fff4c9;stroke:#252a2d;stroke-width:.4}.outline{fill:#edf0f1;stroke:#252a2d;stroke-width:.65;stroke-linejoin:round}.note{fill:#f4f6f7;stroke:#59636a;stroke-width:.3}
+  </style>
+</defs>
+<!-- border -->
+<rect class="frame" x="8" y="8" width="404" height="281"/>
+<text class="head" x="15" y="17">ANGLERFISH LAMP — CONCEPT TECHNICAL DRAWING</text>
+<text class="small" x="15" y="22">Arrangement proposal around supplied LED Lamp Kit 001 · Fish geometry and all enclosure interfaces are provisional</text>
+<text class="subhead" x="15" y="31">SIDE ELEVATION · CONCEPT ONLY · NTS</text>
+<!-- Side elevation in a 150 x 110 provisional envelope. Head faces right. -->
+<g transform="translate(24 43)">
+  <!-- body mass and lower jaw -->
+  <path class="outline" d="M16,57 C20,40 37,26 58,21 C78,15 101,20 115,32 L131,40 L141,47 L122,50 C113,52 109,58 109,67 C109,76 115,80 124,82 L140,85 L134,91 Q128,96 113,97 C91,105 64,103 46,95 C30,89 20,77 16,57 Z"/>
+  <!-- tail fin -->
+  <path class="outline" d="M19,55 C11,50 4,43 0,35 C12,39 19,45 23,51 M19,61 C10,62 5,69 0,79 C12,76 19,70 23,64"/>
+  <!-- dorsal fin rays -->
+  <path class="outline" d="M42,27 L31,9 Q46,13 53,24 L51,7 Q64,12 66,23 L70,4 Q82,12 80,24 L91,10 Q100,19 98,28"/>
+  <!-- pectoral fin -->
+  <path class="outline" d="M48,70 Q37,75 35,88 Q48,84 55,77 Q47,87 47,97 Q61,91 63,79 Q61,91 68,98 Q75,87 69,74 Z"/>
+  <!-- lure -->
+  <path class="line" d="M82,22 C83,13 88,4 98,2 C108,0 116,5 119,13 C121,18 124,20 129,19"/>
+  <circle class="accent" cx="130" cy="19" r="3.2"/>
+  <!-- eye -->
+  <circle class="line" cx="101" cy="39" r="8"/><circle class="fine" cx="101" cy="39" r="5.1"/><circle cx="102" cy="38" r="1.3" fill="#252a2d"/>
+  <!-- gill marks -->
+  <path class="fine" d="M79,54 Q76,63 80,70 M84,53 Q81,63 85,70 M89,52 Q87,61 90,67"/>
+  <!-- open gape: illuminated hollow cavity continues to the mouth opening -->
+  <path fill="#fff4c9" d="M141,47 L122,50 C113,52 109,58 109,67 C109,76 115,80 124,82 L140,85 Z"/>
+  <path class="line" d="M141,47 L122,50 C113,52 109,58 109,67 C109,76 115,80 124,82 L140,85"/>
+  <!-- teeth along the open upper and lower jaws -->
+  <path class="fine" d="M116,51 l3,8 2,-8 3,8 2,-8 3,7 3,-7 M116,79 l3,-7 2,8 3,-7 2,8 3,-7 3,8"/>
+  <!-- belly seam / service cover -->
+  <path class="hidden" d="M54,91 Q78,101 100,91"/>
+  <!-- side projection of the 8 mm thick LED ring inside the hollow chamber -->
+  <rect class="hidden" x="99" y="35.3" width="8" height="59.4"/>
+  <path class="hidden" d="M99,41.2 H107 M99,88.8 H107"/>
+  <!-- outline envelope -->
+  <rect class="hidden" x="0" y="0" width="150" height="110"/>
+  <!-- center marks -->
+  <path class="center" d="M103,31 v68 M96,65 h14"/>
+</g>
+<!-- Dimension provisional envelope -->
+<path class="ext" d="M24,43 V36 M174,43 V36"/><path class="dim" d="M24,37 H174"/>
+<text class="txt" x="99" y="35" text-anchor="middle">150* overall envelope</text>
+<path class="ext" d="M24,43 H18 M24,153 H18"/><path class="dim" d="M19,43 V153"/>
+<text class="txt" x="16" y="98" text-anchor="middle" transform="rotate(-90 16 98)">110* overall</text>
+<text class="tiny" x="24" y="159">*Provisional palm-sized envelope; change after physical kit placement and design review.</text>
+<!-- side view callouts -->
+<path class="fine" d="M153,106 L188,91 L204,91"/><text class="small" x="190" y="88">Open mouth; no front cover</text>
+<path class="fine" d="M147,111 L188,120 L204,120"/><text class="small" x="190" y="117">Hollow body chamber; kit sits inside behind gape</text>
+<path class="fine" d="M122,81 L184,139 L204,139"/><text class="small" x="190" y="136">Removable belly access; latch / fasteners TBD</text>
+<path class="fine" d="M121,132 L184,153 L204,153"/><text class="small" x="190" y="150">Cable exit and switch access TBD</text>
+<!-- End/front view -->
+<text class="subhead" x="246" y="31">FRONT / MOUTH VIEW · CONCEPT</text>
+<g transform="translate(264 48)">
+ <path class="outline" d="M38,0 C58,3 72,19 74,43 C76,64 67,84 56,93 Q38,104 20,93 C8,84 0,64 2,43 C4,19 18,3 38,0 Z"/>
+ <path class="light" d="M13,51 Q38,36 63,51 L59,76 Q38,89 17,76 Z"/>
+ <path class="fine" d="M16,52 l5,11 4,-13 5,13 5,-14 5,14 5,-13 5,13 5,-12 M18,75 l5,-9 4,10 5,-10 5,10 5,-10 5,10 5,-10"/>
+ <circle class="hidden" cx="38" cy="63" r="29.7"/><circle class="hidden" cx="38" cy="63" r="23.8"/>
+ <path class="center" d="M38,27 V99 M2,63 H74"/>
+</g>
+<text class="tiny" x="302" y="154" text-anchor="middle">Light ring is inside hollow head behind open gape</text>
+<!-- Ring detail, full-size diameters from supplied kit drawing -->
+<text class="subhead" x="246" y="174">LED KIT INTERFACE · SUPPLIED DIMENSION SOURCE</text>
+<g transform="translate(278 184)">
+ <circle class="line" cx="30" cy="30" r="29.7"/><circle class="line" cx="30" cy="30" r="23.8"/>
+ <path class="center" d="M-4.5,30 H64.5 M30,-4.5 V64.5"/>
+ <path class="ext" d="M0.3,30 L-1,70 M59.7,30 L61,70"/><path class="dim" d="M0.3,68 H59.7"/>
+ <text class="txt" x="30" y="73" text-anchor="middle">Ø59.4 outer</text>
+ <path class="fine" d="M52,13 L68,5"/><text class="txt" x="69" y="5">Ø47.6 opening</text>
+</g>
+<text class="small" x="246" y="265">Thickness: 8 mm; PCB hole span shown as 28 mm. Confirm hole pattern on physical kit.</text>
+<!-- Section sketch -->
+<text class="subhead" x="15" y="180">SECTION A–A · HOLLOW BODY TO OPEN MOUTH · SCHEMATIC</text>
+<g transform="translate(30 190)">
+  <!-- upper and lower shell walls surround a hollow chamber that is open at the mouth -->
+  <path class="outline" d="M0,0 H82 V7 H8 V33 H82 V40 H0 Z"/>
+  <!-- sectioned LED ring inside chamber, set back from the open gape -->
+  <rect x="51" y="3.5" width="4.5" height="33" fill="#d9dde0" stroke="#252a2d" stroke-width=".45"/>
+  <!-- teeth at the open mouth; no panel bridges the opening -->
+  <path class="fine" d="M82,7 l-4,5 4,3 M82,33 l-4,-5 4,-3"/>
+  <path class="hidden" d="M8,20 H82"/>
+  <text class="tiny" x="88" y="7">Outer shell walls; wall thickness TBD</text>
+  <path class="fine" d="M11,4 L85,5"/>
+  <text class="tiny" x="88" y="19">LED kit located inside hollow chamber</text>
+  <path class="fine" d="M55,20 L85,18"/>
+  <text class="tiny" x="88" y="31">Open gape connects directly to cavity</text>
+  <path class="fine" d="M80,25 L85,30"/>
+  <text class="tiny" x="88" y="41">Access opening / removable belly panel: TBD</text>
+  <path class="fine" d="M8,34 L85,40"/>
+</g>
+<!-- design notes -->
+<rect class="note" x="246" y="258" width="159" height="22" rx="1"/>
+<text class="subhead" x="250" y="264">DESIGN STATUS / OPEN ITEMS</text>
+<text class="tiny" x="250" y="269">Concept only. Hollow shell opens through the gape; verify kit, cable and switch physically.</text>
+<text class="tiny" x="250" y="273">Side envelope 150 x 110 mm is assumed; depth, shell split, walls and belly access are TBD.</text>
+<text class="tiny" x="250" y="277">No front diffuser is shown. Fit, thermal, electrical and printability checks remain open.</text>
+<!-- title block -->
+<rect class="frame" x="282" y="12" width="123" height="17"/>
+<path class="frame" d="M282,20 H405 M346,12 V29 M375,20 V29"/>
+<text class="tiny" x="285" y="16">DWG: AFL-001</text><text class="tiny" x="285" y="24">REV: A · CONCEPT</text>
+<text class="tiny" x="349" y="16">UNITS: mm</text><text class="tiny" x="349" y="24">SHEET: 1 / 1</text>
+<text class="tiny" x="378" y="16">DATE: 2026-12-12</text><text class="tiny" x="378" y="24">SCALE: NTS</text>
+</svg>

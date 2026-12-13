@@ -1332,7 +1332,7 @@ test("the corner fit test: strip slides in the column groove with clearance and 
 });
 
 test("printed panels carry magnet pockets beside the screw holes", async () => {
-  const { MAGNET, PLATE, lines, magnetLevels, planRack, readRackRecipe, panelPlan, shellPlan, passthroughPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
+  const { CHAMFER, MAGNET, PLATE, PLATE_CORNER_RIM_TRIM, REVEAL, SHELL, lines, magnetLevels, planRack, readRackRecipe, panelPlan, shellPlan, shellSpan, passthroughPlan, columnPlan, rackAssemblyPlan } = await import("../shared/minirack.js");
   const FRAME_PANEL = 4;
   const plan = planRack({ counts: { rpi4b: 4, flexMini: 1, lrs75: 1 } });
   const left = plan.shells.find(run => run.side === "left");
@@ -1350,7 +1350,7 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   const side = shellPlan(left, ids, { angle: -90 }), outline = side.sketches.find(sk => sk.id === "recess-profile").profile.points;
   assert.equal(side.features.find(f => f.id === "recess").distance, FRAME_PANEL - PLATE.field + 1);
   // Past the grip notch's lip, which keeps the full plate round the notch mid-way along the bottom edge.
-  const inner = outline.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  const inner = outline.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - PLATE_CORNER_RIM_TRIM - 0.01);
   assert.ok(inner.every(([a]) => a >= 81.8 && a <= 89.3 - MAGNET.hole / 2 - lines(6) + 1e-9), `pad edges ${[...new Set(inner.map(p => p[0]))]}`);
   // Every magnet and both screws on each edge sit in a pad; pads closer than a wall merge.
   const spans = []; for (let i = 0; i < inner.length; i += 2) spans.push([inner[i][1], inner[i + 1][1]].sort((p, q) => p - q));
@@ -1358,6 +1358,30 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   for (const z of [mid - up, mid + up, ...magnetLevels(run.z, run.units).map(slotZ)]) assert.ok(spans.some(([lo, hi]) => z - lo >= PLATE.pad / 2 - 1e-6 && hi - z >= PLATE.pad / 2 - 1e-6), `no pad at ${z}`);
   // Thin walls are whole extrusion lines for the 0.4 mm nozzle: 0.42 outer, 0.45 inner.
   assert.deepEqual([lines(4), lines(6), PLATE.rim, PLATE.field], [1.74, 2.64, 2.64, 1.6]);
+  const frontRun = { side: "front", z: 1, units: 1, mount: "screws" };
+  const frontPlan = shellPlan(frontRun, ids);
+  const frontProfile = frontPlan.sketches.find(sk => sk.id === "recess-profile").profile.points;
+  const [frontBottom, frontTop] = shellSpan(frontRun), edge = SHELL.width / 2 - PLATE.rim;
+  const low = frontBottom + PLATE.rim, high = frontTop - PLATE.rim;
+  const has = (x, z) => frontProfile.some(([a, b]) => Math.abs(a - x) < 1e-8 && Math.abs(b - z) < 1e-8);
+  for (const point of [
+    [edge - PLATE_CORNER_RIM_TRIM, low], [edge, low + PLATE_CORNER_RIM_TRIM],
+    [edge, high - PLATE_CORNER_RIM_TRIM], [edge - PLATE_CORNER_RIM_TRIM, high],
+    [-edge + PLATE_CORNER_RIM_TRIM, high], [-edge, high - PLATE_CORNER_RIM_TRIM],
+    [-edge, low + PLATE_CORNER_RIM_TRIM], [-edge + PLATE_CORNER_RIM_TRIM, low],
+  ]) assert.ok(has(...point), `six-line corner rim point ${point}`);
+  assert.ok(!has(edge, low) && !has(-edge, low) && !has(edge, high) && !has(-edge, high), "the recess corners are clipped");
+  const insetToChamfer = Math.abs((edge - (low + PLATE_CORNER_RIM_TRIM - frontBottom)) - (SHELL.width / 2 - CHAMFER)) / Math.SQRT2;
+  assert.ok(Math.abs(insetToChamfer - PLATE.rim) < 1e-8, "the corner chamfer keeps the full six-line rim width");
+  const edgeChamfer = frontPlan.operations.find(op => op.id === "rim-edge-chamfer");
+  assert.equal(edgeChamfer?.modifier.type, "chamfer");
+  assert.equal(edgeChamfer.modifier.distance, REVEAL);
+  assert.equal(edgeChamfer.modifier.chain, false);
+  assert.equal(edgeChamfer.modifier.edges.length, 4, "one print-face edge at each outer corner");
+  assert.deepEqual(edgeChamfer.modifier.edges.map(({ m }) => m.map(value => Math.round(value * 1000) / 1000)).sort((a, b) => a[0] - b[0] || a[2] - b[2]), [
+    [-98.55, -FRAME_PANEL / 2, 1.25], [-98.55, -FRAME_PANEL / 2, 43.2],
+    [98.55, -FRAME_PANEL / 2, 1.25], [98.55, -FRAME_PANEL / 2, 43.2],
+  ]);
   // The back over the passthrough stays solid: no vents, the cable opening's upper half.
   const back = plan.shells.find(run => run.side === "back");
   assert.equal(back.ports, 1);
@@ -1399,7 +1423,7 @@ test("printed panels carry magnet pockets beside the screw holes", async () => {
   // A Ø6 × 2 rack: wider, deeper pockets in shell and column, wider pads, and the Ø6 magnet on the list.
   const big = shellPlan(left, ids, { angle: -90, magnet: "d6" });
   assert.deepEqual(big.operations.find(op => op.id === "magnet-pockets").hole, { diameter: 6.2, depth: 2.1 });
-  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - 0.01);
+  const bigPads = big.sketches.find(sk => sk.id === "recess-profile").profile.points.filter(([a]) => a > GRIP.width && a < SHELL.width / 2 - PLATE.rim - PLATE_CORNER_RIM_TRIM - 0.01);
   assert.ok(bigPads.every(([a]) => a >= 81.8 && a <= 89.3 - 6.2 / 2 - lines(6) + 1e-9), `d6 pad edges ${bigPads}`);
   assert.equal(readRackRecipe({ stack: [], magnet: "d6" }).magnet, "d6");
   assert.equal(readRackRecipe({ stack: [], magnet: "d9" }).magnet, "d4");

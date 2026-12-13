@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BACK_PORTS, FANS, MAGNETS, PI_LAYOUTS, fanSpec, piTrayRef, setPiLayout, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
+import { BACK_PORTS, LAN_MAX, FANS, MAGNETS, PI_LAYOUTS, fanSpec, piTrayRef, setPiLayout, MATERIALS, MOUNTS, PRINT, VENT_STYLES, readRackRecipe, setPanelMount, DEFAULT_STACK, TRAY_FIT, DEVICES, INLAY_NAME, assemblyFiles, planRack, rackAssemblyPlan } from "../../shared/minirack.js";
 import { partAsset } from "../minirack-assets.js";
 import { estimatePrint } from "../../../src/print-estimate.js";
 import { numberValid } from "./field-text.js";
@@ -60,7 +60,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // The tray fit as people think of it: the total around a device. Plans take half of it per side.
   const [clearance, setClearance] = useState(String(TRAY_FIT * 2));
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [optionsOpen, setOptionsOpen] = useState(true);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [partCategory, setPartCategory] = useState("Structure");
   const [preview, setPreview] = useState(null);
   // The part picked on the drawing or in the list (its rack part id), and the side the drawing shows.
   const [picked, setPicked] = useState(null);
@@ -232,7 +233,9 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     finally { setBusy(false); }
   }
 
-  const rows = rackPartRows(plan), plated = platedParts(doc, plan);
+  const groups = rackPartGroups(plan);
+  const rows = groups.flatMap(group => group.rows), plated = platedParts(doc, plan);
+  const activeGroup = groups.find(group => group.title === partCategory) ?? groups[0];
   const pickedRow = rows.find(row => row.ref === picked) ?? null;
   const onPlate = row => plated.has(row.ref);
   async function addPart(row) {
@@ -269,6 +272,11 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // The variants a part has, as segmented choices. scope says which other parts follow the same choice.
   function variantsOf(row, { all = true } = {}) {
     const list = [], seg = (label, options, value, set, scope, follow) => list.push({ label, options: Object.entries(options), value, set, scope, follow });
+    if (all && row.part.io) {
+      const counts = Object.fromEntries(Array.from({ length: LAN_MAX + 1 }, (_, count) => [count, String(count)]));
+      seg("LAN openings", counts, String(settings.back.lan),
+        count => ({ ...settings, back: { ...settings.back, lan: Number(count) } }));
+    }
     // Every Pi tray card sets every Pi shelf: a shelf moves to another part when its layout changes.
     const piShelves = plan.levels.filter(level => level.layout);
     if (all && ["chamfer-Tray-0.5U-RPi4x2", "chamfer-Tray-0.5U-RPi4", "pi-tray-plain"].includes(row.ref)) for (const level of piShelves)
@@ -295,8 +303,14 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   // This panel is for the parts (the whole rack's look is the Rack builder's): a pick on the drawing
   // or in the list shows that part alone in 3D, in its print pose. Back to rack returns to the
   // drawing on the side that has it, still picked.
+  function pickPart(ref) {
+    setPicked(ref);
+    if (ref !== picked) setOptionsOpen(false);
+    const group = groups.find(entry => entry.rows.some(row => row.ref === ref));
+    if (group) setPartCategory(group.title);
+  }
   const select = row => {
-    setPicked(row?.ref ?? null); setPreview(null);
+    pickPart(row?.ref ?? null); setPreview(null);
     if (!row) return;
     if (!pickable.includes(row.ref)) { const other = sides.find(kind => partsOn(kind).includes(row.ref)); if (other) setSide(other); }
     previewPart(row);
@@ -306,7 +320,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const i = pickable.indexOf(picked), next = event.key === "ArrowDown" ? Math.min(pickable.length - 1, i + 1) : Math.max(0, i - 1);
-      setPicked(pickable[i < 0 ? 0 : next] ?? null);
+      pickPart(pickable[i < 0 ? 0 : next] ?? null);
       return;
     }
     if (!pickedRow) return;
@@ -353,7 +367,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         {toast && <div className="rm-toast" role="status"><span>{toast.text}</span><button type="button" className="rm-btn" disabled={busy} onClick={undoLast}>Undo</button></div>}
       </div>
       <aside id="rack-sidebar" className="drawer-sidebar rm-side" aria-label="Rack parts">
-        <section className="rm-card" id="rack-selection" aria-label="Selection" aria-live="polite">
+        <section className="rm-card" id="rack-selection" data-details-open={!!pickedRow && optionsOpen} aria-label="Selection" aria-live="polite">
           <p id="rack-status" className={error || status.error ? "rm-note rm-warn" : "rm-note"} role="status">{error || status.text}</p>
           {!pickedRow ? <><h2>Nothing selected</h2><p className="rm-note">Click a part on the rack or in the list.</p></> : <>
             <div className="rm-selection-head">
@@ -362,7 +376,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
                 <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span>
               </div>
               <button type="button" className="rm-options-toggle" aria-expanded={optionsOpen} aria-controls="rack-options" onClick={() => setOptionsOpen(open => !open)}>
-                {optionsOpen ? "Hide options" : "Show options"}
+                {optionsOpen ? "Hide details" : "Details"}
               </button>
             </div>
             {pickedRow.fits && !clearanceValid && <p className="rm-note rm-warn">Set a tray fit between {CLEARANCE.min} and {CLEARANCE.max} mm first.</p>}
@@ -370,10 +384,10 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
               <button type="button" className={onPlate(pickedRow) ? "rm-btn" : "rm-btn rm-primary"} disabled={blocked(pickedRow)} onClick={() => togglePlate(pickedRow)}>{onPlate(pickedRow) ? "Remove from plate" : "Add to plate"}</button>
               <button type="button" className="rm-btn rm-icon" aria-label="Show alone" title="Show alone, in its print pose" aria-pressed={String(preview?.id === pickedRow.ref)} disabled={blocked(pickedRow)} onClick={() => previewPart(pickedRow)}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6" /></svg></button>
-              <CopyPartId row={pickedRow} />
             </div>
-            {preview?.sections && preview.id === pickedRow.ref && <Lrs75PrintPilot key={preview.previewId} preview={preview} request={request} />}
             <div id="rack-options" className="rm-options" hidden={!optionsOpen}>
+              <div className="rm-part-reference"><CopyPartId row={pickedRow} /></div>
+              {preview?.sections && preview.id === pickedRow.ref && <Lrs75PrintPilot key={preview.previewId} preview={preview} request={request} />}
               <p className="rm-note">{pickedRow.optional ? "Optional" : `Print ${pickedRow.qty}`}, {pickedRow.note}.</p>
               {pickedRow.ref === "corner-lid" && settings.fan && <p className="rm-note">Fan: {fanSpec(settings.fanSize).name.replace(/ \(.*\)$/, "")}, {fanSpec(settings.fanSize).size.join(" × ")} mm, {fanSpec(settings.fanSize).max} W, screwed through the lid at a {fanSpec(settings.fanSize).pitch} mm hole pitch.</p>}
               {variantsOf(pickedRow).map(variant => <div key={variant.label} className="rm-variant">
@@ -398,20 +412,23 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         </section>}
         {!error && <section className="rm-card" aria-label="Parts">
           <h2>Parts <small>{plated.size} of {rows.length} on the plate</small></h2>
-          {rackPartGroups(plan).map(group => <div key={group.title}>
-            <h3 className="rm-group">{group.title}</h3>
-            <ul className="rm-parts" aria-label={group.title}>
-              {group.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(picked === row.ref)}>
-                <button type="button" className="rm-part-open" aria-pressed={String(picked === row.ref)} onClick={() => select(picked === row.ref ? null : row)}>
-                  <b>{rackPartTitle(row)}</b><span>{[row.optional ? "Optional" : `Print ${row.qty}`, ...variantsOf(row, { all: false }).map(v => v.options.find(([id]) => id === v.value)?.[1])].filter(Boolean).join(", ")}</span>
-                </button>
-                {onPlate(row) && <span className="rm-plated">On plate</span>}
-              </li>)}
-            </ul>
-          </div>)}
-          <NumberField id="rack-clearance" label="Tray fit, total around a device (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
-            invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
-          <p className="rm-note">Measure devices before printing their trays.</p>
+          <div className="rm-part-categories" role="group" aria-label="Part category">
+            {groups.map(group => <button key={group.title} type="button" className="rm-btn" aria-controls="rack-category-parts"
+              aria-pressed={activeGroup === group} onClick={() => setPartCategory(group.title)}>{group.title}</button>)}
+          </div>
+          {activeGroup && <ul id="rack-category-parts" className="rm-parts" aria-label={activeGroup.title}>
+            {activeGroup.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(picked === row.ref)}>
+              <button type="button" className="rm-part-open" aria-pressed={String(picked === row.ref)} onClick={() => select(picked === row.ref ? null : row)}>
+                <b>{rackPartTitle(row)}</b><span>{[row.optional ? "Optional" : `Print ${row.qty}`, ...variantsOf(row, { all: false }).map(v => v.options.find(([id]) => id === v.value)?.[1])].filter(Boolean).join(", ")}</span>
+              </button>
+              {onPlate(row) && <span className="rm-plated">On plate</span>}
+            </li>)}
+          </ul>}
+          {activeGroup?.title === "Trays" && <>
+            <NumberField id="rack-clearance" label="Tray fit, total around a device (mm)" text={clearance} limits={CLEARANCE} describedBy="rack-status" disabled={busy}
+              invalid={!clearanceValid || undefined} onText={text => change(() => setClearance(text))} />
+            <p className="rm-note">Measure devices before printing their trays.</p>
+          </>}
         </section>}
       </aside>
       <SidebarRail open={sidebarOpen} sidebar="rack-sidebar" onOpen={() => setSidebarOpen(true)} />

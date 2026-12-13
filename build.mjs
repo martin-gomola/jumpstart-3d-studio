@@ -46,7 +46,8 @@ const appBundle = `app.${createHash("sha256").update(appBytes).digest("hex").sli
 writeFileSync(join(site, appBundle), appBytes);
 await build({ ...common, entryPoints: [join(src, "worker.js")], format: "esm", outfile: join(site, "worker.js"), external: ["node:*"] });
 
-const shell = `<html lang="en">\n${readFileSync(join(src, "index.html"), "utf8").replaceAll("__JUMPSTART_PRODUCT_NAME__", PRODUCT_NAME).replaceAll("__JUMPSTART_VERSION_LABEL__", versionLabel).replace("<style>", () => `<style>\n${AI_STATUS_CSS}\n${readFileSync(join(root, "mcp/browser/ui/templates.css"), "utf8")}`).replace("</style>", () => `\n${renderToolCss(readFileSync(join(src, "tool-ui.css"), "utf8"))}\n</style>`)}\n</html>`;
+const shell = `<html lang="en">\n${readFileSync(join(src, "index.html"), "utf8").replaceAll("__JUMPSTART_PRODUCT_NAME__", PRODUCT_NAME).replaceAll("__JUMPSTART_VERSION_LABEL__", versionLabel).replace("<style>", () => `<style>\n${AI_STATUS_CSS}\n${readFileSync(join(root, "mcp/browser/ui/templates.css"), "utf8")}`).replace("</style>", () => `\n${renderToolCss(readFileSync(join(src, "tool-ui.css"), "utf8"))}
+${readFileSync(join(root, "mcp/browser/ui/studio.css"), "utf8")}\n</style>`)}\n</html>`;
 const appScript = '<script type="module" src="__JUMPSTART_APP_BUNDLE__"></script>\n';
 if (!shell.includes(appScript)) throw new Error("src/index.html is missing the app bundle placeholder");
 writeFileSync(join(site, "index.html"), shell.replace(appScript, `<script type="module" src="${appBundle}"></script>\n`));

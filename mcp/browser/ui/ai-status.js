@@ -116,9 +116,9 @@ export function initAgentStatus() {
     element.dataset.state = status.state; element.dataset.detail = status.detail;
     element.removeAttribute("title");
     element.querySelector(".ai-status-tooltip").textContent = status.detail;
-    element.setAttribute("aria-label", `${status.label}. ${element.getAttribute("aria-expanded") === "true" ? "Close" : "Open"} AI workspace.`);
+    element.setAttribute("aria-label", `${status.label}. ${element.getAttribute("aria-expanded") === "true" ? "Close" : "Open"} Studio.`);
     element.querySelector(".ai-status-full").textContent = status.label;
-    element.querySelector(".ai-status-short").textContent = element.closest(".modeswitch") ? "AI" : status.compact;
+    element.querySelector(".ai-status-short").textContent = element.closest(".modeswitch") ? "Studio" : status.compact;
     const setupState = document.getElementById("ai-setup-state");
     const setupDetail = document.getElementById("ai-setup-detail");
     if (setupState) iconLabel(setupState, "plug", status.label);
@@ -155,7 +155,7 @@ export function initAiSetupPanel() {
     }
     trigger.dataset.setupOpen = String(open);
     trigger.setAttribute("aria-expanded", String(open));
-    trigger.setAttribute("aria-label", `${document.getElementById("ai-setup-state")?.textContent || "AI client"}. ${open ? "Close" : "Open"} AI workspace.`);
+    trigger.setAttribute("aria-label", `${document.getElementById("ai-setup-state")?.textContent || "AI client"}. ${open ? "Close" : "Open"} Studio.`);
     if (open) {
       closeButton?.focus();
       panel.dispatchEvent(new Event("workspaceopen"));
@@ -171,7 +171,7 @@ export function initAiSetupPanel() {
   const modeButtons = [...document.querySelectorAll('.modeswitch button[aria-pressed]')];
   const leaveWorkspace = () => { if (!panel.hidden) setOpen(false, { restoreFocus: false }); };
   const onKeyDown = (event) => {
-    if (event.key !== "Escape" || panel.hidden) return;
+    if (event.key !== "Escape" || panel.hidden || event.target.closest?.(".notes-panel")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     setOpen(false, { dismissTooltip: true });

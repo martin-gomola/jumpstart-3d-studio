@@ -41,7 +41,7 @@ export function TraySectionPreview({ section, openNotes }) {
       <path d={outline(board.lines)} />
     </svg>
     <figcaption>{printPlane(section)}</figcaption>
-    <button type="button" className="rm-btn" aria-haspopup="dialog" aria-controls="model-notes-dialog" onClick={openNotes}>Open in Notes</button>
+    <button type="button" className="rm-btn" aria-controls="model-notes-panel" onClick={openNotes}>Open in Notes</button>
   </figure>;
 }
 
@@ -107,7 +107,7 @@ export function TraySection({ section, preview, request, model, image }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [request, section.id, model?.bodyId, preview?.assetId]);
-  if (!board) return <p className="rm-note">This plane does not cut the tray.</p>;
+  if (!board) return <p className="rm-note">This plane does not intersect the part.</p>;
   const { lines, viewBox, project } = board;
   const [minX, minY, width, height] = viewBox;
   const frame = viewport ?? viewBox;
@@ -232,14 +232,6 @@ export function TraySection({ section, preview, request, model, image }) {
       </div>
       <button type="button" className="rm-btn" disabled={loading || !visible.length} onClick={deleteMark}>Delete mark</button>
     </div>
-    {kind === "select" && selected && <div className="rm-note-actions">
-      <label className="rm-section-text">{selected.kind === "text" ? "Edit note text" : "Edit intent"} <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
-      <button type="button" className="rm-btn" onClick={() => void edit(selected, coordinates(selected), editText)}
-        disabled={selected.kind === "text" && !editText.trim() || editText.trim() === (selected.text ?? "")}>Save text</button>
-    </div>}
-    {kind !== "select" && <label className="rm-section-text">{kind === "text" ? "Note text" : "Intent (recommended)"}
-      <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "What should change at this mark?"} onChange={event => setText(event.target.value)} />
-    </label>}
     <svg ref={drawing} role="img" aria-label={section.label} aria-describedby="rack-section-note-controls" tabIndex={0} viewBox={frame.join(" ")}
       onKeyDown={press} onBlur={() => setCursor(null)}
       onPointerDown={event => {
@@ -300,9 +292,25 @@ export function TraySection({ section, preview, request, model, image }) {
         {cursor && <circle cx={cursor[0]} cy={cursor[1]} r={scale * 0.6} />}
       </g>
     </svg>
-    <figcaption>{model ? section.kind === "section" ? `${section.axis} = ${section.offset} mm in body coordinates` : section.label
+    <figcaption>{model ? section.kind === "section" ? `${section.axis} = ${Number(section.offset.toFixed(2))} mm in body coordinates` : section.label
       : printPlane(section)} · {visible.length} saved {visible.length === 1 ? "note" : "notes"}{older > 0 && ` · ${older} from earlier geometry`}</figcaption>
-    <div className="rm-note-actions"><button type="button" className="rm-btn" disabled={loading} onClick={() => void copyInstructions()}>Copy instructions</button></div>
+    <div className="notes-inspector">
+      {kind === "select" && selected && <div className="rm-note-actions">
+        <label className="rm-section-text">{selected.kind === "text" ? "Edit note text" : "Edit intent"} <input value={editText} maxLength={SECTION_NOTE_MAX_TEXT} onChange={event => setEditText(event.target.value)} /></label>
+        <button type="button" className="rm-btn" onClick={() => void edit(selected, coordinates(selected), editText)}
+          disabled={selected.kind === "text" && !editText.trim() || editText.trim() === (selected.text ?? "")}>Save text</button>
+      </div>}
+      {kind !== "select" && <label className="rm-section-text">{kind === "text" ? "Note text" : "What should change?"}
+        <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "Optional, e.g. round this corner"} onChange={event => setText(event.target.value)} />
+      </label>}
+      <div className="notes-mark-list" role="group" aria-label="Saved marks">
+        <h3>Saved marks</h3>
+        {!loading && !notesError && visible.length === 0 && <p className="rm-note">No marks in this view yet.</p>}
+        {visible.map(note => <button key={note.noteId} type="button" className="rm-btn" aria-pressed={selected?.noteId === note.noteId}
+          onClick={() => { chooseTool("select"); select(note); }}>{note.kind[0].toUpperCase() + note.kind.slice(1)} #{note.noteId}{note.text && ` · ${note.text}`}</button>)}
+      </div>
+      {visible.length > 0 && <button type="button" className="rm-btn studio-primary" disabled={loading} onClick={() => void copyInstructions()}>Copy instructions</button>}
+    </div>
     <p id="rack-section-note-controls" className="rm-note">{kind === "select"
       ? selected ? "Click Delete mark or press Delete to remove the selected mark. Drag it or its handles to move it."
         : "Select a mark on the drawing to move or delete it."

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { GRIDFINITY_LIMITS } from "../../shared/gridfinity-limits.js";
 import { PRINT_AREA_PRESETS, normalizePrintArea, baseplateTileLimits } from "../../shared/print-area.js";
@@ -16,7 +16,6 @@ import { initAiConnectionTools } from "./ai-connection-tools.jsx";
 
 const MODES = [["drawer", "Drawer layout", "grid"], ["bin", "Standalone bin", "box"], ["rack", "Mini rack", "group"], ["components", "Components", "pipe"], ["settings", "Printer & settings", "gear"]];
 const HEADINGS = Object.fromEntries(MODES.map(([key, title]) => [key, title]));
-const MOBILE_LABELS = { drawer: "Drawer", bin: "Standalone bin", rack: "Rack", components: "Components", settings: "Printer" };
 const PRINTER_FIELDS = [["width", "Print width (mm)", 1, 2000], ["depth", "Print depth (mm)", 1, 2000], ["height", "Print height (mm)", 1, 2000], ["edgeMargin", "Reserve per bed edge (mm)", 0, 20]];
 const BIN_LIMITS = { columns: { min: 1, max: GRIDFINITY_LIMITS.columns, step: 1 }, rows: { min: 1, max: GRIDFINITY_LIMITS.rows, step: 1 } };
 
@@ -35,7 +34,9 @@ export function initTemplatePanel({ request, subscribe, createPreviewView, getDo
     binServices={{ request, subscribe, getDocument, getRevision, createPreviewView, removeBodies }} />));
 
   function select(tab, resetScroll = false) {
-    document.getElementById("ai-setup-panel").dataset.activeTab = tab.id === "ai-templates-tab" ? "templates" : "connection";
+    const panel = document.getElementById("ai-setup-panel");
+    panel.dataset.activeTab = tab.id === "ai-templates-tab" ? "templates" : "connection";
+    if (panel.dataset.activeTab === "connection") panel.dispatchEvent(new Event("makercontextchange"));
     for (const entry of tabs) {
       const active = entry === tab; entry.setAttribute("aria-selected", String(active)); entry.tabIndex = active ? 0 : -1;
       const panel = document.getElementById(entry.getAttribute("aria-controls"));
@@ -76,7 +77,7 @@ export function initTemplatePanel({ request, subscribe, createPreviewView, getDo
 function Workspace({ root, drawer, createPreviewView, view, binServices, openSectionNotes }) {
   const [mode, setMode] = useState("drawer");
   const [active, setActive] = useState(false);
-  const [wideHeader, setWideHeader] = useState(() => window.matchMedia("(min-width: 90rem)").matches);
+  const [workflowsOpen, setWorkflowsOpen] = useState(false);
   const drawerBusy = useSyncExternalStore(drawer.subscribe, () => drawer.getState().busy);
   const references = useSyncExternalStore(drawer.subscribe, () => drawer.getState().references);
   const documentId = useSyncExternalStore(drawer.subscribe, () => drawer.getState().documentId);
@@ -84,37 +85,39 @@ function Workspace({ root, drawer, createPreviewView, view, binServices, openSec
   const title = HEADINGS[mode];
   const choose = next => {
     if (next === mode) return;
+    if (mode === "rack") root.closest("#ai-setup-panel").dispatchEvent(new Event("makercontextchange"));
     flushSync(() => setMode(next));
     root.scrollTop = 0;
   };
   useEffect(() => { view.choose = choose; view.activate = setActive; });
-  useEffect(() => {
-    const media = window.matchMedia("(min-width: 90rem)"), update = () => setWideHeader(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  const desktopContext = document.getElementById("ai-workspace-context");
-  return <section className="ai-generator" aria-label="Maker templates">
-    <WorkflowHeader className="ai-generator-header--mobile" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={wideHeader} />
-    {desktopContext && createPortal(<WorkflowHeader className="ai-generator-header--desktop" title={title} mode={mode} drawerBusy={drawerBusy} choose={choose} hidden={!wideHeader} />, desktopContext)}
-    <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
-    <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
-    <RackWorkspace hidden={mode !== "rack"} {...binServices} openSectionNotes={openSectionNotes} />
-    <ComponentsWorkspace active={active && mode === "components"} hidden={mode !== "components"} printArea={drawer.getPrintArea()} {...binServices} />
-    <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
-  </section>;
-}
-
-function WorkflowHeader({ className, title, mode, drawerBusy, choose, hidden }) {
-  return <div className={`ai-generator-header ${className}`} hidden={hidden}>
-    <div className="ai-workflow-heading"><h3 id={!hidden ? "ai-gridfinity-title" : undefined}>{title}</h3></div>
-    <div className="ai-template-mode" role="group" aria-label="Maker workflow">
-      {MODES.map(([key, text, icon]) => <button key={key} type="button" className={`ai-with-pictogram${key === "settings" ? " ai-settings-link" : ""}`}
-        aria-label={text} aria-pressed={String(mode === key)} data-workspace-view={key} disabled={drawerBusy} onClick={() => choose(key)}>
-        <Labelled icon={icon}><span className="ai-mode-label">{text}</span><span className="ai-mode-short-label">{MOBILE_LABELS[key]}</span></Labelled>
-      </button>)}
+  return <section className="ai-generator" aria-label="Maker templates" data-workflows-open={workflowsOpen}>
+    <aside className="maker-workflow-sidebar" aria-label="Create navigation">
+      <button type="button" className="maker-workflow-toggle ai-with-pictogram"
+        aria-label={workflowsOpen ? "Collapse workflows" : "Expand workflows"}
+        aria-expanded={workflowsOpen} aria-controls="maker-workflows"
+        title={workflowsOpen ? "Collapse workflows" : "Expand workflows"} onClick={() => setWorkflowsOpen(open => !open)}>
+        <Labelled icon="panelRight"><span className="maker-workflow-label">Workflows</span></Labelled>
+      </button>
+      <div id="maker-workflows" className="maker-workflow-list" role="group" aria-label="Maker workflow">
+        {MODES.map(([key, text, icon]) => <button key={key} type="button" className="ai-with-pictogram"
+          aria-label={text} title={workflowsOpen ? undefined : text} aria-pressed={mode === key} data-workspace-view={key}
+          disabled={drawerBusy} onClick={() => {
+            choose(key);
+            if (window.matchMedia("(max-width: 640px)").matches) setWorkflowsOpen(false);
+          }}>
+          <Labelled icon={icon}><span className="maker-workflow-label">{text}</span></Labelled>
+        </button>)}
+      </div>
+    </aside>
+    <div className="maker-workflow-content">
+      <h3 id="ai-gridfinity-title" className="ai-workflow-heading">{title}</h3>
+      <DrawerPlanner planner={drawer} hidden={mode !== "drawer"} createPreviewView={createPreviewView} references={references} />
+      <BinWorkspace active={active && mode === "bin"} hidden={mode !== "bin"} printArea={drawer.getPrintArea()} {...binServices} />
+      <RackWorkspace hidden={mode !== "rack"} {...binServices} openSectionNotes={openSectionNotes} />
+      <ComponentsWorkspace active={active && mode === "components"} hidden={mode !== "components"} printArea={drawer.getPrintArea()} {...binServices} />
+      <PrinterSettings key={documentId} drawer={drawer} hidden={mode !== "settings"} />
     </div>
-  </div>;
+  </section>;
 }
 
 const printerTexts = area => Object.fromEntries(PRINTER_FIELDS.map(([key]) => [key, String(area[key])]));

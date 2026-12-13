@@ -7,7 +7,13 @@ import { TraySection } from "./tray-section.jsx";
 import { SurfaceNotes } from "./surface-notes.jsx";
 
 function NotesWorkspace({ name, description, back, close, children }) {
-  return <section className="rack-manager notes-workspace" aria-labelledby="model-notes-title">
+  return <section className="notes-workspace" aria-labelledby="model-notes-title" onKeyDown={event => {
+    event.stopPropagation();
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      close();
+    }
+  }}>
     <header className="notes-workspace-header">
       <div><h2 id="model-notes-title">Notes</h2><p>{name}{description && ` · ${description}`}</p></div>
       <button type="button" className="rm-btn" onClick={close} autoFocus>{back}</button>
@@ -30,7 +36,7 @@ function ModelNotes({ target, request, close }) {
   }, [target, kind, axis, offset]);
   const { mesh, ...model } = target;
   const options = [["view", "View"], ["section", "Section"], ["3d", "3D"]];
-  return <NotesWorkspace name={target.name} back="Back to editor" close={close}>
+  return <NotesWorkspace name={target.name} back="Close Notes" close={close}>
     <div className="notes-workspace-controls">
       <div className="rm-seg" role="group" aria-label="Drawing type">
         {options.map(([id, label]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</button>)}
@@ -42,7 +48,7 @@ function ModelNotes({ target, request, close }) {
       {kind === "section" && <label className="notes-offset">Section position
         <input type="range" min={min} max={max} step="any" value={offset}
           onChange={event => setSectionAt(Math.min(max, Math.max(min, Math.round(event.currentTarget.valueAsNumber * 100) / 100)))} />
-        <output>{offset.toFixed(2)} mm</output>
+        <output>{(Math.round(offset * 100) / 100).toFixed(2)} mm</output>
       </label>}
     </div>
     {kind === "3d" ? <SurfaceNotes mesh={mesh} model={model} request={request} /> : result.error ? <p className="rm-note notes-workspace-error" role="status">{result.error}</p>
@@ -50,36 +56,68 @@ function ModelNotes({ target, request, close }) {
   </NotesWorkspace>;
 }
 
-export function initNotesWorkspace(app, request) {
-  const button = document.getElementById("btn-model-notes"), dialog = document.getElementById("model-notes-dialog");
-  if (!button || !dialog) return;
-  const root = createRoot(dialog);
-  let opener;
-  const close = () => dialog.close();
-  function show(trigger, content) {
-    if (dialog.open) return;
+export function initNotesWorkspace(app, request, getDocument) {
+  const button = document.getElementById("btn-model-notes"), panel = document.getElementById("model-notes-panel");
+  if (!button || !panel) return;
+  const editor = panel.parentElement;
+  const maker = document.getElementById("ai-setup-panel");
+  const root = createRoot(panel);
+  let opener, openDocument, opening = false;
+  const close = (restoreFocus = true) => {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    root.render(null);
+    editor.append(panel);
+    delete panel.dataset.source;
+    openDocument = undefined;
+    button.setAttribute("aria-expanded", "false");
+    update();
+    if (restoreFocus && opener?.isConnected && !opener.closest("[hidden]")) opener.focus();
+  };
+  function show(trigger, content, source) {
+    if (!panel.hidden && panel.dataset.source !== source) return;
     opener = trigger;
+    panel.dataset.source = source;
+    if (source === "maker") maker.after(panel);
+    panel.hidden = false;
+    button.setAttribute("aria-expanded", String(source === "editor"));
     root.render(content);
-    dialog.showModal();
+    update();
   }
   function update() {
-    button.disabled = app.sel.length !== 1 || app.mode === "arch" || !!app.simLock;
-    button.title = button.disabled ? "Select one body in the editor to open Notes" : "Open Notes for the selected body";
+    const active = !panel.hidden && panel.dataset.source === "editor";
+    if (active && (openDocument !== getDocument() || app.mode === "arch" || app.simLock)) {
+      close(panel.contains(document.activeElement));
+      app.toast("Reopen Notes for the current model.");
+      return;
+    }
+    button.disabled = !active && (opening || app.sel.length !== 1 || app.mode === "arch" || !!app.simLock);
+    button.title = active ? "Close Notes" : button.disabled ? "Select one body in the editor to open Notes" : "Open Notes for the selected body";
   }
   async function open() {
-    button.disabled = true;
+    if (!panel.hidden) { close(); return; }
+    if (opening) return;
+    const bodyId = app.sel[0];
+    const documentAtOpen = getDocument();
+    opening = true;
+    update();
     try {
-      const target = await request("get_notes_target", { bodyId: app.sel[0] });
-      show(button, <ModelNotes target={target} request={request} close={close} />);
+      const target = await request("get_notes_target", { bodyId });
+      if (documentAtOpen === getDocument() && app.sel.length === 1 && app.sel[0] === bodyId && app.mode !== "arch" && !app.simLock && maker?.hidden !== false) {
+        openDocument = documentAtOpen;
+        show(button, <ModelNotes target={target} request={request} close={() => close()} />, "editor");
+      }
     } catch (error) { app.toast(error.message, "err"); }
-    finally { update(); }
+    finally { opening = false; update(); }
   }
   button.onclick = open;
-  dialog.addEventListener("close", () => { root.render(null); update(); opener?.focus(); });
+  maker?.addEventListener("workspaceopen", () => { if (panel.dataset.source === "editor") close(false); });
+  maker?.addEventListener("workspaceclose", () => { if (panel.dataset.source === "maker") close(false); });
+  maker?.addEventListener("makercontextchange", () => { if (panel.dataset.source === "maker") close(false); });
   app.uiListeners.add(update);
   update();
   return (preview, section, trigger) => show(trigger,
-    <NotesWorkspace name={preview.name} description={section.label} back="Back to Mini rack" close={close}>
+    <NotesWorkspace key={preview.previewId + section.id} name={preview.name} description={section.label} back="Back to Mini rack" close={() => close()}>
       <TraySection section={section} preview={preview} request={request} />
-    </NotesWorkspace>);
+    </NotesWorkspace>, "maker");
 }

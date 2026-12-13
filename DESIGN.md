@@ -1,19 +1,45 @@
 # Design
 
-Our own design, for the Builders (`/rack`, later `/bins`) and the editor's Maker workspace. It is
-minimal and Apple-like: quiet grey pages, white cards, soft shadows, one blue, pills and segmented
-controls. The source is [design/minirack-mockup.html](design/minirack-mockup.html); when this file
-and the mockup disagree, the mockup wins and this file is updated.
+JumpStart has two product surfaces. AI connection and Notes use Studio components
+defined in [studio.css](mcp/browser/ui/studio.css). Builders and Maker Create use the
+existing builder system described below, with [Mini rack](design/minirack-mockup.html)
+as its reference.
 
-The editor's own JumpStart styles (its theme, `mcp/tokens/ai-status.json`, the older rules in
-`templates.css`) are not a fallback. New and reworked screens follow this file, not them.
+## AI connection and Notes
 
-Where it lives:
+The model and drawing are the workspace. Notes docks beside the editor on desktop
+and below the model on a narrow screen. Opening it preserves access to the model.
+Keep drawing tools at the edge of the canvas and put annotation text and saved
+marks in their own panel. Use the same placement rules for 2D and 3D controls.
+A dialog is for a short decision, such as confirming a destructive action.
 
-- `mcp/browser/ui/rack-builder.css`: the Rack builder page, the mockup's CSS as it is.
-- `mcp/browser/ui/templates.css`, the "Maker workspace in the Rack builder's look" layer at its end:
-  remaps the editor's variables inside `.ai-setup-panel` and reshapes its controls, so every
-  Maker panel follows. High contrast keeps the editor's styles: it relies on their borders.
+Studio CSS owns the semantic palette for page, surface, ink, supporting text,
+borders, focus, selection, primary action and danger. Light, dark and high contrast
+define those roles explicitly. Add new UI colors to those roles in CSS. Typography
+uses system UI with a 24 px workspace title, 14 px reading text and 13 px control text.
+Use tabular figures for dimensions and preserve the unit next to its value.
+
+Use a 36 px control baseline and an 8 px control radius. Keep tab selection, tool
+selection, and primary actions visually distinct. Reserve a filled button for the
+next action in context. The empty Notes screen guides creation. Once a mark exists,
+the handoff can be copied. Copy actions say what goes to the clipboard. A mark records
+where to look and its text describes the requested change.
+
+Build new AI and Notes surfaces from Studio roles. Keep editor theme classes and
+Builder selectors out of new components. The published styles are the source for
+token values and state variants. Check 2D, 3D, empty and selected states at wide and
+narrow widths, plus dark mode, high contrast, and keyboard focus before shipping.
+
+## Builder and Maker Create styling
+
+In the Maker workspace, Create and AI connection are the top-level tabs. Create
+owns a collapsible workflow sidebar. The collapsed rail keeps shortcuts to each
+workflow. The top-level selection uses an underline and workflows use a filled state.
+
+The builder system uses quiet grey pages, white cards, soft shadows and blue
+actions. Its styles live in [rack-builder.css](mcp/browser/ui/rack-builder.css) and
+the Maker styling in [templates.css](mcp/browser/ui/templates.css). The rules below
+apply to those existing surfaces.
 
 ## Colour
 

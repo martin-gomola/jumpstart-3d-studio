@@ -1198,7 +1198,7 @@ export function initMcp(app) {
     if (app.mode === "arch" && (action.startsWith("preview_") || action === "apply_model")) app.setMode("advanced");
     return enqueue({ action, params });
   };
-  const openSectionNotes = initNotesWorkspace(app, localRequest);
+  const openSectionNotes = initNotesWorkspace(app, localRequest, () => store.doc);
   const createPreviewView = (previewId, baseplateId, cameraState, existing) => {
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired. Generate it again.");

@@ -1361,15 +1361,15 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
       <button id="mode-beginner" aria-pressed="true" title="Drag shapes and combine them">Beginner</button>
       <button id="mode-advanced" aria-pressed="false" title="Sketches, features and a timeline">Advanced</button>
       <button id="mode-arch" aria-pressed="false" title="Architect is temporarily disabled" hidden>Architect</button>
-      <button id="ai-status" class="ai-status" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ai-setup-panel" aria-live="polite" aria-atomic="true" aria-describedby="ai-status-tooltip" aria-label="Checking AI bridge. Open AI client setup.">
+      <button id="ai-status" class="ai-status" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="ai-setup-panel" aria-live="polite" aria-atomic="true" aria-describedby="ai-status-tooltip" aria-label="Checking AI bridge. Open Studio.">
         <span class="ai-status-light" aria-hidden="true"></span>
-        <span class="ai-status-full">Checking AI bridge</span><span class="ai-status-short" aria-hidden="true">AI</span>
+        <span class="ai-status-full">Checking AI bridge</span><span class="ai-status-short" aria-hidden="true">Studio</span>
         <span id="ai-status-tooltip" class="ai-status-tooltip" role="tooltip" aria-live="off"></span>
       </button>
     </div>
     <div class="spacer"></div>
     <div class="topbar-actions">
-      <button class="tb-btn" id="btn-model-notes" type="button" aria-label="Notes" aria-haspopup="dialog" aria-controls="model-notes-dialog" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l5-.8L20 8l-4-4L5 15zM13 7l4 4"/></svg><span class="lbl">Notes</span></button>
+      <button class="tb-btn" id="btn-model-notes" type="button" aria-label="Notes" aria-expanded="false" aria-controls="model-notes-panel" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l5-.8L20 8l-4-4L5 15zM13 7l4 4"/></svg><span class="lbl">Notes</span></button>
       <button class="tb-btn ts-btn" id="btn-toolsearch" title="Search tools (Ctrl+K or /): type what you want to do and jump straight to the tool" aria-label="Search tools"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8"/></svg><span class="ts-btn-l">Search tools</span></button>
       <button class="tb-btn" id="btn-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
       <button class="tb-btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
@@ -1444,14 +1444,13 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
       </div>
     </div>
   </header>
-  <aside id="ai-setup-panel" class="ai-setup-panel" data-active-tab="templates" hidden role="dialog" aria-modal="false" aria-labelledby="ai-setup-title">
+  <aside id="ai-setup-panel" class="ai-setup-panel studio-ui" data-active-tab="templates" hidden role="dialog" aria-modal="false" aria-labelledby="ai-setup-title">
     <header class="ai-setup-header">
       <h2 id="ai-setup-title">Maker workspace</h2>
-      <div class="ai-workspace-tabs" role="tablist" aria-label="AI workspace">
+      <div class="ai-workspace-tabs" role="tablist" aria-label="Studio sections">
         <button id="ai-templates-tab" type="button" role="tab" aria-selected="true" aria-controls="ai-templates-panel">Create</button>
         <button id="ai-connection-tab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="ai-connection-panel">AI connection</button>
       </div>
-      <div id="ai-workspace-context" class="ai-workspace-context"></div>
       <button id="ai-setup-close" class="ai-setup-close" type="button">Back to editor</button>
     </header>
     <div id="ai-connection-panel" class="ai-setup-body" role="tabpanel" aria-labelledby="ai-connection-tab" hidden>
@@ -1523,6 +1522,7 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
       <button class="panel-tab" id="shapes-tab" hidden aria-expanded="true" aria-controls="shapes" title="Hide the objects panel"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg></button>
     </section>
     <aside class="dock" id="shapes"></aside><!-- jumpstart-3d: start as the beginner dock so the layout does not shift on load -->
+    <aside id="model-notes-panel" class="studio-ui notes-panel" aria-label="Notes" hidden></aside>
   </main>
   <footer class="status">
     <span class="hintline" id="hint"></span>
@@ -1559,6 +1559,5 @@ html.ios .topbar { padding-left: max(12px, env(safe-area-inset-left, 0px)); padd
     <p class="sp-msg" id="loading-msg">Starting the geometry engine…</p>
   </div>
 </div>
-<dialog id="model-notes-dialog" class="ai-setup-panel notes-dialog" aria-labelledby="model-notes-title"></dialog>
 <input type="file" id="file-import" accept=".json,application/json" hidden>
 <script type="module" src="__JUMPSTART_APP_BUNDLE__"></script>

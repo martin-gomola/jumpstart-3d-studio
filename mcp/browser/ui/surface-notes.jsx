@@ -8,7 +8,7 @@ import { SidebarToggle } from "./controls.jsx";
 
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 const tools = [["orbit", "Orbit"], ["select", "Select"], ["arrow", "Arrow"], ["text", "Text"]];
-const compactViewport = () => window.matchMedia("(max-width: 680px)").matches;
+const compactPanel = element => (element?.closest(".notes-panel")?.clientWidth ?? window.innerWidth) <= 620;
 
 function projectMarks(notes, project) {
   return notes.flatMap(note => {
@@ -27,12 +27,13 @@ export function SurfaceNotes({ mesh, model, request }) {
   const [notes, setNotes] = useState([]), [marks, setMarks] = useState([]);
   const [selected, setSelected] = useState(null), [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
-  const [sidebarOpen, setSidebarOpen] = useState(() => !compactViewport());
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const selectedNote = notes.find(note => note.noteId === selected);
   const placing = kind === "arrow" || kind === "text" || kind === "move";
   const allowFocus = useRef(true);
 
   useLayoutEffect(() => {
+    setSidebarOpen(!compactPanel(host.current));
     try {
       const view = previewViewer([{ ...mesh, matrix: IDENTITY }], {}, {
         focusDetail: true,
@@ -103,7 +104,7 @@ export function SurfaceNotes({ mesh, model, request }) {
     } catch { setMessage("Could not copy the note."); }
   }
   function returnToModel() {
-    if (compactViewport()) setSidebarOpen(false);
+    if (compactPanel(host.current)) setSidebarOpen(false);
     viewer.current?.frame.querySelector("canvas")?.focus({ preventScroll: true });
   }
   useLayoutEffect(() => {
@@ -128,8 +129,8 @@ export function SurfaceNotes({ mesh, model, request }) {
         {tools.map(([id, label]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={kind === id}
           onClick={() => { setKind(id); setMessage(""); }}>{label}</button>)}
       </div>
-      {(kind === "text" || kind === "arrow") && <label className="rm-section-text">{kind === "text" ? "Note text" : "Intent (recommended)"}
-        <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "What should change at this mark?"} onChange={event => setText(event.target.value)} />
+      {(kind === "text" || kind === "arrow") && <label className="rm-section-text">{kind === "text" ? "Note text" : "What should change?"}
+        <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "Optional, e.g. round this corner"} onChange={event => setText(event.target.value)} />
       </label>}
       <div ref={controlsHost} className="notes-camera-controls" />
       <SidebarToggle open={sidebarOpen} controls="notes-saved-marks" label="saved marks" onToggle={() => setSidebarOpen(open => !open)} />
@@ -187,7 +188,7 @@ export function SurfaceNotes({ mesh, model, request }) {
             <button type="button" className="rm-btn" disabled={selectedNote.kind === "text" && !editText.trim() || editText.trim() === (selectedNote.text ?? "")}
               onClick={() => void save({ replaceSequence: selectedNote.sequence, editText })}>Save text</button>
           </>}
-          <button type="button" className="rm-btn" onClick={() => void copyForAI()}>Copy for AI</button>
+          <button type="button" className="rm-btn studio-primary" onClick={() => void copyForAI()}>Copy for AI</button>
           <button type="button" className="rm-btn" onClick={() => void save({ deleteSequence: selectedNote.sequence })}>Delete mark</button>
         </div>}
       </aside>

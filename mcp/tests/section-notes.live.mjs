@@ -34,14 +34,26 @@ try {
     await page.locator("#ai-status").click();
     await page.getByRole("tab", { name: "Create", exact: true }).click();
     await page.getByRole("button", { name: "Mini rack", exact: true }).click();
+    const categories = page.getByRole("group", { name: "Part category" });
+    await categories.getByRole("button", { name: "Trays", exact: true }).click();
+    assert.equal(await page.getByRole("list", { name: "Structure", exact: true }).count(), 0);
     await page.getByRole("list", { name: "Trays" }).getByRole("button", { name: /Mean Well LRS-75-5.*tray-/ }).click();
     await page.getByRole("button", { name: label, exact: true }).click();
+    const selection = page.getByRole("region", { name: "Selection", exact: true });
+    const details = selection.getByRole("button", { name: "Details", exact: true });
+    const verify = selection.getByRole("button", { name: "Verify print", exact: true });
+    assert.equal(await verify.isVisible(), false);
+    await details.click();
+    await verify.waitFor();
+    await selection.getByRole("button", { name: "Hide details", exact: true }).click();
+    assert.equal(await verify.isVisible(), false);
+    assert.equal(await selection.getByRole("button", { name: "Add to plate", exact: true }).isVisible(), true);
     const preview = page.getByRole("img", { name: label, exact: true });
     await preview.waitFor();
     assert.equal(await page.getByRole("group", { name: "Annotation tools" }).count(), 0);
     assert.equal(await preview.locator("[data-note-id]").count(), 0);
     await page.getByRole("button", { name: "Open in Notes" }).click();
-    return page.getByRole("dialog", { name: "Notes", exact: true }).getByRole("img", { name: label, exact: true });
+    return page.getByRole("complementary", { name: "Notes", exact: true }).getByRole("img", { name: label, exact: true });
   }
   const drawing = await openSection("Brace and support tips");
   const screen = (u, v) => drawing.evaluate((svg, [u, v]) => {
@@ -52,7 +64,7 @@ try {
   const a = await screen(.4, .45), b = await screen(.54, .62);
   const after = await rpc("jumpstart_list_section_notes", { editorId });
   assert.deepEqual(after.notes, []);
-  await page.getByLabel("Intent (recommended)").fill("Blend the marked corner");
+  await page.getByLabel("What should change?").fill("Blend the marked corner");
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 4 });
@@ -148,7 +160,7 @@ try {
   assert.equal(reopened.valid, true);
   assert.equal(reopened.part.assetId, first.notes[0].part.assetId);
   await page.getByRole("button", { name: "Back to Mini rack" }).click();
-  await page.getByRole("dialog", { name: "Notes", exact: true }).waitFor({ state: "hidden" });
+  await page.getByRole("complementary", { name: "Notes", exact: true }).waitFor({ state: "hidden" });
   assert.equal(await page.getByRole("group", { name: "Annotation tools" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Open in Notes" }).evaluate(button => document.activeElement === button), true);
   await page.reload();

@@ -27,7 +27,7 @@ export function mountViewportSelection(selection, workspace, canvas) {
     const attached = state.selection && (state.selection.kind === "body" ? `${state.selection.bodyName} · part` : `${state.selection.bodyName} · 1 ${state.selection.kind}`);
     if (panel) return <section className="ai-geometry-panel" aria-label="Geometry for AI">
       <h3>Geometry for AI</h3>
-      <p>Attach a part, edge or face, then refer to it as "the attached part" in your assistant's chat: it reads it over MCP, no screenshot needed. Copy reference gives you a line to paste.</p>
+      <p>Attach geometry to share its exact location with your AI client over MCP.</p>
       <div className="ai-geometry-actions">
         <button type="button" className="btn" onClick={() => start("body")}>Attach part</button>
         <button type="button" className="btn" onClick={() => start("edge")}>Attach edge</button>

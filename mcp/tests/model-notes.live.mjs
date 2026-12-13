@@ -40,7 +40,12 @@ try {
   const [bodyId] = solid.bodyIds;
   const open = page.getByRole("button", { name: "Notes", exact: true });
   await open.click();
-  const dialog = page.getByRole("dialog", { name: "Notes", exact: true });
+  const dialog = page.getByRole("complementary", { name: "Notes", exact: true });
+  const viewport = page.locator("#viewport");
+  const [modelBounds, notesBounds] = await Promise.all([viewport.boundingBox(), dialog.boundingBox()]);
+  assert.ok(modelBounds.width > 0 && modelBounds.x + modelBounds.width <= notesBounds.x + 1,
+    "Notes docks beside the editor viewport");
+  assert.equal(await viewport.evaluate(el => Boolean(el.closest("[inert]"))), false);
   const view = dialog.getByRole("img", { name: "Front view", exact: true });
   await view.locator("image").waitFor();
   await view.focus();
@@ -126,7 +131,7 @@ try {
   await dialog.getByRole("button", { name: "Orbit", exact: true }).click();
   await canvas.dblclick();
   await dialog.getByRole("button", { name: "Arrow", exact: true }).click();
-  await dialog.getByRole("textbox", { name: "Intent (recommended)" }).fill("Continue the rim around the corner");
+  await dialog.getByRole("textbox", { name: "What should change?" }).fill("Continue the rim around the corner");
   const bounds = await canvas.boundingBox();
   await page.mouse.click(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2 - 15);
   await dialog.getByText("Saved for MCP.", { exact: true }).waitFor();
@@ -212,18 +217,22 @@ try {
   const narrowZoom = await zoomIn.boundingBox();
   assert.ok(narrowZoom.y >= 0 && narrowZoom.y < (await canvas.boundingBox()).y);
   assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  await dialog.getByRole("button", { name: "Back to editor" }).click();
+  await dialog.getByRole("button", { name: "Close Notes" }).click();
   await dialog.waitFor({ state: "hidden" });
+  await open.click();
+  await dialog.waitFor();
   const moved = await apply({ name: "Move notes fixture", operations: [
     { id: "move", type: "transform", target: bodyId, position: [40, 0, 0], relative: true },
   ] }, solid.revision);
+  await dialog.waitFor({ state: "hidden" });
   const afterMove = (await rpc("jumpstart_list_section_notes", { editorId, bodyId })).notes[0];
   assert.equal(afterMove.placementStatus, "current");
   assert.equal(afterMove.sameRevision, false);
   assert.ok(Math.abs(afterMove.currentAnchor[0] - first.notes[0].anchor[0] - 40) < 0.001);
   const [movedArrow] = (await rpc("jumpstart_list_section_notes", { editorId, bodyId, sectionId: "view-3d" })).notes;
   assert.deepEqual(movedArrow.localAnchor, updatedArrow.localAnchor);
-  assert.deepEqual(movedArrow.currentAnchor, updatedArrow.anchor.map((value, axis) => value + (axis === 0 ? 40 : 0)));
+  assert.ok(movedArrow.currentAnchor.every((value, axis) =>
+    Math.abs(value - (updatedArrow.anchor[axis] + (axis === 0 ? 40 : 0))) < 0.001));
   const edited = await apply({ name: "Edit notes fixture", primitives: [
     { id: "cutter", kind: "box", parameters: { w: 6, d: 6, h: 4 }, position: [50, 0, 18] },
   ], operations: [{ id: "trim", type: "combine", target: bodyId, tool: "cutter", operation: "cut" }] }, moved.revision);

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { rackPartFiles, rackPartGroups, rackPartPlan, rackPartRows } from "../browser/plans/rack-parts.js";
-import { DEFAULT_STACK, planRack } from "../shared/minirack.js";
+import { DEFAULT_STACK, LAN_MAX, SOCKETS, planRack, readRackRecipe } from "../shared/minirack.js";
 
 const fakeIds = row => Object.fromEntries(rackPartFiles(row).map((file, i) => [file, String(i).padStart(64, "f")]));
 
@@ -12,6 +12,26 @@ test("the parts list separates trays from panels", () => {
   assert.ok(trays?.rows.some(row => row.ref.startsWith("chamfer-Tray-")), "Pi trays are listed with trays");
   assert.ok(groups.some(group => group.title === "Panels" && group.rows.some(row => row.kind === "shell")));
   assert.ok(!groups.find(group => group.title === "Panels")?.rows.some(row => row.ref.startsWith("chamfer-Tray-")));
+});
+
+test("the C14 back panel changes only the LAN cutouts for each supported count", () => {
+  let basePrimitives;
+  for (let lan = 0; lan <= LAN_MAX; lan++) {
+    const recipe = readRackRecipe({ stack: DEFAULT_STACK, back: { kind: "io", iec: "switched", lan } });
+    assert.equal(recipe.back.lan, lan);
+    const plan = planRack(recipe);
+    const row = rackPartRows(plan).find(part => part.ref === "shell-back-0");
+    assert.deepEqual(row?.part.io, { iec: "switched", lan });
+    assert.equal(plan.hardware.find(part => part.id === "keystone")?.qty ?? 0, lan);
+    const built = rackPartPlan(row, fakeIds(row), { clearance: 0.1, vents: "triangle" });
+    const openings = built.primitives.filter(part => /^io-lan-\d+$/.test(part.id));
+    assert.deepEqual(openings.map(part => [part.parameters.w, part.parameters.h]),
+      Array.from({ length: lan }, () => SOCKETS.keystone));
+    const fixed = built.primitives.filter(part => !part.id.startsWith("io-lan-"));
+    if (!basePrimitives) basePrimitives = fixed;
+    assert.deepEqual(fixed, basePrimitives);
+    assert.ok(fixed.some(part => part.id === "io-iec"), "the C14 opening stays in place");
+  }
 });
 
 test("a rack part id names the part that rack prints: a 6U rack's column is the 6U column", () => {

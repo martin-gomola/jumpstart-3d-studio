@@ -1079,6 +1079,20 @@ function faceFinish(prefix, run, angle, at) {
   return { primitives, operations, tool: `${prefix}finish` };
 }
 
+// Chamfer the revealed outer-face edge where the four corner facets meet the 0.5 mm reveal.
+// The 2.5 mm rack-fit chamfer itself stays fixed; this 0.5 mm cut only softens its print-face boundary.
+function outerCornerRevealEdges(height) {
+  const half = SHELL.width / 2, y = -FRAME.panel / 2;
+  const sideX = half - REVEAL, bevelX = half - CHAMFER + REVEAL;
+  const bottomZ = CHAMFER - REVEAL, innerZ = REVEAL;
+  return [-1, 1].flatMap(sign => [false, true].map(top => {
+    const a = [sign * sideX, y, top ? height - bottomZ : bottomZ];
+    const b = [sign * bevelX, y, top ? height - innerZ : innerZ];
+    const m = a.map((value, i) => (value + b[i]) / 2);
+    return { a, b, m, n: [(m[0] + half) / SHELL.width, 0, m[2] / height], t: "LINE" };
+  }));
+}
+
 // Magnets as a second way to hang a one-piece shell, printed into the same part as the screw holes.
 // Each magnet sits in a blind pocket in a 4 mm pad of the plate's inner face, and its mate in a blind
 // pocket in the column's 5 mm web, both on the screw line, so the pad lands on the column face to
@@ -1133,6 +1147,9 @@ export function panelPlan(assetIds, options = {}) {
 // bottom shell layers to make the field solid (4 top + 4 bottom at 0.2 mm), so the webs between the
 // vents are solid infill and never leave a gap between perimeters.
 export const PLATE = { field: 1.6, rim: lines(6), pad: MAGNET.hole + 2 * lines(6) };
+// Recess corner trim for a constant-width rim across the panel's 45-degree outer corner chamfer.
+// The line is offset inward by PLATE.rim normal to the chamfer, so the border stays six extrusion lines wide.
+export const PLATE_CORNER_RIM_TRIM = Math.max(0, CHAMFER - PLATE.rim * (2 - Math.SQRT2));
 const padFor = magnet => magnet.hole + 2 * lines(6);
 // The recess outline in wall coordinates: a along the wall (symmetric), b = rack z.
 // `bites` keep the full plate round the cable notches: [a, half width, depth from the top edge].
@@ -1155,7 +1172,17 @@ function recessOutline(bottom, top, pads, bites = [], low = [], pad = PLATE.pad)
   };
   const lips = [...bites].sort((p, q) => q[0] - p[0]).flatMap(([a, r, deep]) => [[a + r, hi], [a + r, top - deep], [a - r, top - deep], [a - r, hi]]);
   const lows = [...low].sort((p, q) => p[0] - q[0]).flatMap(([a, r, deep]) => [[a - r, lo], [a - r, bottom + deep], [a + r, bottom + deep], [a + r, lo]]);
-  return [...side(1), ...lips, ...side(-1).reverse(), ...lows];
+  const outline = [...side(1), ...lips, ...side(-1).reverse(), ...lows];
+  const trim = PLATE_CORNER_RIM_TRIM, near = (a, b) => Math.abs(a - b) < 1e-8;
+  if (!trim) return outline;
+  // Clip only the four unoccupied pocket corners. Pads/notches that reach an edge keep their existing outline.
+  return outline.flatMap(([a, b]) => {
+    if (near(a, e) && near(b, lo)) return [[a - trim, b], [a, b + trim]];
+    if (near(a, e) && near(b, hi)) return [[a, b - trim], [a - trim, b]];
+    if (near(a, -e) && near(b, hi)) return [[a + trim, b], [a, b - trim]];
+    if (near(a, -e) && near(b, lo)) return [[a, b + trim], [a + trim, b]];
+    return [[a, b]];
+  });
 }
 export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angle = 0, magnets = true, recess = true, finish = true, vents = VENT.style, bites = [], chamfer = true, magnet: size } = {}) {
   const magnet = magnetSpec(size);
@@ -1223,6 +1250,8 @@ export function shellPlan(run, assetIds, { prefix = "", offset = [0, 0, 0], angl
   const corners = wallChamfer(`${prefix}chamfer`, angle, [bottom, top], offset, grip);
   operations.push({ id: `cut-${corners.id}`, type: "combine", target, tool: corners.id, operation: "cut" });
   sketches.push(corners.sketch); features.push(corners.feature);
+  if (recess) operations.push({ id: `${prefix}rim-edge-chamfer`, type: "modifier", target,
+    modifier: { type: "chamfer", distance: REVEAL, edges: outerCornerRevealEdges(top - bottom), chain: false } });
   // The chamfer's comb is open over the plates, so the top notch is its own cut.
   if (grip) {
     const cut = wallSketch(`${prefix}grip-top`, angle, gripNotch(top, -1, 1), FRAME.panel / 2, FRAME.panel + 2, offset);
