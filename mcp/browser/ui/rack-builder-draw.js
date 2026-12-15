@@ -121,14 +121,20 @@ export function rackDrawing({ height, shelves, placements, view }) {
   const panel = (z0, units, inner = "") => plate(-100, y(z0 + units * U - 0.05), 199.8, units * U - 0.05, "var(--print)", 'stroke="var(--edge)" stroke-width=".35"') + inner + screwRows(z0, units);
 
   function piTray(z0, devices = 2, layout = devices === 2 ? "pair" : "edge") {
-    // Cut-outs of the stock Pi trays, measured on their front faces: each board's two USB stacks
-    // open to the top, then its RJ45. The printed tray closes the USB windows with a flush skin
-    // (minirack.js PI_BLANK: only Ethernet is used), so only the RJ45 windows show: both on the
-    // dual tray (a free right one when it holds one Pi), one in the middle of the single tray, and
-    // none on a plain tray, which closes them too.
-    const windows = layout === "plain" ? [] : layout === "centre" ? [[9.4, 26.1, true]] : [[-36.6, -19.9, true], [55.2, 71.9, layout === "pair"]];
+    // Cut-outs of the stock Pi trays, measured on their front faces (minirack.js PI_BLANK): each
+    // board's two USB stacks open to the top, then its RJ45. A tray that holds a Pi keeps them all
+    // open, since the USB jacks stand proud of the face: both boards' on the dual tray (the right
+    // one empty when it holds one Pi), one board's in the middle of the single tray. A plain tray
+    // closes them all.
+    const boards = layout === "plain" ? [] : layout === "centre" ? [[46, true]] : [[0, true], [91.8, layout === "pair"]];
     let out = "";
-    for (const [a, b, jack] of windows) {
+    for (const [shift, jack] of boards) {
+      const dx = v => Math.round((v + shift) * 100) / 100;
+      for (const [a, b] of [[-72.55, -57.35], [-54.35, -39.5]].map(w => w.map(dx))) {
+        out += r(a, y(z0 + U - 0.05), b - a, U - 0.05 - 6, "var(--cavity)");
+        if (jack) for (const z of [7, 14.2]) out += r(a + 1, y(z0 + z + 6.4), b - a - 2, 6.4, "var(--metal)", 'rx=".4"') + r(a + 2.5, y(z0 + z + 4.2), b - a - 5, 2.2, "var(--cavity)");
+      }
+      const [a, b] = [dx(-36.6), dx(-19.9)];
       out += r(a, y(z0 + 19.66), b - a, 14.21, "var(--cavity)", 'rx=".5"');
       if (jack) out += r(a + 1, y(z0 + 18.6), b - a - 2, 12.4, "var(--metal)", 'rx=".5"') + r(a + 3, y(z0 + 15.6), b - a - 6, 8, "var(--cavity)", 'rx=".4"');
     }

@@ -906,7 +906,8 @@ test("the default rack links the repeated finished STEP columns and Pi tray", ()
     const source = document.bodies.find(b => b.id === body.node.definitionBodyId);
     assert.equal(source.id, featureBodyIds[op.definitionBodyId]);
     assert.equal(source.node.t, "step");
-    assert.ok(source.node.mods.length >= 3);
+    // A Pi tray carries no USB skin, so one modifier fewer than a column.
+    assert.ok(source.node.mods.length >= (op.name.startsWith("Tray-") ? 2 : 3), `${op.name}: ${source.node.mods.length} modifiers`);
     assert.deepEqual(body.m.slice(12, 15), op.position);
   }
   assert.equal(new Set(linked.map(body => body.node.definitionBodyId)).size, 2);
@@ -1975,21 +1976,14 @@ test("every test print fits one plate, the tolerance plate included", () => {
   });
 });
 
-test("the Pi tray's USB windows are closed by a flush skin, Ethernet stays open", () => {
-  return import("../shared/minirack.js").then(({ PI_BLANK, chamferedPlan, rackAssemblyPlan, planRack, lines }) => {
+test("a Pi tray keeps its USB and Ethernet windows open, since the USB jacks stand proud of the face", () => {
+  return import("../shared/minirack.js").then(({ PI_BLANK, PI_TRAY, chamferedPlan, rackAssemblyPlan, planRack, lines }) => {
+    // Official RPi4 STEP: USB 2 ends 3.99 mm past the board edge, so even the thinnest skin would meet it.
+    assert.ok(PI_TRAY.boardY[0] - 3.99 < PI_BLANK.face + lines(2), "a flush skin would hit the USB jacks");
     const ids = new Proxy({}, { get: () => "1".repeat(64) });
-    const printed = chamferedPlan("Tray-0.5U-RPi4x2", ids, 0.5), skin = printed.primitives.find(p => p.id === "usb-blank");
-    // On the face's outer side, spanning both USB windows of a board, copied to the other board.
-    assert.ok(Math.abs(skin.position[1] - skin.parameters.d / 2 - PI_BLANK.face) < 1e-9 && skin.parameters.d === lines(2));
-    assert.ok(skin.position[0] - skin.parameters.w / 2 <= -72.55 && skin.position[0] + skin.parameters.w / 2 >= -39.5 && skin.position[0] + skin.parameters.w / 2 < -36.5, "stops short of the Ethernet window");
-    assert.equal(printed.operations.find(op => op.id === "usb-blank-pair").spacing, PI_BLANK.pitch);
-    assert.ok(printed.operations.some(op => op.id === "join-usb-blank" && op.operation === "join"));
-    // The assembled rack shows it on every Pi tray.
-    const plan = planRack({ counts: { rpi4b: 4 } });
-    const trays = plan.placements.filter(entry => entry.file === "Tray-0.5U-RPi4x2").length;
-    const assembly = rackAssemblyPlan(plan, ids);
-    assert.equal(assembly.primitives.filter(p => /usb-blank$/.test(p.id)).length, 1);
-    assert.equal(assembly.operations.filter(op => op.type === "addInstance" && op.name === "Tray-0.5U-RPi4x2").length, trays - 1);
+    assert.ok(!chamferedPlan("Tray-0.5U-RPi4x2", ids, 0.5).primitives.some(p => p.id.includes("usb-blank")));
+    const assembly = rackAssemblyPlan(planRack({ counts: { rpi4b: 4 } }), ids);
+    assert.ok(!assembly.primitives.some(p => p.id.includes("usb-blank")));
   });
 });
 

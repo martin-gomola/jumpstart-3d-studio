@@ -17,7 +17,7 @@ const trayPart = part => part.file?.startsWith("Tray-") || part.name?.toLowerCas
 // The parts in the panel's groups. Each row: ref (the copied id), name, qty, note, optional, and what
 // to build (kind plus the plan entry it comes from).
 export function rackPartGroups(plan) {
-  const corner = part => ({ ref: part.id, name: part.name, qty: part.qty, note: part.note, optional: !!part.optional, kind: "corner", part });
+  const corner = part => ({ ref: part.id, name: part.name, qty: part.qty, note: part.note, optional: !!part.optional, kind: "corner", part, ...(part.version ? { version: part.version } : {}) });
   return [
     { title: "Structure", rows: plan.corners.filter(structure).map(corner) },
     { title: "Trays", rows: [
@@ -105,5 +105,5 @@ export function rackPartPlan(row, ids, { clearance, vents, magnet }) {
     : part.strip ? cornerStripPrintPlan(part.units) : part.panel ? panelPlan(ids, { vents, magnet })
     : part.chamfer ? chamferedPlan(part.file, ids, part.units, part.blanks ? { blanks: part.blanks } : {}) : part.column ? columnPrintPlan(`${part.file}.step`, ids, { magnet })
     : bevelledPlan(part.file, ids, { accent: part.accent, feet: part.feet, fan: part.fan });
-  return { ...plan, name: rackPrintName(row.ref) };
+  return { ...plan, name: rackPartTitle(row, row.ref) };
 }
