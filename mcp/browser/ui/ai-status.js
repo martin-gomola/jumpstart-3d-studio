@@ -170,12 +170,15 @@ export function initAiSetupPanel() {
   const close = () => { if (!panel.hidden) setOpen(false); };
   const modeButtons = [...document.querySelectorAll('.modeswitch button[aria-pressed]')];
   const leaveWorkspace = () => { if (!panel.hidden) setOpen(false, { restoreFocus: false }); };
-  const onKeyDown = (event) => {
-    if (event.key !== "Escape" || panel.hidden || event.target.closest?.(".notes-panel")) return;
+  // Escape closes Studio unless something inside it consumed the key first (defaultPrevented).
+  const closeOnEscape = (event) => {
+    if (event.key !== "Escape" || event.defaultPrevented || panel.hidden || event.target.closest?.(".notes-panel")) return false;
     event.preventDefault();
-    event.stopImmediatePropagation();
     setOpen(false, { dismissTooltip: true });
+    return true;
   };
+  // Outside Studio (the trigger, the top bar) Escape closes it before editor shortcuts see the key.
+  const onKeyDown = (event) => { if (!panel.contains(event.target) && closeOnEscape(event)) event.stopImmediatePropagation(); };
   const chooseClient = event => {
     const choice = event.target.closest("[data-client-choice]");
     if (!choice) return;
@@ -197,7 +200,12 @@ export function initAiSetupPanel() {
       if (copyStatus && !button.closest("[data-ai-client]")?.hidden) copyStatus.textContent = "Select the setup text to copy it.";
     }
   };
-  const isolateWorkspaceKeys = event => { if (!((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s")) event.stopPropagation(); };
+  // Inside Studio, Escape is handled in the bubble phase, after Studio's own handlers (a picked
+  // part, a preview) had the chance to consume it with preventDefault.
+  const isolateWorkspaceKeys = event => {
+    if (event.key === "Escape") closeOnEscape(event);
+    if (!((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s")) event.stopPropagation();
+  };
   panel.addEventListener("keydown", isolateWorkspaceKeys);
   trigger.addEventListener("click", toggle);
   modeButtons.forEach(button => button.addEventListener("click", leaveWorkspace));

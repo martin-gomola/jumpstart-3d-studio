@@ -10,7 +10,7 @@
 .ai-setup-panel button[aria-selected="true"], .gp-form button[aria-selected="true"], .ai-setup-panel button[aria-pressed="true"], .gp-form button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
 .ai-setup-panel button:active, .gp-form button:active { transform: none; }
 @media (hover: hover) {
-  .ai-setup-panel button:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not(.ai-template-primary):not(.drawer-bin):hover { background: var(--panel-2); border-color: var(--ink-2); }
+  .ai-setup-panel button:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not(.ai-template-primary):not(.drawer-bin):not(.rm-primary):hover { background: var(--panel-2); border-color: var(--ink-2); }
   .ai-setup-panel summary:hover { background: var(--panel-2); border-color: var(--ink-3); }
   .ai-setup-panel .ai-template-primary:not(:disabled):hover { background: var(--accent-2); }
 }
@@ -153,7 +153,7 @@
 #ai-connection-panel #ai-geometry-context:empty { display: none; }
 #ai-connection-panel .ai-setup-copy-status:empty { position: absolute; min-block-size: 0; }
 .ai-tool-catalog { min-inline-size: 0; }
-.ai-tool-catalog summary { inline-size: fit-content; color: var(--ink); cursor: pointer; font-weight: 600; }
+.ai-tool-catalog summary { box-sizing: border-box; inline-size: 100%; color: var(--ink); cursor: pointer; font-weight: 600; }
 .ai-tool-catalog summary span { color: var(--ink-2); font-weight: 400; }
 .ai-tool-catalog-note { margin: 8px 0 24px; color: var(--ink-2); font-size: 12px; line-height: 1.45; }
 .ai-tool-catalog-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 24px; }
@@ -390,11 +390,13 @@
   .drawer-stage .bin-model, .drawer-stage .ai-preview-content { grid-template-rows: minmax(0,1fr); }
   .drawer-stage :is(.ai-preview-content, .ai-preview-viewer, .ai-preview-canvas) { min-block-size: 0; }
   .printer-settings .drawer-work-area { grid-template-columns: minmax(0,1fr) minmax(20rem, 25%); }
-  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace) .drawer-work-area[data-sidebar-open="false"] {
+  :is(.ai-drawer-mode,.standalone-bin,.printer-settings,.rack-workspace,.components-workspace) .drawer-work-area[data-sidebar-open="false"] {
     grid-template-columns: minmax(0,1fr);
   }
   .drawer-work-area[data-sidebar-open="false"] > .drawer-sidebar { display: none; }
-  :is(.ai-drawer-mode,.standalone-bin,.rack-workspace) .drawer-work-area[data-sidebar-open="false"]:has(> .sidebar-rail) {
+  /* Outranks `.ai-setup-panel .rack-manager .rm-side { display: flex; }`, which kept a crushed sidebar. */
+  .ai-setup-panel .rack-manager .drawer-work-area[data-sidebar-open="false"] > .rm-side { display: none; }
+  :is(.ai-drawer-mode,.standalone-bin,.rack-workspace,.components-workspace) .drawer-work-area[data-sidebar-open="false"]:has(> .sidebar-rail) {
     grid-template-columns: minmax(0,1fr) var(--ai-status-railWidth);
   }
   .drawer-work-area[data-sidebar-open="false"] > .sidebar-rail {
@@ -593,13 +595,13 @@
 /* Mini rack parts manager: the Rack builder's look (design/minirack-mockup.html), scoped to this
    panel. The --rm-* colours and the drawing's colours follow the editor's theme through color-scheme. */
 .ai-setup-panel .rack-manager { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", var(--f-ui);
-  --rm-surface: light-dark(#fff, #1c1c1e); --rm-ink: light-dark(#1d1d1f, #f5f5f7); --rm-ink-2: light-dark(#5e5e63, #a1a1a6); --rm-ink-3: light-dark(#86868b, #8d8d92);
+  --rm-surface: light-dark(#fff, #1c1c1e); --rm-ink: light-dark(#1d1d1f, #f5f5f7); --rm-ink-2: light-dark(#5e5e63, #a1a1a6); --rm-ink-3: light-dark(#636368, #98989d);
   --rm-line: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.1)); --rm-fill: light-dark(rgba(118,118,128,.12), rgba(118,118,128,.24)); --rm-seg-on: #0071e3; --rm-seg-track: light-dark(#e3e3e8, #0b0b0c);
   --rm-stage-a: light-dark(#fff, #2c2c2e); --rm-stage-b: light-dark(#ececf0, #111113); --rm-shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px light-dark(rgba(0,0,0,.06), rgba(0,0,0,.5));
   --blue: light-dark(#0071e3, #0a84ff); --green: light-dark(#34c759, #30d158); --edge: light-dark(rgba(0,0,0,.22), rgba(0,0,0,.5));
   --cavity: light-dark(#2a2e33, #0b0d0f); --metal: light-dark(#d9dde2, #c2c7cd); --device: light-dark(#ededf0, #dcdce1); color: var(--rm-ink); }
 :root[data-ui="dark"] .rack-manager { color-scheme: dark; }
-.ai-setup-panel .rack-manager .rm-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
+.ai-setup-panel .rack-manager .rm-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 2px 12px; }
 .ai-setup-panel .rack-manager .rm-title { display: flex; flex-direction: column; min-width: 0; }
 .ai-setup-panel .rack-manager .rm-title b { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 .ai-setup-panel .rack-manager .rm-title span { font-size: 12px; color: var(--rm-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -650,7 +652,7 @@
 :root:not([data-ui="contrast"]) .ai-setup-panel {
   color-scheme: light;
   --paper: light-dark(#f5f5f7, #000); --panel: light-dark(#fff, #1c1c1e); --panel-2: light-dark(#f5f5f7, #000);
-  --ink: light-dark(#1d1d1f, #f5f5f7); --ink-2: light-dark(#5e5e63, #a1a1a6); --ink-3: light-dark(#86868b, #8d8d92);
+  --ink: light-dark(#1d1d1f, #f5f5f7); --ink-2: light-dark(#5e5e63, #a1a1a6); --ink-3: light-dark(#636368, #98989d);
   --line: light-dark(rgba(0,0,0,.08), rgba(255,255,255,.1)); --line-2: light-dark(rgba(0,0,0,.05), rgba(255,255,255,.06));
   --accent: light-dark(#0071e3, #0a84ff); --accent-2: light-dark(#0077ed, #409cff); --accent-soft: light-dark(rgba(0,113,227,.08), rgba(10,132,255,.18));
   --on-accent: #fff; --focus: var(--accent); --hover-line: var(--accent); --shadow: light-dark(rgba(0,0,0,.06), rgba(0,0,0,.5));
@@ -697,8 +699,10 @@
 .ai-setup-panel .rack-manager .rm-part .rack-part-id code { font-size: 11px; }
 .ai-setup-panel .rack-manager .rm-side .drawer-readout { display: none; }
 .ai-setup-panel .rack-manager .rm-part-open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ai-setup-panel .rack-manager .rm-title { flex: 1; }
-.ai-setup-panel .rack-manager .rm-bar .rm-actions { flex: none; flex-wrap: nowrap; }
+/* The bar wraps: in a narrow or Notes-docked workspace the actions move under the title and wrap
+   among themselves, instead of running past the edge. */
+.ai-setup-panel .rack-manager .rm-title { flex: 1 1 12rem; min-width: 0; }
+.ai-setup-panel .rack-manager .rm-bar .rm-actions { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
 
 /* Checkboxes (DESIGN.md): 18 px, 5 px corners, a fine outline; checked fills blue with a white tick. */
 :root:not([data-ui="contrast"]) .ai-setup-panel input[type="checkbox"] {
@@ -738,7 +742,8 @@
 @media (hover: hover) { .ai-setup-panel .rack-manager .rm-overview .pick:hover { fill: rgba(0,113,227,.12); } }
 .ai-setup-panel .rack-manager .rm-overview .picked { pointer-events: none; }
 .ai-setup-panel .rack-manager .rm-sides button { flex: none; padding: 5px 12px; font-size: 12px; }
-.ai-setup-panel .rack-manager .rm-stage { position: relative; }
+.ai-setup-panel .rack-manager .rm-stage { position: relative; overflow: hidden; }
+.ai-setup-panel .rack-manager :is(.rm-sides, .rm-pilot-views) { flex-wrap: wrap; max-inline-size: calc(100% - 28px); }
 .ai-setup-panel .rack-manager .rm-back { position: absolute; top: 14px; left: 14px; z-index: 1; }
 .ai-setup-panel .rack-manager .rm-toast { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 12px;
   max-width: calc(100% - 32px); padding: 6px 6px 6px 16px; border-radius: var(--radius-pill); background: var(--rm-surface); box-shadow: var(--rm-shadow); font-size: 13px; color: var(--rm-ink); }
@@ -750,10 +755,12 @@
 .ai-setup-panel .rack-manager .rm-variant .rm-seg button { padding-inline: 8px; white-space: nowrap; }
 .ai-setup-panel .rack-manager .rm-variant > small { font-size: 12px; color: var(--rm-ink-3); }
 .ai-setup-panel .rack-manager .rm-inspect-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
-.ai-setup-panel .rack-manager .rm-pilot-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 58px 14px 14px; gap: 10px; }
+.ai-setup-panel .rack-manager .rm-pilot-preview { display: flex; flex-direction: column; flex: 1; min-height: 0; box-sizing: border-box; padding: 58px 14px 14px; gap: 10px; }
 .ai-setup-panel .rack-manager .rm-pilot-preview .ai-preview-content { flex: 1; min-height: 0; }
 .ai-setup-panel .rack-manager .rm-pilot-views { align-self: flex-start; flex-wrap: wrap; }
 .ai-setup-panel .rack-manager .rm-tray-section { display: grid; flex: 1; place-items: center; margin: 0; min-height: 160px; }
+/* The Undo note sits at the stage's foot; the section keeps that strip free for Open in Notes. */
+.ai-setup-panel .rack-manager .rm-stage:has(> .rm-toast) .rm-tray-section { padding-block-end: 56px; }
 .ai-setup-panel .rack-manager .rm-tray-section svg { width: min(94%, 680px); max-height: 80%; color: var(--blue); }
 .ai-setup-panel .rack-manager .rm-tray-section path { fill: none; stroke: currentColor; vector-effect: non-scaling-stroke; }
 .ai-setup-panel .rack-manager .rm-tray-section figcaption { color: var(--rm-ink-2); font-size: 13px; }
@@ -853,3 +860,54 @@
 :root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-side > #rack-selection[data-details-open="false"] { position: sticky; top: 0; z-index: 1; }
 /* The sidebar's top padding stays page-coloured above the pinned card, so no list row shows through. */
 :root:not([data-ui="contrast"]) .ai-setup-panel .rack-manager .rm-side > #rack-selection[data-details-open="false"]::before { content: ""; position: absolute; inset: -24px 0 auto; block-size: 24px; background: var(--paper); pointer-events: none; }
+
+/* Part categories: one Builder state. Pills on the soft fill; the open category fills like a
+   selected segment. The count beside each title is visual (aria-hidden), the name stays the title. */
+.ai-setup-panel .rack-manager .rm-part-categories { display: flex; flex-wrap: wrap; gap: 4px; padding-block-end: 8px; }
+.ai-setup-panel .rack-manager .rm-part-categories .rm-btn { display: inline-flex; align-items: center; gap: 6px; padding-inline: 12px; border: 0; background: var(--rm-fill); color: var(--rm-ink); box-shadow: none; }
+:root .ai-setup-panel .rack-manager .rm-part-categories .rm-btn[aria-pressed="true"] { background: var(--rm-seg-on); color: #fff; box-shadow: none; }
+.ai-setup-panel .rack-manager .rm-cat-count { color: var(--rm-ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.ai-setup-panel .rack-manager .rm-btn[aria-pressed="true"] .rm-cat-count { color: inherit; }
+
+/* Narrow workspace: the 3D preview fills the stage and its view controls stay inside it. */
+@container drawer-workspace (width < 52rem) {
+  .ai-setup-panel .rack-manager .drawer-work-area > .rm-stage { block-size: clamp(13rem, 36dvh, 18rem); }
+  .ai-setup-panel .rack-manager .rm-stage > .ai-preview-content { block-size: 100%; min-block-size: 0; overflow: hidden; }
+  .ai-setup-panel .rack-manager .rm-stage > .rm-pilot-preview { block-size: 100%; min-block-size: 0; overflow-y: auto; }
+  .ai-setup-panel .rack-manager .rm-stage .ai-preview-content { display: grid; grid-template-rows: minmax(0, 1fr); min-block-size: 0; }
+  /* The canvas takes what the view controls and hint rows leave. */
+  .ai-setup-panel .rack-manager .rm-stage .ai-preview-viewer { display: grid; grid-template-rows: minmax(0, 1fr); grid-auto-rows: auto; block-size: 100%; min-block-size: 0; }
+  .ai-setup-panel .rack-manager .rm-stage .ai-preview-canvas { block-size: 100%; min-block-size: 0; }
+}
+
+/* High contrast (DESIGN.md): Mini rack gets the Studio contrast roles explicitly, black grounds,
+   white ink and 1 px borders, yellow for the primary and selected states, cyan focus. */
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager {
+  color-scheme: dark;
+  --rm-surface: #000; --rm-ink: #fff; --rm-ink-2: #fff; --rm-ink-3: #fff; --rm-line: #fff; --rm-fill: #000;
+  --rm-seg-on: #ffdf57; --rm-seg-track: #000; --rm-stage-a: #000; --rm-stage-b: #000; --rm-shadow: none; --blue: #ffdf57;
+  background: #000; color: #fff;
+}
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager :is(.rm-stage, .rm-card, .rm-toast, .rm-seg) { background: #000; color: #fff; border: 1px solid #fff; box-shadow: none; }
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager :is(.rm-btn, .rack-part-id, .sidebar-toggle) { border: 1px solid #fff; background: #000; color: #fff; box-shadow: none; }
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager :is(.rm-btn.rm-primary, .rm-btn[aria-pressed="true"], .rm-seg button[aria-pressed="true"]),
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager .rm-part-categories .rm-btn[aria-pressed="true"] { border-color: #ffdf57; background: #ffdf57; color: #000; box-shadow: none; }
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager :is(.rm-note, .rm-warn, .rm-plated, .rm-chip, .rm-part-open span) { color: #fff; }
+@media (hover: hover) { :root[data-ui="contrast"] .ai-setup-panel .rack-manager button.rm-btn.rm-primary:not(:disabled):hover { border-color: #fff; background: #fff; color: #000; } }
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager .rm-chip { background: #000; border: 1px solid #fff; }
+:root[data-ui="contrast"] .ai-setup-panel .rack-manager :is(button, [tabindex], input):focus-visible { outline: 2px solid #35e7ff; outline-offset: 2px; }
+
+/* A rail section without a heading pictogram shows its first letter. */
+.sidebar-rail-letter { font-weight: 600; font-size: 13px; line-height: 1; }
+
+/* Components with settings hidden: reserve its own row at the foot of the stage so status and Retry never cover 3D controls. */
+.components-workspace .bin-stage:has(> .components-collapsed-feedback:has(> :not(:empty))) { grid-template-rows: minmax(0, 1fr) auto; }
+.components-workspace .components-collapsed-feedback {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ai-status-gap) var(--ai-status-panelGap);
+  margin: 0 var(--ai-status-gap) var(--ai-status-gap);
+  padding: var(--ai-status-gap) var(--ai-status-panelGap); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
+}
+.components-workspace .components-collapsed-feedback:not(:has(> :not(:empty))) { display: none; }
+
+/* Printer & settings with the printer area off: say what turning it on does. */
+.printer-stage .printer-empty-note { justify-self: center; max-inline-size: 32rem; margin: 0 auto; color: var(--ink-2); font-size: 13px; line-height: 1.45; text-align: center; }

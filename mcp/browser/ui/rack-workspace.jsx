@@ -88,7 +88,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const load = input => {
     const next = readRackRecipe(input);
     if (!next) return false;
-    setSettings(next); setClearance(String(Math.round(next.clearance * 2 * 1000) / 1000)); setMaterial(next.material); setPreview(null);
+    setSettings(next); setClearance(String(Math.round(next.clearance * 2 * 1000) / 1000)); setMaterial(next.material); dismissPreview();
     return true;
   };
   // The panel follows the rack the document holds: when that recipe changes (another design, an
@@ -136,16 +136,18 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const edited = saved?.parts.filter(part => part.status === "detached")
     .map(part => ({ ...part, name: doc.bodies.find(body => body.id === part.bodyId)?.name ?? part.bodyId })) ?? [];
   const [reset, setReset] = useState([]);
-  const toggleReset = bodyId => { setPreview(null); setReset(list => list.includes(bodyId) ? list.filter(id => id !== bodyId) : [...list, bodyId]); };
+  const toggleReset = bodyId => { dismissPreview(); setReset(list => list.includes(bodyId) ? list.filter(id => id !== bodyId) : [...list, bodyId]); };
   const rackKey = JSON.stringify(recipe);
   const grams = clearanceValid && filament?.rackKey === rackKey ? filament.grams : 0;
   const densityMaterial = material === "petg" ? "PETG" : "PLA";
   const error = plan.errors[0] || "";
-  const change = fn => { fn(); setPreview(null); setStatus({ text: "", error: false }); };
+  // Picks can come faster than a preview builds: only the latest shown preview reaches the stage,
+  // and one dismissed before it resolves never does.
+  const previewSeq = useRef(0);
+  const dismissPreview = () => { previewSeq.current++; setPreview(null); };
+  const change = fn => { fn(); dismissPreview(); setStatus({ text: "", error: false }); };
   // One part alone, built the way MCP builds it for an agent (rack-parts.js), checked to be one piece.
   // replace rebuilds bodies already on the plate in one undoable edit; show:false keeps the stage as it is.
-  // Picks can come faster than a part builds: only the latest shown preview reaches the stage.
-  const previewSeq = useRef(0);
   async function previewPart(row, { use = settings, replace = [], show = true } = {}) {
     if (row.fits && !clearanceValid) return null;
     const seq = show ? ++previewSeq.current : 0;
@@ -168,11 +170,12 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       if (show && seq !== previewSeq.current) return null;
       if (show) { setPreview(shown); setStatus({ text: row.optional ? "Preview ready." : `Preview ready. Print ${row.qty}.`, error: false }); }
       return shown;
-    } catch (failure) { setStatus({ text: failure.message, error: true }); return null; }
+    } catch (failure) { if (!show || seq === previewSeq.current) setStatus({ text: failure.message, error: true }); return null; }
     finally { setBusy(false); }
   }
   async function previewRack() {
     if (busy || error || !clearanceValid) return;
+    const seq = ++previewSeq.current;
     setBusy(true); setPreview(null); setStatus({ text: "", error: false });
     try {
       const files = assemblyFiles(plan), importAssets = await Promise.all(files.map(partAsset));
@@ -182,6 +185,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         recipe: saved ? { id: saved.id, builder: "rack", recipe, reset: reset.filter(id => edited.some(part => part.bodyId === id)) } : { builder: "rack", recipe } });
       if (!result.valid) throw new Error(result.errors.map(entry => entry.error).join(". "));
       const shownRack = { id: "rack", previewId: result.previewId, rebuild: result.rebuild };
+      if (seq !== previewSeq.current) return null;
       setPreview(shownRack);
       const printed = result.bodies.filter(body => body.volume != null && !/size dummy/.test(body.name));
       setFilament({ rackKey, grams: estimatePrint(printed, { material: densityMaterial }).grams });
@@ -194,7 +198,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         ? `Update preview: ${parts} parts from the planner${rebuild.kept ? `, ${rebuild.kept} edited in CAD kept${rebuild.removed ? ` (${rebuild.removed} no longer in the recipe)` : ""}` : ""}. Colours follow the Rack builder.${version}`
         : `Rack preview: ${parts} parts${shown ? ` + ${shown} device models` : ""}.` });
       return shownRack;
-    } catch (failure) { setStatus({ text: failure.message, error: true }); return null; }
+    } catch (failure) { if (seq === previewSeq.current) setStatus({ text: failure.message, error: true }); return null; }
     finally { setBusy(false); }
   }
   // Puts a preview on the plate. The user's click is the explicit apply; Undo takes it back.
@@ -257,7 +261,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     const before = settings, nextRows = rackPartRows(planRack({ ...next, printArea: savedPrintArea(globalThis.localStorage) }));
     const stale = rows.filter(old => plated.has(old.ref)).map(old => [old, nextRows.find(entry => entry.ref === old.ref)])
       .filter(([old, now]) => now && buildKey(old, before) !== buildKey(now, next));
-    setSettings(next); setPreview(null);
+    setSettings(next); dismissPreview();
+    const seq = previewSeq.current;
     let steps = 0;
     for (const [, now] of stale) {
       const shown = await previewPart(now, { use: next, replace: plated.get(now.ref), show: false });
@@ -265,8 +270,8 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       steps++;
     }
     remember(steps ? `${variant} changed; ${steps === 1 ? `${rackPartTitle(stale[0][1])} rebuilt` : `${steps} parts rebuilt`} on the plate.` : `${variant} changed.`, steps, before);
-    // The part on the stage is shown again as it now builds.
-    const shownRow = showing && nextRows.find(entry => entry.ref === follow);
+    // The part on the stage is shown again as it now builds, unless dismissed mid-rebuild.
+    const shownRow = showing && seq === previewSeq.current && nextRows.find(entry => entry.ref === follow);
     if (shownRow) await previewPart(shownRow, { use: next });
   }
   // The variants a part has, as segmented choices. scope says which other parts follow the same choice.
@@ -310,13 +315,22 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
     if (group) setPartCategory(group.title);
   }
   const select = row => {
-    pickPart(row?.ref ?? null); setPreview(null);
+    pickPart(row?.ref ?? null); dismissPreview();
     if (!row) return;
     if (!pickable.includes(row.ref)) { const other = sides.find(kind => partsOn(kind).includes(row.ref)); if (other) setSide(other); }
     previewPart(row);
   };
+  // Escape anywhere in the panel clears a pick or preview first, and keyboard focus returns to the
+  // drawing; with nothing to clear it bubbles on and closes Studio.
+  const overviewRef = useRef(null), restoreOverview = useRef(false);
+  useEffect(() => { if (restoreOverview.current) { restoreOverview.current = false; overviewRef.current?.focus(); } });
+  function rackEscape(event) {
+    if (event.key !== "Escape" || event.defaultPrevented || !(picked || preview)) return;
+    event.preventDefault();
+    restoreOverview.current = true;
+    select(null);
+  }
   function stageKey(event) {
-    if (event.key === "Escape") { select(null); return; }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       const i = pickable.indexOf(picked), next = event.key === "ArrowDown" ? Math.min(pickable.length - 1, i + 1) : Math.max(0, i - 1);
@@ -336,8 +350,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
   const primaryLabel = saved ? "Update rack on plate" : "Add rack to plate";
   const primary = () => preview?.id === "rack" ? addRackToPlate(preview) : addRack();
   const blocked = row => busy || (row.fits && !clearanceValid);
-  return <form className="ai-template-form rack-workspace rack-manager gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack parts" noValidate onSubmit={event => event.preventDefault()}
-    style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
+  return <form className="ai-template-form rack-workspace rack-manager gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Mini rack parts" noValidate onSubmit={event => event.preventDefault()} onKeyDown={rackEscape}    style={{ "--print": colors.body, "--print-2": `color-mix(in srgb, ${colors.body} 86%, black)`, "--strip": colors.strip, "--pattern": colors.pattern }}>
     <div className="rm-bar">
       <div className="rm-title"><b>Microlab 2</b><span>{error ? error : `${plan.height}U · ${plan.size.width} × ${plan.size.depth} × ${Math.round(plan.size.height)} mm · ${shelves.filter(e => e.kind !== "free").map(e => e.name).join(", ")}`}</span></div>
       <div className="rm-actions">
@@ -353,12 +366,12 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
       <div className="bin-stage drawer-stage rm-stage" role="region" aria-label="Rack">
         {busy && !preview && <PreviewProgress />}
         {preview ? <>
-          <button type="button" className="rm-btn rm-back" onClick={() => setPreview(null)}>Back to rack</button>
+          <button type="button" className="rm-btn rm-back" onClick={dismissPreview}>Back to rack</button>
           <TrayPreview key={preview.previewId} preview={preview} createPreviewView={createPreviewView} openSectionNotes={openSectionNotes} />
         </> : <div className="rm-empty">
           {sides.length > 1 && <div className="rm-seg rm-sides" role="group" aria-label="Side">
             {sides.map(id => <button key={id} type="button" className="rm-seg-btn" aria-pressed={String(shownSide === id)} onClick={() => setSide(id)}>{id[0].toUpperCase() + id.slice(1)}</button>)}</div>}
-          {drawing && <div className="rm-overview" tabIndex={0} role="group" aria-label={`Rack ${shownSide}. Click a part to select it; arrow keys move, Delete removes it from the plate.`}
+          {drawing && <div ref={overviewRef} className="rm-overview" tabIndex={0} role="group" aria-label={`Rack ${shownSide}. Click a part to select it; arrow keys move, Delete removes it from the plate.`}
             aria-describedby="rack-selection" onKeyDown={stageKey}
             onClick={event => { const ref = event.target.closest?.("[data-part]")?.dataset.part; select(ref ? rows.find(row => row.ref === ref) : null); }}
             dangerouslySetInnerHTML={{ __html: drawing.flat(shownSide) }} />}
@@ -375,7 +388,7 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
                 <h2>{rackPartTitle(pickedRow)}</h2>
                 <span className={onPlate(pickedRow) ? "rm-chip rm-on" : "rm-chip"}>{onPlate(pickedRow) ? "On the plate" : "Not on the plate"}</span>
               </div>
-              <button type="button" className="rm-options-toggle" aria-expanded={optionsOpen} aria-controls="rack-options" onClick={() => setOptionsOpen(open => !open)}>
+              <button type="button" className="rm-btn rm-options-toggle" aria-expanded={optionsOpen} aria-controls="rack-options" onClick={() => setOptionsOpen(open => !open)}>
                 {optionsOpen ? "Hide details" : "Details"}
               </button>
             </div>
@@ -413,8 +426,12 @@ export function RackWorkspace({ hidden, request, getRevision, getDocument, subsc
         {!error && <section className="rm-card" aria-label="Parts">
           <h2>Parts <small>{plated.size} of {rows.length} on the plate</small></h2>
           <div className="rm-part-categories" role="group" aria-label="Part category">
-            {groups.map(group => <button key={group.title} type="button" className="rm-btn" aria-controls="rack-category-parts"
-              aria-pressed={activeGroup === group} onClick={() => setPartCategory(group.title)}>{group.title}</button>)}
+            {groups.map(group => {
+              // The count is visual only, so the button's name stays the category title.
+              const on = group.rows.filter(onPlate).length, count = on ? `${on}/${group.rows.length}` : String(group.rows.length);
+              return <button key={group.title} type="button" className="rm-btn" aria-controls="rack-category-parts"
+                aria-pressed={activeGroup === group} onClick={() => setPartCategory(group.title)}>{group.title}<span className="rm-cat-count" aria-hidden="true">{count}</span></button>;
+            })}
           </div>
           {activeGroup && <ul id="rack-category-parts" className="rm-parts" aria-label={activeGroup.title}>
             {activeGroup.rows.map(row => <li key={row.ref} className="rm-part" data-selected={String(picked === row.ref)}>

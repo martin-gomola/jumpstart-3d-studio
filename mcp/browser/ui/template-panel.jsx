@@ -90,7 +90,7 @@ function Workspace({ root, drawer, createPreviewView, view, binServices, openSec
     root.scrollTop = 0;
   };
   useEffect(() => { view.choose = choose; view.activate = setActive; });
-  return <section className="ai-generator" aria-label="Maker templates" data-workflows-open={workflowsOpen}>
+  return <section className="ai-generator" aria-label="Maker templates" data-workflows-open={workflowsOpen} data-mode={mode}>
     <aside className="maker-workflow-sidebar" aria-label="Create navigation">
       <button type="button" className="maker-workflow-toggle ai-with-pictogram"
         aria-label={workflowsOpen ? "Collapse workflows" : "Expand workflows"}
@@ -160,6 +160,7 @@ function PrinterSettings({ drawer, hidden }) {
     <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
       <section className="bin-stage printer-stage" aria-label="Print area preview">
         {area && <DimensionGuide title="Print area" kind="printer" {...area} />}
+        {!enabled && <p className="printer-empty-note">Turn on Use printer area or pick a nozzle preset, then Save settings. Studio then checks that each part fits the bed and sizes baseplate tiles to it.</p>}
         <dl className="printer-readout">
           <div><dt>Usable area</dt><dd>{area ? size(area.width - 2 * area.edgeMargin, area.depth - 2 * area.edgeMargin, area.height) : enabled ? "Unavailable" : "Printer area off"}</dd></div>
           <div><dt>Baseplate tile</dt><dd>{tile ? `${tile.columns} × ${tile.rows} cells` : "Unavailable"}</dd></div>

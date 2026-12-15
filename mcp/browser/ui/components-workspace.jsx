@@ -3,7 +3,7 @@ import { FAN_ADAPTER_PRESETS, HOSE_DIAMETER, planFanAdapter } from "../../shared
 import { defaultVentilationValues, planVentilationComponent, VENTILATION_COMPONENTS } from "../../shared/ventilation-components.js";
 import { checkPrintFit } from "../../shared/print-area.js";
 import { numberValid } from "./field-text.js";
-import { Labelled, LivePreview, NumberField, PreviewProgress } from "./controls.jsx";
+import { Labelled, LivePreview, NumberField, PreviewProgress, SidebarRail, SidebarToggle } from "./controls.jsx";
 
 const FAN = { id: "fan-adapter", name: "Fan adapter", fields: [] };
 const COMPONENTS = [FAN, ...VENTILATION_COMPONENTS];
@@ -16,6 +16,7 @@ export function ComponentsWorkspace({ active, hidden, printArea, request, subscr
   const document = useSyncExternalStore(subscribe, getDocument);
   const [view, setView] = useState("dimensions"), [result, setResult] = useState(null);
   const [applying, setApplying] = useState(false), [notice, setNotice] = useState(null), [retry, setRetry] = useState(0);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const lock = useRef(false), camera = useRef({});
   const adapter = selected === FAN.id && numberValid(values.hose, HOSE_DIAMETER)
     ? planFanAdapter(values.size, Number(values.hose)) : null;
@@ -61,10 +62,11 @@ export function ComponentsWorkspace({ active, hidden, printArea, request, subscr
   function update(name, value) { setValues(current => ({ ...current, [name]: value })); setNotice(null); }
   async function add() {
     if (!active || !current?.preview || fitError || lock.current || document !== getDocument()) return;
-    lock.current = true; setApplying(true);
+    lock.current = true; setApplying(true); setNotice(null);
     try {
       await request("apply_model", { previewId: current.preview.previewId });
-      setNotice({ document: getDocument(), key });
+      // A fresh preview builds for the next copy; the notice stays until an input changes or Add runs again.
+      setNotice({ document: getDocument(), key }); setResult(null);
     } catch (error) { setResult({ ...current, preview: null, error: error.message }); }
     finally { lock.current = false; setApplying(false); }
   }
@@ -73,7 +75,16 @@ export function ComponentsWorkspace({ active, hidden, printArea, request, subscr
   const error = !plan ? partState.error || "Choose a supported fan size and enter a hose diameter from 25 to 160 mm." : current?.error || fitError;
   const added = notice?.document === document && notice.key === key;
   const status = applying ? "Adding component…" : error || (added ? "Component added. Undo removes it." : building ? "Checking CAD geometry…" : "");
-  const sizeText = current?.dimensions?.map(value => `${Number(value.toFixed(1))} mm`).join(" × ") || "Waiting for valid dimensions";
+  const sizeText = current?.dimensions?.map(value => `${Number(value.toFixed(1))} mm`).join(" × ")
+    || (!plan ? "Enter valid dimensions" : current?.error ? "Size unavailable" : "Calculating overall size…");
+  // The fan adapter has no field list; its readout shows the two choices it is built from.
+  const readout = selected === FAN.id ? [["Square fan size", `${values.size} mm`], ["Hose inside diameter", `${values.hose} mm`]]
+    : currentDef.fields.map(field => [field.label, `${values[field.id]} ${field.unit}`]);
+  // One status at a time: in the sidebar, or on the stage while the sidebar is hidden.
+  const feedback = place => <div className={`${place} bin-feedback`}>
+    <p id="component-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>{status}</p>
+    {current?.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
+  </div>;
 
   return <section className="ai-template-form components-workspace gridfinity-workbench single-stage-workbench" hidden={hidden} aria-label="Components">
     <div className="bin-toolbar">
@@ -82,22 +93,25 @@ export function ComponentsWorkspace({ active, hidden, printArea, request, subscr
         <button type="button" aria-pressed={view === "3d"} onClick={() => setView("3d")}>3D</button>
       </div>
       <div className="bin-toolbar-end">
-        <button type="button" className="ai-template-primary ai-with-pictogram" onClick={add} disabled={!current?.preview || !!fitError || applying || added}><Labelled icon="add">Add component to document</Labelled></button>
+        <button type="button" className="ai-template-primary ai-with-pictogram" onClick={add} disabled={!current?.preview || !!fitError || applying}><Labelled icon="add">Add component to document</Labelled></button>
+        <SidebarToggle open={sidebarOpen} controls="components-settings-sidebar" onToggle={() => setSidebarOpen(open => !open)} />
       </div>
     </div>
-    <div className="drawer-work-area">
+    <div className="drawer-work-area" data-sidebar-open={String(sidebarOpen)}>
       <div className="bin-stage drawer-stage" role="region" aria-label="Component preview">
         {view === "dimensions" && <div className="component-dimensions">
           <h4>{currentDef.name}</h4>
           <p>Overall size</p><strong>{sizeText}</strong>
-          <dl>{currentDef.fields.map(field => <div key={field.id}><dt>{field.label}</dt><dd>{values[field.id]} {field.unit}</dd></div>)}</dl>
+          <dl>{readout.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         </div>}
         {view === "3d" && <div className="bin-model">
           {building && <PreviewProgress />}
           {active && current?.preview && <LivePreview preview={current.preview} camera={camera.current} createPreviewView={createPreviewView} />}
         </div>}
+        {!sidebarOpen && feedback("components-collapsed-feedback")}
       </div>
-      <aside className="drawer-sidebar" aria-label="Component settings">
+      <aside id="components-settings-sidebar" className="drawer-sidebar" aria-label="Component settings">
+        {sidebarOpen && feedback("drawer-readout")}
         <div className="drawer-section component-picker" aria-label="Choose component">
           <div className="component-picker-heading"><h4>Component</h4><button type="button" onClick={() => setChooserOpen(open => !open)} aria-expanded={chooserOpen}>{chooserOpen ? "Hide list" : "Change"}</button></div>
           <p className="component-selected">{currentDef.name}</p>
@@ -124,9 +138,8 @@ export function ComponentsWorkspace({ active, hidden, printArea, request, subscr
             onText={value => update(field.id, value)} disabled={applying} />)}
           {currentDef.printNote && <p className="ai-template-note">{currentDef.printNote}</p>}
         </div>
-        <p id="component-status" className="ai-template-message" role="status" data-error={error ? "true" : undefined}>{status}</p>
-        {current?.error && <button type="button" onClick={() => setRetry(value => value + 1)}>Retry preview</button>}
       </aside>
+      <SidebarRail open={sidebarOpen} sidebar="components-settings-sidebar" onOpen={() => setSidebarOpen(true)} />
     </div>
   </section>;
 }

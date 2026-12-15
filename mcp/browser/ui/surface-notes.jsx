@@ -97,9 +97,9 @@ export function SurfaceNotes({ mesh, model, request }) {
     setKind("select");
     setMessage("");
   }
-  async function copyForAI() {
+  async function copyForAI(list = [selectedNote]) {
     try {
-      await navigator.clipboard.writeText(sectionNoteHandover({ model, section: SURFACE_NOTE_VIEW, notes: [selectedNote] }));
+      await navigator.clipboard.writeText(sectionNoteHandover({ model, section: SURFACE_NOTE_VIEW, notes: list }));
       setMessage("Copied for AI.");
     } catch { setMessage("Could not copy the note."); }
   }
@@ -123,18 +123,21 @@ export function SurfaceNotes({ mesh, model, request }) {
     };
   });
 
+  // The new mark's text sits in the saved marks sidebar, like the 2D inspector; with the sidebar
+  // closed it gets its own row under the toolbar, so it never covers the model.
+  const textField = (kind === "text" || kind === "arrow") && <label className="rm-section-text">{kind === "text" ? "Note text" : "What should change?"}
+    <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "Optional, e.g. round this corner"} onChange={event => setText(event.target.value)} />
+  </label>;
   return <div className="notes-preview-3d">
     <div className="notes-surface-toolbar">
       <div className="rm-seg" role="group" aria-label="3D annotation tools">
         {tools.map(([id, label]) => <button key={id} type="button" className="rm-seg-btn" aria-pressed={kind === id}
           onClick={() => { setKind(id); setMessage(""); }}>{label}</button>)}
       </div>
-      {(kind === "text" || kind === "arrow") && <label className="rm-section-text">{kind === "text" ? "Note text" : "What should change?"}
-        <input value={text} maxLength={SECTION_NOTE_MAX_TEXT} placeholder={kind === "text" ? "Describe this note" : "Optional, e.g. round this corner"} onChange={event => setText(event.target.value)} />
-      </label>}
       <div ref={controlsHost} className="notes-camera-controls" />
       <SidebarToggle open={sidebarOpen} controls="notes-saved-marks" label="saved marks" onToggle={() => setSidebarOpen(open => !open)} />
     </div>
+    {!sidebarOpen && textField && <div className="notes-surface-text-row">{textField}</div>}
     <div className="notes-surface-feedback">
       <p className="rm-note">{placing
         ? <>{kind === "move" ? "Click the new point on the surface." : "Click the surface to place the mark."} With keyboard, focus the preview and press Enter to use the crosshair.</>
@@ -165,11 +168,13 @@ export function SurfaceNotes({ mesh, model, request }) {
       </svg>, frame)}
       <aside id="notes-saved-marks" className="notes-saved-marks" aria-labelledby="notes-saved-marks-title" hidden={!sidebarOpen}>
         <h3 id="notes-saved-marks-title">Saved marks <span>{notes.length}</span></h3>
+        {sidebarOpen && textField}
         {notes.length === 0 && <p className="rm-note">{loading ? "Loading marks…" : "No saved marks yet."}</p>}
         <div role="group" aria-label="Saved marks" className="notes-mark-list">
           {notes.map(note => <button key={note.noteId} type="button" className="rm-btn" aria-pressed={note.noteId === selected}
             onClick={() => select(note)}>{note.kind === "arrow" ? `Arrow #${note.noteId}${note.text ? ` · ${note.text}` : ""}` : `#${note.noteId} ${note.text}`}</button>)}
         </div>
+        {notes.length > 0 && !selectedNote && <button type="button" className="rm-btn studio-primary" onClick={() => void copyForAI(notes)}>Copy all marks for AI</button>}
         {selectedNote && <div role="group" aria-label="Selected mark actions" className="notes-mark-actions">
           <button type="button" className="rm-btn" onClick={() => {
             const found = viewer.current?.focusPoint(selectedNote.localAnchor, selectedNote.viewAngle);

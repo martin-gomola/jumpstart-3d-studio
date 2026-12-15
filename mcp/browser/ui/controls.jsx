@@ -42,24 +42,34 @@ export function SidebarToggle({ open, controls, label = "settings", onToggle }) 
   </button>;
 }
 
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])';
+
 // A closed sidebar keeps one button per section, drawn with that section's own
 // heading pictogram, so the panel collapses to a rail rather than disappearing.
 export function SidebarRail({ open, sidebar, onOpen }) {
   const [sections, setSections] = useState([]);
   useLayoutEffect(() => {
     if (open) return;
-    const found = [...document.getElementById(sidebar)?.querySelectorAll(".drawer-section[aria-label]") ?? []]
+    const found = [...document.getElementById(sidebar)?.querySelectorAll(":is(.drawer-section, .rm-card)[aria-label]") ?? []]
       .map(section => ({ label: section.getAttribute("aria-label"), icon: section.querySelector(".drawer-section-header .ai-pictogram")?.innerHTML ?? "" }));
     setSections(current => JSON.stringify(current) === JSON.stringify(found) ? current : found);
   });
-  if (open) return null;
+  // An empty rail would hold a column for nothing; without one the stage takes the full width.
+  if (open || !sections.length) return null;
   const show = label => {
     flushSync(onOpen);
-    document.getElementById(sidebar)?.querySelector(`.drawer-section[aria-label="${CSS.escape(label)}"]`)?.scrollIntoView({ block: "start" });
+    const target = document.getElementById(sidebar)?.querySelector(`:is(.drawer-section, .rm-card)[aria-label="${CSS.escape(label)}"]`);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    // The rail button just unmounted; keyboard focus follows into the section, or the section itself.
+    const control = target.querySelector(FOCUSABLE);
+    if (control) control.focus();
+    else { if (!target.hasAttribute("tabindex")) target.tabIndex = -1; target.focus(); }
   };
   return <nav className="sidebar-rail" aria-label="Settings sections">
     {sections.map(({ label, icon }) => <button key={label} type="button" className="sidebar-rail-item" aria-controls={sidebar} title={label} aria-label={`Show ${label}`} onClick={() => show(label)}>
-      <span className="ai-pictogram" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
+      {icon ? <span className="ai-pictogram" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }} />
+        : <span className="sidebar-rail-letter" aria-hidden="true">{label[0]}</span>}
     </button>)}
   </nav>;
 }
