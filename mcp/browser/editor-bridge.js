@@ -1119,7 +1119,7 @@ export function initMcp(app) {
       }
       case "save_document": {
         assertIdle(); checkRevision(p.expectedRevision);
-        const result = app.projects.saveLocalMcp({ versioned: p.versioned === true });
+        const result = await app.projects.saveLocalMcp({ versioned: p.versioned === true });
         return { ...result, revision: currentRevision() };
       }
       case "export_project": {
@@ -1140,7 +1140,7 @@ export function initMcp(app) {
       }
       case "reopen_document": {
         assertIdle(); checkRevision(p.expectedRevision);
-        const result = app.projects.reopenLocalMcp(p.documentId);
+        const result = await app.projects.reopenLocalMcp(p.documentId);
         const deadline = Date.now() + BUILD_TIMEOUT_MS;
         while (readyBodies(app, store.doc.bodies.map((body) => body.id)).some((entry) => entry.pending) && Date.now() < deadline) await sleep(50);
         return { ...result, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision(), true) };
