@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PI_BLANK, PI_LAYOUTS, PI_ROOTS, chamferedPlan, lines, piLayout, piTrayRef, planRack, rackAssemblyPlan, readRackRecipe, setPiLayout } from "../shared/minirack.js";
+import { PI_BLANK, PI_HOLES, PI_LAYOUTS, PI_ROOTS, PI_USB_FRAME, chamferedPlan, printSide, lines, piLayout, piTrayRef, planRack, rackAssemblyPlan, readRackRecipe, setPiLayout } from "../shared/minirack.js";
 import { STARTING_POINTS, rackPartAt, rackPartFiles, rackPartPlan, rackPartRows } from "../browser/plans/rack-parts.js";
 import { rackDrawing, shelvesOf } from "../browser/ui/rack-builder-draw.js";
 
@@ -63,8 +63,52 @@ test("the dual Pi tray's face and fins get 45° root gussets of 1 mm on their fl
   });
   for (const id of ["pi-root-face", "pi-root-fin-1", "pi-root-fin-2", "pi-root-fin-3", "pi-root-fin-4"])
     assert.ok(plan.operations.some(op => op.type === "combine" && op.tool === id && op.operation === "join"), `${id} joined`);
+  // Face down the fins stand on the face: the same gusset up their face junction, floor to top.
+  PI_ROOTS.fins.forEach(([x, side], i) => {
+    const up = profile(`pi-root-fin-${i + 1}-face`);
+    assert.deepEqual(legs(up), [PI_ROOTS.leg + 0.2, PI_ROOTS.leg + 0.2]);
+    assert.equal(Math.sign(up[1][0] - x), side);
+    assert.ok(up[0][1] < PI_ROOTS.face && up[2][1] > PI_ROOTS.face, "on the face's inner side");
+    assert.ok(plan.features.find(f => f.id === `pi-root-fin-${i + 1}-face`).distance >= PI_ROOTS.top - PI_ROOTS.floor, "full height");
+    assert.ok(plan.operations.some(op => op.tool === `pi-root-fin-${i + 1}-face` && op.operation === "join"));
+  });
   // Only the measured dual tray gets them.
   assert.ok(!chamferedPlan("Tray-0.5U-RPi4", fake(["Tray-0.5U-RPi4.step"]), 0.5).features.some(f => f.id.startsWith("pi-root")));
+});
+
+test("the dual Pi tray prints face down: a USB frame with an 0.8 mm bar, spring pockets and teardrop screw holes", () => {
+  const plan = chamferedPlan("Tray-0.5U-RPi4x2", fake(["Tray-0.5U-RPi4x2.step"]), 0.5), f = PI_USB_FRAME;
+  const box = id => { const p = plan.primitives.find(q => q.id === id), { w, d, h } = p.parameters, [x, y, z] = p.position;
+    return { x: [x - w / 2, x + w / 2], y: [y - d / 2, y + d / 2], z: [z, z + h] }; };
+  assert.equal(printSide("Tray-0.5U-RPi4x2"), "front face down");
+  assert.equal(printSide("Tray-0.5U-RPi4"), "floor down");
+  // The bar over the jacks: from the opening's top to the tray's, 0.8 mm (print-design's 1.0 waived, no room).
+  assert.ok(Math.abs(f.fill[1] - f.lintel - 0.8) < 1e-9 && f.lintel > Math.max(...f.jacks.map(j => 21.3)), "0.8 mm bar clear of the 21.3 mm shells");
+  for (const j of f.jacks) {
+    const fill = box(`usb-frame-${j.name}-fill`), opening = box(`usb-frame-${j.name}-opening`), snap = box(`usb-frame-${j.name}-snap`);
+    assert.ok(fill.x.every((v, k) => Math.abs(v - j.window[k]) < 1e-9), `${j.name} filler closes the stock window`);
+    assert.ok(Math.abs(fill.z[1] - f.fill[1]) < 1e-9, "up to the top: no hole from above");
+    // The opening clears the shell by `fit` and runs through the face; the pocket sits in its front `snap` mm.
+    assert.ok(opening.x[0] <= j.shell[0] - f.fit + 1e-9 && opening.x[1] >= j.shell[1] + f.fit - 1e-9 && opening.z[0] <= j.shell[2] - f.fit + 1e-9);
+    assert.ok(opening.y[0] < f.face[0] && opening.y[1] > f.face[1] && Math.abs(opening.z[1] - f.lintel) < 1e-9);
+    assert.ok(snap.x[0] < opening.x[0] && snap.x[1] > opening.x[1], `${j.name} pocket wider than the opening: a step to catch on`);
+    assert.ok(snap.x[0] <= j.mouth[0] - f.fit + 1e-9 && snap.x[1] >= j.mouth[1] + f.fit - 1e-9, "the mouth springs open freely in it");
+    assert.ok(snap.y[0] < f.face[0] && Math.abs(snap.y[1] - (f.face[0] + f.snap)) < 1e-9, "front 0.6 mm only");
+    assert.ok(plan.operations.some(op => op.source === `usb-frame-${j.name}-opening` && op.count === 2 && op.spacing === PI_BLANK.pitch), "both boards");
+  }
+  assert.ok(plan.operations.some(op => op.tool === "usb-frame-fills" && op.operation === "join"));
+  assert.ok(plan.operations.some(op => op.tool === "usb-frame-cuts" && op.operation === "cut"));
+  // Every standoff hole gets a 45° cap toward +Y, up face down, inside its 1.8 mm tube wall.
+  const drops = plan.primitives.filter(p => p.id.startsWith("pi-teardrop-"));
+  assert.equal(drops.length, PI_HOLES.x.length * PI_HOLES.y.length);
+  for (const p of drops) {
+    assert.deepEqual(p.rotation, [0, 0, 45]);
+    assert.ok(Math.abs(p.parameters.w - PI_HOLES.d / 2) < 1e-9 && PI_HOLES.y.some(y => Math.abs(p.position[1] - y - PI_HOLES.d / 2 * Math.SQRT1_2) < 1e-9), "corner on the centre, tip r·√2 up");
+    assert.ok(PI_HOLES.d / 2 * Math.SQRT2 < PI_HOLES.d / 2 + 1.8, "tip stays inside the tube wall");
+  }
+  assert.ok(plan.operations.some(op => op.tool === "pi-teardrop-set" && op.operation === "cut"));
+  // A plain tray's skins close the windows; it gets no frame.
+  assert.ok(!chamferedPlan("Tray-0.5U-RPi4x2", fake(["Tray-0.5U-RPi4x2.step"]), 0.5, { blanks: "all" }).primitives.some(p => p.id.startsWith("usb-frame")));
 });
 
 test("the drawing shows each layout's RJ45 windows: two, a free right one, one in the middle, none", () => {
