@@ -625,7 +625,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.97" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.98" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -1005,7 +1005,7 @@ async function writeExport(fileName, bytes) {
 
 function sanitizeName(value) {
   if (typeof value !== "string" || value.length > 80) throw new Error("Export name must be a string of at most 80 characters");
-  const name = value.trim().replace(/\.[a-z0-9]+$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, "-").replace(/^\.+|\.+$/g, "").slice(0, 80);
+  const name = value.trim().replace(/\.[a-z0-9]+$/i, "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, "_").replace(/^[._]+|[._]+$/g, "").slice(0, 80);
   return name || "design";
 }
 
@@ -1055,7 +1055,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.97" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.98" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1065,7 +1065,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.97" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.98" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

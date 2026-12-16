@@ -360,6 +360,7 @@ export function initProjects(app) {
   // Model files (.stl, .3mf) download as they are from the standalone file. Inside claude.ai
   // the save dialog only accepts some file types, so there they come wrapped in a .zip.
   async function offerModel(filename, bytes) {
+    filename = downloadName(filename);
     if (!downloads) return offer(filename, bytes);
     try { await downloads.save({ filename, data: new Blob([bytes]) }); return; }
     catch (e) {
@@ -370,6 +371,7 @@ export function initProjects(app) {
     await offer(filename.replace(/\.[^.]+$/, "") + ".zip", makeZip([{ name: filename, data: bytes }]));
   }
   async function offer(filename, data) {
+    filename = downloadName(filename);
     if (!downloads) {
       // running outside claude.ai (the downloaded file): use a normal browser download
       if (!window.claude) {
@@ -390,9 +392,9 @@ export function initProjects(app) {
       app.toast("Couldn't save the file: " + ((e && e.message) || "unavailable"), "err");
     }
   }
-  // file names keep the design's name as typed ("Lopez, Maria, Keychain v2.stl"); only characters
-  // that files can't have are left out
-  const fileSafe = (t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "").replace(/\s+/g, " ").trim().replace(/^\.+/, "");
+  // file names are lowercase snake_case without accents: "Truhlica pokladov v27" -> truhlica_pokladov_v27
+  const fileSafe = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, "_").replace(/^[._]+|[._]+$/g, "");
+  const downloadName = (f) => { const m = /^(.*?)(\.[a-z0-9]+)?$/i.exec(f); return (fileSafe(m[1]) || "design") + (m[2] || "").toLowerCase(); };
   const safeName = () => fileSafe(versionName()) || "design";
   // Export selected printable bodies when available, otherwise all visible design bodies.
   let exportScope = "all";
