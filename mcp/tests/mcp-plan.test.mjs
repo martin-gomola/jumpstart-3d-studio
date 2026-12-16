@@ -71,6 +71,8 @@ test("compiles a dimensioned revolve into the native sketch and feature model", 
 
   assert.equal(result.plan.mode, "advanced");
   assert.equal(result.document.name, "Lid ring");
+  const edited = buildModelPlan({ ...result.document, name: "truhlica" }, { name: "Add a box", primitives: [{ id: "box", kind: "box" }] }, ids());
+  assert.equal(edited.document.name, "truhlica", "an edit plan keeps the user's document title");
   assert.equal(result.document.sketches[0].plane.n.join(","), "0,-1,0");
   assert.deepEqual(result.document.bodies[0].node, {
     t: "revolve", sketch: result.document.sketches[0].id,

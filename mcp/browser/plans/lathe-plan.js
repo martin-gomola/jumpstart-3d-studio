@@ -68,7 +68,7 @@ export function compileLathePlan({document,plan:input,bodyId,idFactory = prefix 
   if(!previous && doc.bodies.length>=128) fail('document body limit exceeded');
   const bytes=packMesh(mesh), asset=contentId(bytes);
   doc.assets ??={}; doc.assets[asset]={kind:'mesh',name:plan.name,data:toB64(bytes)};
-  doc.name=plan.name;
+  if(!document.bodies?.length) doc.name=plan.name;
   doc.seq ??=0;
   const mods=plan.scale!==1?[{id:idFactory('f'),seq:++doc.seq,t:'scale',k:[plan.scale,plan.scale,plan.scale],o:[0,0,0]}]:[];
   const body={id:previous?.id ?? idFactory('b'),name:plan.name,seq:previous?.seq ?? ++doc.seq,color:previous?.color ?? '#9fb1c4',hole:false,hidden:false,m:IDENTITY.slice(),node:{t:'mesh',asset,keepPos:true,mods},turned:{hollow:mesh.hollow}};

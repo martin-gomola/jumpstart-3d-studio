@@ -668,7 +668,8 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
   const linkError = componentLinkError(doc, document);
   if (linkError) fail(linkError);
   if (jointOnly || plan.operations.some(operation => operation.type === "addInstance")) doc.mode = "advanced";
-  if (!jointOnly) doc.name = plan.name;
+  // Only a plan that starts an empty document names it; edits keep the title the user chose.
+  if (!jointOnly && !document.bodies?.length) doc.name = plan.name;
   const featureBodyIds = Object.fromEntries([...bodies].map(([id, list]) => [id, list.length === 1 ? list[0].id : list.map((body) => body.id)]));
   const liveCreatedIds = [...new Set(createdBodyIds)].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId));
   return { document: doc, plan, createdBodyIds: liveCreatedIds, featureBodyIds, affectedBodyIds: [...affectedBodyIds].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId)), pendingHolePatterns, pendingFeaturePatterns };
