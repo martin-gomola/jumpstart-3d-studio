@@ -2,7 +2,7 @@
 name: 3d-model
 description: Creates editable CAD parts, Gridfinity and drawer layouts, and assemblies through JumpStart MCP. Use for modeling from a description, photo, or measurement, including enclosures, brackets, trays, snap fits, hooks, gears, phone holders, and fitted inserts. Also routes existing-part changes to edit-3d-model and supports fit checks, dimensioned drawings, and tutorial models. Avoid generic 3D illustration, rendering, website design, and standalone product comparisons.
 metadata:
-  version: "1.26.0"
+  version: "1.27.0"
 ---
 
 # Model a part in JumpStart
@@ -40,7 +40,7 @@ For a check-only request, use the inspection or fit reference below.
 | Sliding lids that catch a flange, including lids that retain the original foil | [Sliding lids](references/sliding-lids.md) |
 | Printed parts, the default printer profile, print pose, screw, nut and insert holes | [Print setup and hardware](references/print-and-hardware.md) |
 | Acceptance checks, revisions, failures or final export | [Inspection and recovery](references/inspection-and-recovery.md) |
-| Estimating visible geometry from a photo with a ruler or grid | [Photo measurements](references/photo-measurements.md) |
+| Reconstructing a product or part from photos, with or without a scale | [Photo-to-model workflow](references/photo-measurements.md) |
 | LEGO-compatible parts, a named LEGO element, part-number lookup or LEGO System dimensions | [LEGO parts and dimensions](references/lego-parts.md) |
 | Any printed part, always; rigid glue-free wood joints or splits past the bed; a purchased part to model around; opening an export in Bambu Studio | Companion skills `print-design`; `woodwork-joints-3d`; `step-parts`; `bambu-handoff` |
 
@@ -67,7 +67,13 @@ For a check-only request, use the inspection or fit reference below.
 3. For mounts, identify the part, mating part and fasteners together. Establish mating faces,
    insertion direction and the side facing the user before transforms. For vehicles use X across, +Y toward dashboard,
    Z up; verify slope from a complete driver-side view.
-4. When a supplied photo includes a ruler or known grid, use [Photo measurements](references/photo-measurements.md) to estimate visible, coplanar geometry. Label image-derived dimensions as approximate and editable; do not treat them as verified mating dimensions.
+4. When photos or screenshots define the requested geometry, use the
+   [Photo-to-model workflow](references/photo-measurements.md), even when there
+   is no ruler or grid. Search for an exact manufacturer model or drawing when
+   the product is named. Keep a supplied overall envelope as a hard constraint,
+   separate it from estimated component dimensions, and make image-derived
+   values editable. A photo estimate can guide a reference model; it does not
+   verify a hidden mating interface or physical fit.
 
 ## Build and validate
 
