@@ -26,6 +26,7 @@ import { normalizeSectionNote } from "../shared/section-notes.js";
 import { sectionNotesSvg } from "../shared/section-note-render.js";
 import { modelNoteLocation, modelNoteView, notePointInWorld, surfaceNoteLocation, surfaceNoteText, SURFACE_NOTE_VIEW } from "../shared/model-notes.js";
 import { listSectionNotes, saveSectionNote } from "./section-notes.js";
+import { skippedStepError } from "./build-notes.js";
 import { initNotesWorkspace } from "./ui/model-notes.jsx";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
 import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
@@ -266,6 +267,8 @@ function readyBodies(app, bodyIds) {
     const view = app.scene.views.get(bodyId);
     if (error) return { id: bodyId, error };
     if (!view?.data || view.pending) return { id: bodyId, pending: true };
+    const skipped = skippedStepError(app.scene.kernel?.get?.(body._key)?.notes);
+    if (skipped) return { id: bodyId, error: skipped };
     return { id: bodyId, body, view };
   });
   return results;

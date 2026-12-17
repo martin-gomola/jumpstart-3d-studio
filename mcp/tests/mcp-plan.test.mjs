@@ -666,3 +666,12 @@ test("every operation type has a module that normalizes and builds it", () => {
   }
   assert.throws(() => normalizeModelPlan({ operations: [{ id: "x", type: "unknown" }] }), (error) => types.every((type) => error.message.includes(type)));
 });
+
+test("a feature step the kernel skipped fails the preview instead of vanishing", async () => {
+  const { skippedStepError } = await import("../browser/build-notes.js");
+  assert.equal(skippedStepError(undefined), null);
+  assert.equal(skippedStepError(["Fillet only partly fit."]), null);
+  const error = skippedStepError(["ℹskip:f-7", "Chamfer couldn't be made after an earlier change, so it is skipped for now."]);
+  assert.match(error, /f-7/);
+  assert.match(error, /skipped for now/);
+});
