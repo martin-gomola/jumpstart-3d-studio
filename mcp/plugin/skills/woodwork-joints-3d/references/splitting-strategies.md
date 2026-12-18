@@ -1,23 +1,20 @@
 # Splitting an oversized part
 
-The X2D usable envelope is **252 × 252 × 256 mm** per part (231.5 × 252 ×
-256 mm when both nozzles print one part). The question when
-a part exceeds it is not just "which joint" — it is "where to put the split
-and in what geometry". The wrong split location can halve the strength of
-the whole assembly.
+Read the current usable envelope in
+[Print setup and hardware](../../3d-model/references/print-and-hardware.md).
+When a part exceeds it, choose both the split location and the joint geometry.
+An unsuitable split can weaken the whole assembly.
 
 ## Rule 1: never split through a bending maximum
 
-For any beam, platform or arm, the bending moment peaks where the load is
-applied or at the supports. The splice must sit at or near the **neutral
-zone**, which is:
+Locate the bending maximum from the actual loads and restraints. Choose a
+low-moment region for the splice, then check shear and local bearing there too:
 
 - For a simply supported platform with a point load in the middle: close to
   the support, not the middle.
 - For a cantilever: at the free end, not the root.
-- For a stand with a load on top and feet on the ground: between the top
-  surface and the mid-height, where moment is lowest, not in the middle of
-  the top platform.
+- For a stand: trace the load through its rails, legs and feet. Height alone
+  does not locate a low-moment region.
 
 If you cannot put the splice outside the bending maximum, change the
 splitting topology instead.
@@ -27,7 +24,7 @@ splitting topology instead.
 | Splitting topology | When | Joint pattern |
 | --- | --- | --- |
 | **Longitudinal splice** (two halves of a long beam) | long thin member, bending along its length | Kanawa tsugi at a low-moment zone |
-| **Transverse split with cross-connector** (two halves + a middle piece bridging them) | wide platform, point load in the middle, X2D width exceeded | Each half mates to the connector with a sliding dovetail or keyed tenon |
+| **Transverse split with cross-connector** (two halves + a middle piece bridging them) | wide platform, point load in the middle, usable printer width exceeded | Each half mates to the connector with a sliding dovetail or keyed tenon |
 | **Modular segments on a shared rail** | long member that could be reused with different lengths | Repeated keyed-tenon pockets along a central rail |
 | **Hinged fold** | needs transport volume, not strength under load | Pin-and-knuckle (not covered by this skill, use external hinge) |
 
@@ -61,17 +58,17 @@ same supports, same shrinkage behaviour). When a 3-part split is required
 and no load argues against it, aim for **thirds**, not halves plus a
 leftover.
 
-## Example: platform wider than 252 mm
+## Example: oversized laptop platform
 
-A laptop platform of 300 × 220 × 12 cannot print in one piece on the X2D
-usable envelope. Candidate splits ranked by stiffness:
+A 300 × 220 × 12 mm platform exceeds the default usable envelope. Compare
+these layouts after establishing foot positions and payload contacts:
 
-1. **Two halves (150 × 220 each) + a 50 × 220 central connector.** The
-   splice is a sliding dovetail on each half mating with the connector.
-   Bending moment at the splice is low because the splice is between the two
-   feet, not under the laptop centre of mass. **Recommended.**
-2. One Kanawa splice straight across the middle. Fast to design but puts
-   the keyed pin exactly under the laptop. Only acceptable if the pin pocket
-   is on the underside and the top surface is continuous.
-3. 3 equal strips of 100 × 220. Three splice lines, strongest in bending
-   but hardest to assemble flat.
+1. Two 150 × 220 mm halves with a 50 × 220 mm connector overlapping their
+   undersides. The connector does not add to the platform width. Locate its
+   dovetails or keyed tenons from the load path; being between feet does not
+   by itself establish low bending moment.
+2. A Kanawa splice only when its full overlap fits outside the bending maximum.
+   Hiding the pin underneath does not resolve a weak split at midspan.
+3. Three 100 × 220 mm strips with two seams. Add joint engagement to each
+   part's footprint before checking bed fit. This has no automatic stiffness
+   advantage; compare load paths and assembly access before selecting it.

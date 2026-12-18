@@ -116,7 +116,8 @@ export function shellPanels(run) {
 
 // The side each stock part prints on, from rankPrintOrientations on the STEP files: in these poses
 // none has an overhang past 45 degrees except its 3.2 mm horizontal screw holes, which bridge.
-export const PRINT_SIDE = { "Panel-": "outer flat face down", "Tray-": "floor down" };
+// First match wins: the dual Pi tray prints on its face (PI_USB_FRAME), the other trays on their floor.
+export const PRINT_SIDE = { "Panel-": "outer flat face down", "Tray-0.5U-RPi4x2": "front face down", "Tray-": "floor down" };
 export const printSide = file => Object.entries(PRINT_SIDE).find(([prefix]) => file.startsWith(prefix))?.[1] ?? null;
 // The side walls and the back are lists of printed panels, bottom up, each `{ units, mount }`. A panel
 // spans any whole half U; `magnets` hangs it on the magnets alone (no screw holes, no snap frames
@@ -456,7 +457,10 @@ export function planRack({ counts = {}, stack = null, fan = true, fanSize = 120,
   const chamfered = [...bom].map(([key, qty]) => {
     const [file, blanks] = key.split("|"), units = placements.find(entry => entry.file === file).units;
     return blanks ? { id: "pi-tray-plain", file, blanks, qty, chamfer: true, units, name: "Plain Pi tray 0.5U", note: `${file} with its USB and RJ45 windows closed, chamfered corners, print ${printSide(file)}` }
-      : { id: `chamfer-${file}`, file, qty, chamfer: true, units, name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}` };
+      : { id: `chamfer-${file}`, file, qty, chamfer: true, units, name: file.replace(/-/g, " "), note: `${file}, chamfered corners, print ${printSide(file)}`,
+        // v2: the Pi trays dropped the USB skin, which met the jacks; the dual one gained root gussets.
+        // v3: the dual one prints face down, with a USB frame and teardrop screw holes.
+        ...(file.startsWith("Tray-0.5U-RPi4") ? { version: PI_TRAY_VERSION } : {}) };
   });
   const parts = [];
   const trays = [...generated].map(([id, qty]) => ({ id, qty, name: `${DEVICES[id].name} tray` }));
@@ -919,19 +923,29 @@ function wallSketch(id, angle, points, depth, thickness, offset = [0, 0, 0]) {
     feature: { id, type: "extrude", sketch: `${id}-profile`, mode: "sym", distance: thickness } };
 }
 // A stock wall part (solid panel or stock tray) with the chamfered corners, front pose, z from 0.
-export function chamferedPlan(file, assetIds, units, { blanks = stockBlanks(file) } = {}) {
+export function chamferedPlan(file, assetIds, units, { blanks = null } = {}) {
   const id = assetIds[`${file}.step`];
   if (!id) throw new Error(`Missing ${file}.step.`);
   const depth = FRAME.depth[file] ?? FRAME.panel, corners = wallChamfer("chamfer", 0, [0, units * MICROLAB.unit]);
   const sinks = stockSinks("screw-sinks", "part", { units });
   // Flipped (PANEL.flip), a solid panel's bosses stand toward the rack off the field's inner face, on the
-  // screw grid stockSinks cuts. Stock trays have filleted roots.
+  // screw grid stockSinks cuts. The dual Pi tray gets the root gussets its stock walls lack (PI_ROOTS).
   const flares = isSolidPanel(file) ? bossFlares("boss-flare", "part", [-PANEL.spanX / 2, -MICROLAB.footprint / 2 + FRAME.panel - BOSS.height, STOCK_HOLES.first], [0, 1, 0],
     [["X", 2, PANEL.spanX], ["Z", Math.round(units / 0.5), PANEL.pitchZ]]) : { primitives: [], operations: [] };
-  const blank = blanks ? piBlank("usb-blank", [0, 0, 0], blanks) : null;
-  return { name: `Microlab ${file} · chamfered${blanks === "all" ? ", plain" : ""}`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch], features: [corners.feature], primitives: [sinks.primitive, ...flares.primitives, ...(blank ? blank.primitives : [])],
+  const blank = blanks ? piBlank("usb-blank") : null;
+  // The dual Pi tray prints face down: root gussets for that pose and the floor one, teardrop screw
+  // holes, and (holding a Pi) the USB frame. A plain tray's skins already close its windows.
+  const pi = file === "Tray-0.5U-RPi4x2", none = { sketches: [], features: [], tools: [] };
+  const roots = pi ? piRoots("pi-root") : none, drops = pi ? piTeardrops("pi-teardrop") : null;
+  const frame = pi && !blanks ? piUsbFrame("usb-frame") : null;
+  const combine = (tool, operation) => ({ id: `${operation}-${tool}`, type: "combine", target: "part", tool, operation });
+  return { name: `Microlab ${file} · chamfered${blanks === "all" ? ", plain" : ""}`.slice(0, 80), mode: "advanced", source: source("chamferedPlan"), sketches: [corners.sketch, ...roots.sketches], features: [corners.feature, ...roots.features],
+    primitives: [sinks.primitive, ...flares.primitives, ...(blank ? blank.primitives : []), ...(frame ? frame.primitives : []), ...(drops ? drops.primitives : [])],
     operations: [{ id: "part", type: "import", assetId: id, position: [0, -MICROLAB.footprint / 2 + depth / 2, 0], rotation: [0, 0, isSolidPanel(file) ? PANEL.flip : 0] },
       ...flares.operations, ...(blank ? [...blank.operations, { id: "join-usb-blank", type: "combine", target: "part", tool: blank.tool, operation: "join" }] : []),
+      ...roots.tools.map(tool => combine(tool, "join")),
+      ...(frame ? [...frame.operations, combine(frame.fill, "join"), combine(frame.cut, "cut")] : []),
+      ...(drops ? [...drops.operations, combine(drops.tool, "cut")] : []),
       { id: "cut-chamfer", type: "combine", target: "part", tool: corners.id, operation: "cut" }, ...sinks.operations] };
 }
 
@@ -2459,41 +2473,100 @@ const turn = ([x, y], degrees) => {
 // front to back with the USB and Ethernet end at the front window. The holes sit 3.5 mm in from the
 // board's back edge, so the 85 x 56 mm board runs from 102.38 to 17.38 mm behind the rack centre's front
 // face line, and nothing on the tray rises above the standoffs under either board.
+export const PI_TRAY_VERSION = 3;
 export const PI_TRAY = { standoff: 4.2, holes: [49, 58], boardX: 45.88, boardY: [-102.38, -17.38] };
 // The stock Pi tray's face has three windows per board, measured in the tray's front pose: the two
 // USB stacks open to the top (x -72.55 to -57.35 and -54.35 to -39.5 for the left board, from 6 mm up)
 // and the Ethernet jack, closed above (-36.5 to -19.8, 5.5 to 19.7 mm); the right board's are 91.8 mm
-// over. Only Ethernet is used, so one skin closes both USB windows of a board and the divider between,
-// on the face's outer side (y -106), flush with it. The USB jacks reach into the 1.6 mm face beside the
-// windows, so the skin is 2 extrusion lines (print-design asks 1.0 mm for a wall held on its edges:
-// this one is held on three, carries nothing, and a thicker one would meet the jacks). Check the jacks
-// clear `skin` before printing.
-const PI_TRAY_FILE = "Tray-0.5U-RPi4x2", PI_SINGLE_FILE = "Tray-0.5U-RPi4";
+// over. Trays that hold a Pi keep every window open: the official Raspberry Pi 4 STEP puts the USB
+// jacks 3.6 (USB 3) and 3.99 mm (USB 2) past the board edge, out to y -106.37, 0.37 mm proud of the
+// face, so no skin fits in a USB window without moving the board (measured 2026-12-15, 41.6 and
+// 19.1 mm3 of overlap with a 2-line skin). The RJ45 ends at -105.63, inside the face.
 // The windows, measured on the stock faces in the editor's kernel: each board's two USB stacks
 // (`x`, open to the top edge) and its RJ45 (`rj45`, a closed window). The single tray's board sits
 // `single` mm right of the dual tray's left one (its USB at -26.5 to 6.5, RJ45 at 9.5 to 26).
 export const PI_BLANK = { x: [-72.55, -39.5], z: [6, 22.2], rj45: { x: [-36.6, -19.9], z: [5.45, 19.66] }, pitch: 91.8, single: 46, face: -106, skin: lines(2) };
-// The skins one stock Pi tray gets, as one tool in its front pose moved by `offset`: the dual tray's
-// USB windows for both boards (`usb`), the single tray's for its one (`single`), or for a plain tray
-// both boards' USB and RJ45 windows (`all`). A closed RJ45 window is held on all four sides, so its
-// 2-line skin is as safe as the USB one.
-function piBlank(id, offset = [0, 0, 0], blanks = "usb") {
+// The stock dual Pi tray stands its walls square on a 2 mm floor (top z 2, measured in the editor):
+// the 1.6 mm face, inner side at y -104.4, and four 1.8 mm triangular fins that rise from it along
+// the outer edges of the board arms, each flush with its arm on one side. print-design wants a root
+// on every loaded side, so each gets a 45° gusset of 1 mm legs: the face along its whole span, each
+// fin on its arm side from the face back to y -44, where the fin's sloped top comes down to 3 mm.
+// The tray prints front face down (a smooth face), so the fins also stand on the face: each gets the
+// same gusset up its face junction on the arm side, from the floor to the top (`top`). Their other side
+// meets solid stock beside the face. The face–floor gusset is the floor's root in that pose too.
+// The single tray (Tray-0.5U-RPi4) is not measured yet and keeps its stock roots.
+export const PI_ROOTS = { floor: 2, leg: 1, face: -104.4, span: 97, fins: [[-76.9, 1], [-14.9, -1], [14.9, 1], [76.9, -1]], finEnd: -44, top: 22.2 };
+function piRoots(id) {
+  const r = PI_ROOTS, lo = r.floor - 0.1, hi = r.floor + r.leg + 0.1, sketches = [], features = [];
+  // The face's gusset in YZ, run along X; 0.1 mm into the face and floor so the union is solid.
+  sketches.push({ id: `${id}-face-profile`, plane: "YZ", origin: [-r.span, 0, 0], profile: { type: "polygon", points: [[r.face - 0.1, lo], [r.face + r.leg + 0.1, lo], [r.face - 0.1, hi]] } });
+  features.push({ id: `${id}-face`, type: "extrude", sketch: `${id}-face-profile`, mode: "one", distance: 2 * r.span });
+  // Each fin's gussets on its arm side (`side`): on the floor in XZ, run from finEnd to the face (XZ
+  // extrudes along -Y), and up the face in XY, run from the floor to the top.
+  r.fins.forEach(([x, side], i) => {
+    const out = x + side * (r.leg + 0.1), inside = x - side * 0.1;
+    sketches.push({ id: `${id}-fin-${i + 1}-profile`, plane: "XZ", origin: [0, r.finEnd, 0], profile: { type: "polygon", points: [[inside, lo], [out, lo], [inside, hi]] } });
+    features.push({ id: `${id}-fin-${i + 1}`, type: "extrude", sketch: `${id}-fin-${i + 1}-profile`, mode: "one", distance: r.finEnd - r.face + 0.1 });
+    sketches.push({ id: `${id}-fin-${i + 1}-face-profile`, plane: "XY", origin: [0, 0, lo], profile: { type: "polygon", points: [[inside, r.face - 0.1], [out, r.face - 0.1], [inside, r.face + r.leg + 0.1]] } });
+    features.push({ id: `${id}-fin-${i + 1}-face`, type: "extrude", sketch: `${id}-fin-${i + 1}-face-profile`, mode: "one", distance: r.top - lo });
+  });
+  return { sketches, features, tools: features.map(f => f.id) };
+}
+// The standoffs' 2.4 mm screw holes (measured) run along Z, so face down they print horizontal: each
+// gets a teardrop cap toward +Y, up in that pose, inside its 1.8 mm tube wall: a square of the hole's
+// radius turned 45°, one corner on the hole's centre and the opposite one r·√2 above it.
+export const PI_HOLES = { d: 2.4, x: [-70.4, -21.4, 21.4, 70.4], y: [-78.9, -20.9], depth: 4.2 };
+function piTeardrops(id) {
+  const r = PI_HOLES.d / 2, primitives = PI_HOLES.x.flatMap((x, i) => PI_HOLES.y.map((y, j) => ({ id: `${id}-${i + 1}-${j + 1}`, kind: "box",
+    parameters: { w: r, d: r, h: PI_HOLES.depth + 0.2 }, position: [x, y + r * Math.SQRT1_2, -0.1], rotation: [0, 0, 45] })));
+  return { primitives, operations: [{ id: `${id}-set`, type: "group", members: primitives.map(p => p.id), operation: "union" }], tool: `${id}-set` };
+}
+// The USB frame (left board; the right one is PI_BLANK.pitch over). The stock USB windows run out
+// through the top; a filler closes each one in the face (y -106 to -104.4, z 6 to the top), then:
+//  - the opening is the jack's shell plus `fit` a side, through the face, up to `lintel`. The shell
+//    tops out at 21.3 (official RPi4 STEP) and the tray at 22.2, so the bar over it is 0.8 mm: below
+//    print-design's 1.0 mm, waived because the 0.5U slot has no more room. Face down it prints in the
+//    first layers. The USB 2 opening also clears the jack's 5.65 mm bottom the stock window met.
+//  - the front `snap` mm is a pocket the jack's mouth springs (wider and lower than its shell) open
+//    into once the board is pushed home, plus `fit`: their back edges catch on the step. There is no
+//    room for one above, so the top springs press on the bar.
+// Measured on the Pi in its tray pose: `shell` x and bottom, `mouth` x and bottom (front 0.5 mm).
+export const PI_USB_FRAME = { face: [-106, -104.4], fill: [6, 22.2], lintel: 21.4, fit: 0.1, snap: 0.6, jacks: [
+  { name: "usb2", window: [-72.55, -57.35], shell: [-71.53, -58.23, 5.65], mouth: [-71.68, -58.08, 6.62] },
+  { name: "usb3", window: [-54.35, -39.5], shell: [-53.43, -40.33, 7.08], mouth: [-54.13, -39.63, 6.38] },
+] };
+function piUsbFrame(id) {
+  const f = PI_USB_FRAME, primitives = [], operations = [];
+  const box = (name, [x0, x1], [y0, y1], [z0, z1]) => {
+    primitives.push({ id: name, kind: "box", parameters: { w: x1 - x0, d: y1 - y0, h: z1 - z0 }, position: [(x0 + x1) / 2, (y0 + y1) / 2, z0] });
+    operations.push({ id: `${name}-pair`, type: "pattern", source: name, mode: "linear", axis: "X", count: 2, spacing: PI_BLANK.pitch });
+    return `${name}-pair`;
+  };
+  const fills = [], cuts = [];
+  for (const j of f.jacks) {
+    const [sx0, sx1, sz] = j.shell, [mx0, mx1, mz] = j.mouth;
+    fills.push(box(`${id}-${j.name}-fill`, j.window, f.face, f.fill));
+    cuts.push(box(`${id}-${j.name}-opening`, [sx0 - f.fit, sx1 + f.fit], [f.face[0] - 0.1, f.face[1] + 0.1], [sz - f.fit, f.lintel]));
+    cuts.push(box(`${id}-${j.name}-snap`, [Math.min(sx0, mx0) - f.fit, Math.max(sx1, mx1) + f.fit], [f.face[0] - 0.1, f.face[0] + f.snap], [Math.min(sz, mz) - f.fit, f.lintel]));
+  }
+  operations.push({ id: `${id}-fills`, type: "group", members: fills, operation: "union" }, { id: `${id}-cuts`, type: "group", members: cuts, operation: "union" });
+  return { primitives, operations, fill: `${id}-fills`, cut: `${id}-cuts` };
+}
+// The skins a plain Pi tray (no boards) gets, as one tool in its front pose moved by `offset`: both
+// boards' USB and RJ45 windows, flush with the face's outer side (y -106). 2 extrusion lines: print-design
+// asks 1.0 mm for a wall held on its edges, these are held on three (USB) or four (RJ45) and carry nothing.
+function piBlank(id, offset = [0, 0, 0]) {
   const b = PI_BLANK, primitives = [], members = [], operations = [];
-  const skin = (name, [x0, x1], [z0, z1], shift = 0) => {
-    primitives.push({ id: name, kind: "box", parameters: { w: x1 - x0 + 0.1, d: b.skin, h: z1 - z0 + 0.1 }, position: [(x0 + x1) / 2 + shift + offset[0], b.face + b.skin / 2 + offset[1], z0 - 0.05 + offset[2]] });
-    if (blanks === "single") { members.push(name); return; }
+  const skin = (name, [x0, x1], [z0, z1]) => {
+    primitives.push({ id: name, kind: "box", parameters: { w: x1 - x0 + 0.1, d: b.skin, h: z1 - z0 + 0.1 }, position: [(x0 + x1) / 2 + offset[0], b.face + b.skin / 2 + offset[1], z0 - 0.05 + offset[2]] });
     operations.push({ id: `${name}-pair`, type: "pattern", source: name, mode: "linear", axis: "X", count: 2, spacing: b.pitch });
     members.push(`${name}-pair`);
   };
-  skin(id, b.x, b.z, blanks === "single" ? b.single : 0);
-  if (blanks === "all") skin(`${id}-rj45`, b.rj45.x, b.rj45.z);
-  // The single tray's one skin is a body of its own; a group needs two.
-  if (blanks === "single") return { primitives, operations, tool: id };
+  skin(id, b.x, b.z);
+  skin(`${id}-rj45`, b.rj45.x, b.rj45.z);
   operations.push({ id: `${id}-set`, type: "group", members, operation: "union" });
   return { primitives, operations, tool: `${id}-set` };
 }
-// The skins a stock file takes when the part does not say: both boards' USB, or the single board's.
-const stockBlanks = file => file === PI_TRAY_FILE ? "usb" : file === PI_SINGLE_FILE ? "single" : null;
 
 // Mounting holes from each maker's own drawing, so a dummy shows whether a screw lands where the
 // rack expects one. Positions are [x, y] from the box centre, with the box as the rack holds it.
@@ -2651,8 +2724,8 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
     const depth = FRAME.depth[entry.file] ?? FRAME.panel;
     const position = [...turn([0, -half + depth / 2], angle), slot(entry.z)];
     const rotation = [0, 0, angle + (isSolidPanel(entry.file) ? PANEL.flip : 0)];
-    const blanks = entry.blanks ?? stockBlanks(entry.file), variant = `${entry.file}|${blanks}`;
-    if (blanks && piTrays.has(variant)) {
+    const blanks = entry.blanks, variant = `${entry.file}|${blanks}`, piTray = entry.file?.startsWith("Tray-0.5U-RPi4");
+    if (piTray && piTrays.has(variant)) {
       // Include this shelf's seam in the shared wall cutter for its neighbours.
       wall(entry);
       instances.push({ id: `part-${++n}`, type: "addInstance", definitionBodyId: piTrays.get(variant), name: entry.file, position, rotation });
@@ -2661,9 +2734,9 @@ export function rackAssemblyPlan(plan, assetIds, clearance = TRAY_FIT, { devices
     put(entry.file, position, rotation);
     wall(entry, `part-${n}`);
     // Pi trays only ever sit on the front, unturned.
+    if (piTray) piTrays.set(variant, `part-${n}`);
     if (blanks) {
-      piTrays.set(variant, `part-${n}`);
-      const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)], blanks);
+      const blank = piBlank(`part-${n}-usb-blank`, [0, 0, slot(entry.z)]);
       primitives.push(...blank.primitives);
       operations.push(...blank.operations, { id: `join-part-${n}-usb-blank`, type: "combine", target: `part-${n}`, tool: blank.tool, operation: "join" });
     }

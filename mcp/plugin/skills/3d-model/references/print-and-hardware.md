@@ -59,7 +59,7 @@ To open the export in Bambu Studio or Bambu Connect, use the companion
 ## Design rules for the default profile
 
 The rules for walls, wall roots, bed edges, overhangs, bridges, holes and fits
-are in the companion `print-design` skill. Apply them while building, not only
+are in [Print design](../../print-design/SKILL.md). Apply them while building, not only
 when checking.
 
 ## Other processes and printers
@@ -103,16 +103,12 @@ which cites the Hubs, Formlabs, HP and EOS design guides and ISO/ASTM 52910.
 
 ## Choose the print pose
 
-When the request does not fix the print pose, call `jumpstart_inspect_geometry`
-with `printOrientations: {}` (optionally `overhangAngle`) on the body. It lays
-the six axis directions and the largest flat faces on the bed and ranks them by
-overhang area, then bed contact, then height; `current: true` marks the modeled
-pose. It does not change the document and does not score layer-direction
-strength, finish or support removal. Name the chosen pose and why in the report.
-Lay the main load and bending plane in X/Y so layers carry it along their
-length; a load that pulls layers apart in Z delaminates them. Reject a
-top-ranked pose that puts load across layers or a cosmetic face on the bed. Preview a separate print layout only when that is part of the requested
-handoff, and retain the intended final pose.
+Choose the pose and load direction using [Print design](../../print-design/SKILL.md).
+For geometric pose candidates, call `jumpstart_inspect_geometry` with
+`printOrientations: {}`. It ranks axis directions and large flat faces by
+overhang area, bed contact and height without moving the document. Its ranking
+does not assess strength, finish or support removal; `current: true` marks the
+modeled pose. Retain the assembly pose unless a separate print layout is requested.
 
 For a standalone print-ready export, check its lowest bound and exported scope;
 do not assume an assembly offset or raised floor is automatically dropped to the

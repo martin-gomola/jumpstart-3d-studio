@@ -51,7 +51,7 @@ test("every part of a rack has one id, and every id builds a plan of its own", (
       for (const row of rows) {
         const plan = rackPartPlan(row, fakeIds(row), { clearance: 0.1, vents: "triangle" });
         assert.ok((plan.operations?.length || plan.primitives?.length || plan.features?.length), `${row.ref} builds something`);
-        assert.equal(plan.name, `${row.ref}-v${row.ref === "tray-lrs75" ? 10 : 1}`);
+        assert.equal(plan.name, `${row.ref}-v${row.version ?? 1}`);
       }
     }
   }
@@ -109,11 +109,11 @@ test("the side panels' finger notches are an option, and the drawing shows what 
   assert.ok(!rackPartPlan(front, fakeIds(front), { clearance: 0.1, vents: "triangle" }).sketches.some(sketch => sketch.id.includes("grip")));
 });
 
-test("the drawing shows a Pi tray as it prints: USB windows closed, RJ45 open, plates with chamfered corners", async () => {
+test("the drawing shows a Pi tray as it prints: USB and RJ45 windows open, plates with chamfered corners", async () => {
   const { rackDrawing, shelvesOf } = await import("../browser/ui/rack-builder-draw.js");
   const plan = planRack({ stack: [{ id: "rpi4b", devices: 2 }] });
   const front = rackDrawing({ height: plan.height, shelves: shelvesOf(plan, plan.height), placements: plan.placements, view: { sel: -1, solo: null, show: {}, vents: "triangle", fan: true } }).flat("front");
-  assert.ok(!/x="-72\.65"/.test(front), "no open USB window");
+  assert.ok(/x="-72\.55"/.test(front), "the USB windows are open");
   assert.ok(/x="-36\.6"/.test(front), "the RJ45 window is open");
   assert.ok(!/rx="\.6" stroke/.test(front), "no rounded plate corners");
 });

@@ -392,9 +392,9 @@ export function normalizeModelPlan(value, existingBodyIds = [], defaultMode) {
     if (operation.type === "addInstance" && !allIds.has(operation.definitionBodyId)) fail("Place instances from an existing body ID or an earlier plan reference");
     if (operation.type === "group") {
       for (const member of operation.members) if (!allIds.has(member)) fail(`Group ${operation.id} references unknown or later body ${member}`);
-    } else if (operation.type === "mirror" || operation.type === "pattern" || operation.type === "pathPattern") {
-      if (!allIds.has(operation.source)) fail(`${operation.type === "mirror" ? "Mirror" : operation.type === "pathPattern" ? "Path pattern" : "Pattern"} ${operation.id} references unknown or later body ${operation.source}`);
-    } else if (operation.type === "pocket" || operation.type === "setRole" || operation.type === "transform" || operation.type === "modifier" || operation.type === "holePattern" || operation.type === "featurePattern" || operation.type === "splitBody") {
+    } else if (operation.type === "mirror" || operation.type === "pattern") {
+      if (!allIds.has(operation.source)) fail(`${operation.type === "mirror" ? "Mirror" : "Pattern"} ${operation.id} references unknown or later body ${operation.source}`);
+    } else if (operation.type === "setRole" || operation.type === "transform" || operation.type === "modifier" || operation.type === "holePattern" || operation.type === "featurePattern" || operation.type === "splitBody") {
       if (!allIds.has(operation.target)) fail(`${operation.type} ${operation.id} references unknown or later body ${operation.target}`);
     } else if (operation.type === "combine") {
       if (!allIds.has(operation.target) || !allIds.has(operation.tool)) fail(`Combine ${operation.id} references an unknown or later body`);
@@ -668,7 +668,8 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
   const linkError = componentLinkError(doc, document);
   if (linkError) fail(linkError);
   if (jointOnly || plan.operations.some(operation => operation.type === "addInstance")) doc.mode = "advanced";
-  if (!jointOnly) doc.name = plan.name;
+  // Only a plan that starts an empty document names it; edits keep the title the user chose.
+  if (!jointOnly && !document.bodies?.length) doc.name = plan.name;
   const featureBodyIds = Object.fromEntries([...bodies].map(([id, list]) => [id, list.length === 1 ? list[0].id : list.map((body) => body.id)]));
   const liveCreatedIds = [...new Set(createdBodyIds)].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId));
   return { document: doc, plan, createdBodyIds: liveCreatedIds, featureBodyIds, affectedBodyIds: [...affectedBodyIds].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId)), pendingHolePatterns, pendingFeaturePatterns };

@@ -132,6 +132,8 @@ function boot() {
       if (app.needFit && !app.scene.busy()) { app.needFit = false; const b = app.scene.allBox(); if (!b.isEmpty()) app.vp.fit(b); }
     },
     onFail: (msg) => {
+      // after startup the splash is gone: say it where it can be seen
+      if ($("loading").hidden) { app.toast("The geometry engine stopped: " + msg + " Reload the page to start it again.", "err"); return; }
       $("loading-msg").textContent = "The geometry engine couldn't start: " + msg + ". Reload the page to try again.";
       $("loading-bar").style.background = "var(--danger)";
     },

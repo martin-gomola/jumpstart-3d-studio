@@ -78,3 +78,16 @@ test("role-only edits retain parameter templates through serialization and regen
   assert.equal(edited.document.mcpModels.length, 0);
   assert.throws(() => reviseMcpParameters(classified.document, "part", { width: 30 }), /outside/);
 });
+
+test("a plan that joins a new primitive into an existing body keeps the document title and the editor mode", () => {
+  const initial = compileMcpModel(doc(), { name: "Base", primitives: [primitives[0]] });
+  const named = { ...initial.document, name: "truhlica" };
+  delete named.mode;
+  const target = initial.createdBodyIds[0];
+  const fill = { name: "Fill butterfly pocket", primitives: [{ id: "fill", kind: "box", parameters: { w: 2, d: 2, h: 2 } }],
+    operations: [{ id: "join", type: "combine", target, tool: "fill", operation: "join" }] };
+  const edited = compileMcpModel(named, fill, [], { mode: "advanced" });
+  assert.equal(edited.document.name, "truhlica");
+  assert.equal(edited.plan.mode, "advanced", "an edit without plan.mode keeps the editor's advanced mode");
+  assert.equal(compileMcpModel({ ...named, mode: "advanced" }, fill).plan.mode, "advanced");
+});

@@ -2,8 +2,8 @@ export const MCP_TOOL_GROUPS = [
   {
     title: "Create and edit models",
     tools: [
-      "jumpstart_preview_model", "jumpstart_preview_parameters", "jumpstart_preview_native_model",
-      "jumpstart_preview_native_parameters", "jumpstart_preview_lathe", "jumpstart_preview_frame",
+      "jumpstart_preview_model", "jumpstart_preview_parameters",
+      "jumpstart_preview_native_parameters", "jumpstart_preview_lathe",
       "jumpstart_preview_resize_body", "jumpstart_preview_new_document", "jumpstart_preview_feature_edit",
       "jumpstart_apply_model", "jumpstart_undo",
     ],

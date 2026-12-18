@@ -8,9 +8,9 @@ import { selectExportBodies } from "./bodyRoles.js";
 import { packMesh, unpackMesh } from "./meshpack.js";
 import { openSlicerHandoff } from "./slicer-handoff.jsx";
 import { x2dBuildTransform } from "./bambu-project.js";
+import { getDoc, getDocText, putDocText, delDoc, migrateLegacy } from "./docstore.js";
 
 const LS_INDEX = "workplane.index.v1";
-const LS_DOC = "workplane.doc.v1.";
 const LS_PREF = "workplane.pref.v1";
 
 const ls = {
@@ -60,7 +60,7 @@ export function initProjects(app) {
     return [...map.values()].sort((a, b) => (b.updated || 0) - (a.updated || 0));
   }
   async function loadDoc(id) {
-    let local = readJSON(LS_DOC + id, null);
+    let local = await getDoc(id);
     if (remoteOk) {
       try {
         const s = await col().doc(id).get();
@@ -94,16 +94,16 @@ export function initProjects(app) {
   let staleNoticeShown = false;
   // The index holds each design's save stamp, so the check never parses the whole stored design.
   const isStale = (doc) => { const entry = localIndex().find((p) => p.id === doc.id); return guard.stale(doc.id, entry && { _updated: entry.updated }); };
-  function saveLocal(doc, thumb) {
+  async function saveLocal(doc, thumb) {
     if (isStale(doc)) return null;
     const updated = Date.now();
-    const docKey = LS_DOC + doc.id, previousDoc = ls.get(docKey), previousIndex = ls.get(LS_INDEX);
-    const okDoc = ls.set(docKey, JSON.stringify({ ...doc, _updated: updated }));
-    if (!okDoc) return null;
+    const previousDoc = await getDocText(doc.id), previousIndex = ls.get(LS_INDEX);
+    if (!await putDocText(doc.id, JSON.stringify({ ...doc, _updated: updated }))) return null;
     const idx = localIndex().filter((p) => p.id !== doc.id);
     idx.unshift({ id: doc.id, name: doc.name, ver: doc.ver || 0, mode: doc.mode, updated, thumb });
-    if (!writeIndex(idx)) {
-      if (previousDoc == null) ls.del(docKey); else ls.set(docKey, previousDoc);
+    // a full localStorage can still refuse the small list: move old designs out of it and retry
+    if (!writeIndex(idx) && !(await migrateLegacy() && writeIndex(idx))) {
+      if (previousDoc == null) await delDoc(doc.id); else await putDocText(doc.id, previousDoc);
       if (previousIndex != null) ls.set(LS_INDEX, previousIndex);
       return null;
     }
@@ -132,7 +132,7 @@ export function initProjects(app) {
       return false;
     }
     const thumb = thumbnail();
-    const updated = saveLocal(doc, thumb);
+    const updated = await saveLocal(doc, thumb);
     const localSaved = updated !== null;
     let remoteSaved = false;
     if (remoteOk) {
@@ -340,7 +340,7 @@ export function initProjects(app) {
       delBtn.onclick = () => {
         const confirmRow = el("div", { class: "confirm-row" }, "Delete for good?",
           el("button", { class: "btn danger", style: { padding: "3px 8px" }, onclick: async () => {
-            ls.del(LS_DOC + p.id);
+            await delDoc(p.id);
             writeIndex(localIndex().filter((x) => x.id !== p.id));
             if (remoteOk) { try { await col().doc(p.id).delete(); } catch (e) {} }
             card.remove();
@@ -360,6 +360,7 @@ export function initProjects(app) {
   // Model files (.stl, .3mf) download as they are from the standalone file. Inside claude.ai
   // the save dialog only accepts some file types, so there they come wrapped in a .zip.
   async function offerModel(filename, bytes) {
+    filename = downloadName(filename);
     if (!downloads) return offer(filename, bytes);
     try { await downloads.save({ filename, data: new Blob([bytes]) }); return; }
     catch (e) {
@@ -370,6 +371,7 @@ export function initProjects(app) {
     await offer(filename.replace(/\.[^.]+$/, "") + ".zip", makeZip([{ name: filename, data: bytes }]));
   }
   async function offer(filename, data) {
+    filename = downloadName(filename);
     if (!downloads) {
       // running outside claude.ai (the downloaded file): use a normal browser download
       if (!window.claude) {
@@ -390,9 +392,9 @@ export function initProjects(app) {
       app.toast("Couldn't save the file: " + ((e && e.message) || "unavailable"), "err");
     }
   }
-  // file names keep the design's name as typed ("Lopez, Maria, Keychain v2.stl"); only characters
-  // that files can't have are left out
-  const fileSafe = (t) => t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "").replace(/\s+/g, " ").trim().replace(/^\.+/, "");
+  // file names are lowercase snake_case without accents: "Truhlica pokladov v27" -> truhlica_pokladov_v27
+  const fileSafe = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, "_").replace(/^[._]+|[._]+$/g, "");
+  const downloadName = (f) => { const m = /^(.*?)(\.[a-z0-9]+)?$/i.exec(f); return (fileSafe(m[1]) || "design") + (m[2] || "").toLowerCase(); };
   const safeName = () => fileSafe(versionName()) || "design";
   // Export selected printable bodies when available, otherwise all visible design bodies.
   let exportScope = "all";
@@ -697,7 +699,7 @@ export function initProjects(app) {
   // Another tab saved this design: say so now, before more work goes into an older copy.
   window.addEventListener("storage", (event) => {
     // The design is written before the index that holds its stamp, so the index event is the one that tells.
-    if ((event.key !== LS_INDEX && event.key !== LS_DOC + store.doc.id) || !isStale(store.doc)) return;
+    if (event.key !== LS_INDEX || !isStale(store.doc)) return;
     setState("This design was saved in another tab. Reload to get it.");
     if (!staleNoticeShown) { staleNoticeShown = true; app.toast("This design was just saved in another tab. Reload this tab before editing here, or its changes cannot be saved.", "err"); }
   });
@@ -708,8 +710,9 @@ export function initProjects(app) {
     async saveModel(filename, bytes) { await offerModel(filename, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)); },
     async start() {
       const capP = capabilities();
+      await migrateLegacy(); // frees localStorage that older versions filled with whole designs
       const last = ls.get(LS_PREF + ".last");
-      let doc = last ? readJSON(LS_DOC + last, null) : null;
+      let doc = last ? await getDoc(last) : null;
       if (doc) { guard.adopt(doc.id, doc._updated); delete doc._updated; store.load(doc); setState("Saved in this browser"); }
       else {
         // wait briefly for account storage so returning users get their last design
@@ -733,7 +736,7 @@ export function initProjects(app) {
           const s = await col().doc(store.doc.id).get();
           if (s.exists && !store.undoStack.length) {
             const v = s.data();
-            const local = readJSON(LS_DOC + store.doc.id, null);
+            const local = await getDoc(store.doc.id);
             if (v.updated > ((local && local._updated) || 0)) { store.load(JSON.parse(v.data)); app.toast("Loaded the latest version from your account"); }
           }
           setState("Saved");
@@ -743,13 +746,13 @@ export function initProjects(app) {
     changed() { dirty = true; setState("Unsaved changes"); saveSoon(); rec.touch(); },
     saveNow,
     threeMFBytes,
-    saveLocalMcp({ versioned = false } = {}) {
+    async saveLocalMcp({ versioned = false } = {}) {
       const doc = store.doc;
       const savedDoc = versioned ? { ...doc, ver: verOf() + 1 } : doc;
       if (isStale(savedDoc)) throw new Error("This design was saved in another tab after this one loaded it; reload the editor before saving");
-      const updated = saveLocal(savedDoc, thumbnail());
+      const updated = await saveLocal(savedDoc, thumbnail());
       if (!updated) throw new Error("Browser-local project storage failed; no save was confirmed");
-      const saved = readJSON(LS_DOC + doc.id, null);
+      const saved = await getDoc(doc.id);
       if (!saved) throw new Error("Could not read back the saved project");
       delete saved._updated;
       if (JSON.stringify(saved) !== JSON.stringify(savedDoc)) throw new Error("Saved project failed exact serialization readback");
@@ -757,9 +760,9 @@ export function initProjects(app) {
       dirty = false; setState("Saved in this browser");
       return { saved: true, documentId: doc.id, storage: "browser-local", serializationVerified: true, ...(versioned ? { version: verOf() } : {}) };
     },
-    reopenLocalMcp(documentId) {
+    async reopenLocalMcp(documentId) {
       if (documentId !== store.doc.id) throw new Error("MCP reopen is limited to the current project id");
-      const saved = readJSON(LS_DOC + documentId, null);
+      const saved = await getDoc(documentId);
       if (!saved || saved.id !== documentId || !Array.isArray(saved.bodies) || !Array.isArray(saved.sketches)) throw new Error("Saved local project is missing or invalid");
       delete saved._updated;
       if (saved.params !== undefined && !Array.isArray(saved.params)) throw new Error("Saved project's native parameters are invalid");

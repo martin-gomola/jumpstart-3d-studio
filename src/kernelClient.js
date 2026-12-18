@@ -9,6 +9,10 @@ const curvedTools = (j) => (j.match(/"t":"(sweep|loft|revolve|pipe|coil)"/g) || 
 // a body expected to take several minutes builds in a second engine of its own, so the rest of
 // the design appears (and can be worked on) while it builds
 const VERY_SLOW = 15;
+// errors that leave the WebAssembly engine unusable (heap exhausted or corrupted, Emscripten abort):
+// every later build fails too, so the engine is replaced instead of reused
+const FATAL = /memory|out of bounds|abort|unreachable|RangeError/i;
+const OOM_TEXT = "The geometry engine ran out of memory building this, so it was restarted. Reduce the imported mesh (fewer triangles or a smaller area), or Undo the last change.";
 // a very slow body without its last heavy features: the earliest prefix that builds quickly
 function standInNode(node) {
   if (!node || !Array.isArray(node.mods) || !node.mods.length) return null;
@@ -149,14 +153,19 @@ export class KernelClient {
     this.ready = false;
     this.worker = new Worker(this.workerUrl, this.workerType === "classic" ? {} : { type: "module" });
     this.worker.onmessage = (ev) => this.handle(ev.data);
-    this.worker.onerror = (e) => { this.onFail && this.onFail(e.message || "The geometry engine failed to start"); };
+    // a crash after the engine has started (often memory on a large import): start a fresh one
+    this.worker.onerror = (e) => {
+      if (this.started) this.restart(OOM_TEXT);
+      else this.onFail && this.onFail(e.message || "The geometry engine failed to start");
+    };
     this.worker.postMessage({ type: "init", parts: this.parts });
   }
   handle(msg) {
     if (msg.type === "progress") this.onProgress && this.onProgress(msg);
-    else if (msg.type === "ready") { this.ready = true; for (const id of this.assets.keys()) this.sendAsset(id); this.onReady && this.onReady(); this.pump(); }
+    else if (msg.type === "ready") { this.ready = true; this.started = true; for (const id of this.assets.keys()) this.sendAsset(id); this.onReady && this.onReady(); this.pump(); }
     else if (msg.type === "built") {
       clearTimeout(this.watchdog);
+      this.restarts = 0;
       for (const r of msg.results) {
         r.key = r.rev;
         delete r.rev;
@@ -176,6 +185,7 @@ export class KernelClient {
       const w = this.stepWaiters.get(msg.req);
       if (w) { this.stepWaiters.delete(msg.req); w.reject(new Error(msg.error)); return; }
       if (!this.ready) { this.onFail && this.onFail(msg.error); return; }
+      if (FATAL.test(msg.error || "")) { this.restart(OOM_TEXT); return; }
       clearTimeout(this.watchdog);
       const items = this.inflight || [];
       this.inflight = null;
@@ -304,14 +314,23 @@ export class KernelClient {
   }
   stalled(batch) {
     // OpenCascade occasionally loops forever on extreme fillets; restart the worker.
+    for (const b of batch) this.bad.add(b.key);
+    this.restart("This shape took too long and was stopped. Undo the last change, or make it lighter: fewer offset curved faces, or Clearance instead of Offset face (About → Slow bodies has tips).");
+  }
+  // replace the main engine: fail what it was building, release waiting exports, start a fresh one
+  // (assets are sent again once it is ready, and queued bodies build after them)
+  restart(error) {
+    clearTimeout(this.watchdog);
     try { this.worker.terminate(); } catch (e) {}
-    const res = batch.map((b) => {
-      this.bad.add(b.key);
-      return { id: b.id, key: b.key, ok: false, error: "This shape took too long and was stopped. Undo the last change, or make it lighter: fewer offset curved faces, or Clearance instead of Offset face (About → Slow bodies has tips)." };
-    });
+    const res = (this.inflight || []).map((b) => ({ id: b.id, key: b.key, ok: false, error }));
     res.forEach((r) => this.meshes.set(r.key, r));
     this.inflight = null;
-    this.onResults && this.onResults(res);
+    for (const w of this.stepWaiters.values()) w.reject(new Error(error));
+    this.stepWaiters.clear();
+    if (res.length) this.onResults && this.onResults(res);
+    // an engine that dies again before finishing any build is not recoverable here
+    this.restarts = (this.restarts || 0) + 1;
+    if (this.restarts > 3) { this.ready = false; this.onFail && this.onFail(error); return; }
     this.start();
   }
   // A temporary worker bounds native query time without interrupting builds, STEP exports, or cache ownership.

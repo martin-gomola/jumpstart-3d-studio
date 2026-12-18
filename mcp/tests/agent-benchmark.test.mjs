@@ -121,7 +121,7 @@ test("grader probes measure named bodies without exposing probe points to the ag
 test("multi-body tasks count bodies, accept any preview tool and require native feature evidence", () => {
   const session = {
     taskId: "box-friction-lid", baseline: { revision: "before" },
-    calls: [{ name: "jumpstart_preview_native_model", sequence: 1, result: { valid: true, previewId: "p" } }, { name: "jumpstart_apply_model", sequence: 2, args: { previewId: "p" }, result: {} }],
+    calls: [{ name: "jumpstart_preview_native_parameters", sequence: 1, result: { valid: true, previewId: "p" } }, { name: "jumpstart_apply_model", sequence: 2, args: { previewId: "p" }, result: {} }],
     checkpoints: { candidate: { document: { revision: "after", bodies: [{ name: "Box" }, { name: "Lid" }] } } },
   };
   const result = evaluateSession(session);

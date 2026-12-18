@@ -1,6 +1,6 @@
 ---
 name: print-design
-description: Design rules for FDM parts and compact test coupons before preview, apply, export or commit. Covers coupon size and plate layout, print pose and layer direction, wall-root fillets and gussets, bed-edge chamfers, overhangs, bridges, a flat bed face, colour inlays, engraving, horizontal holes, feature minimums, snap-beam roots and measured fits. Use when creating, changing or reviewing a printed part in JumpStart or its generators. Use print-troubleshooter for defects on an existing print and the slicer for supports, speeds and temperatures.
+description: Design rules for FDM parts and compact test coupons before preview, apply, export or commit. Covers coupon size and plate layout, print pose and layer direction, the visible face printed on the bed, wall-root fillets and gussets, bed-edge chamfers, overhangs, bridges, a flat bed face, colour inlays, engraving, horizontal holes, feature minimums, snap-beam roots, equal lips or keys on corner and edge parts, and measured fits. Use when creating, changing or reviewing a printed part in JumpStart or its generators. Use print-troubleshooter for defects on an existing print and the slicer for supports, speeds and temperatures.
 ---
 
 # Print design
@@ -12,9 +12,18 @@ or a tested coupon overrides any number here; say which one you used.
 
 ## Before the first feature: pose and load
 
-1. Choose the print pose first: which face lies on the bed, and where Z runs.
-2. Name each load: what pulls, bends, presses or flexes the part, and where.
-3. Layers split under tension across them. Lay a beam, hook, clip or tab so
+1. Ask for the bed limit the user prints with when the part is large (the
+   profile's envelope is the ceiling; a user often keeps a margin, such as
+   210 mm). Design printable units, not visual pieces: merge a decoration
+   into the part it sits on (an L strap instead of two strips), and split
+   only at a joint such as a scarf or a hidden key.
+2. Name the face the user sees after assembly. It should be the best-looking
+   face, and the bed face prints smoothest and sharpest, so lay the visible
+   face on the bed whenever the part allows it. Then design every feature on
+   that face for printing face down; see Visible face on the bed.
+3. Choose the print pose: which face lies on the bed, and where Z runs.
+4. Name each load: what pulls, bends, presses or flexes the part, and where.
+5. Layers split under tension across them. Lay a beam, hook, clip or tab so
    its bending runs along the layers, not across them. If the pose cannot do
    that, make the root thicker and say it is the weak spot.
 
@@ -25,17 +34,59 @@ or a tested coupon overrides any number here; say which one you used.
 | Wall roots | Every wall, rib, stop, boss, tab or post that stands on a plate gets a root fillet of at least 0.4 mm, preferably 1 mm or more, or a 45° gusset of the same size, on every side that takes load. A square root breaks off at the first layer joint. When a mating part leaves only a clearance gap beside the wall, size the gusset to fit inside that gap rather than leaving the root square. |
 | Inside corners | Round loaded inside corners and bends (a bracket's root, a hook's bend) at least 0.4 mm. |
 | Slot ends and snap beams | A slot that frees a flexing beam ends round, radius at least 0.4 mm (a full round of half the slot width is simplest). A beam's root is at least 2.0 mm, tapering toward the tip; see the 3d-model skill's snap-fit reference. |
-| Bed edges | A face that mates with another part and touches the bed gets a 45° chamfer of 0.4 to 0.6 mm on that bottom edge against elephant's foot. Never a fillet there: it starts as an overhang. |
+| Bed edges | A face that mates with another part and touches the bed gets a 45° chamfer of 0.4 to 0.6 mm on that bottom edge against elephant's foot, all the way round its outline, not only on the long straight edges. Never a fillet there: it starts as an overhang. A chamfer that fails on short arc segments needs a smaller size there, not a skipped edge. |
 | Overhangs | Keep unsupported downward faces within 45° from vertical. Chamfer downward edges instead of relying on supports. |
 | Bridges | Keep bridges short (about 10 mm or less), flat, and anchored on both ends. A web hanging on a few lines breaks; fill it or give it a sacrificial layer. |
 | Horizontal holes | Teardrop or diamond the top of holes that run parallel to the bed. |
+| Countersinks | A countersunk head needs plate thickness: the cone depth is (head diameter minus hole) / 2 for a 90° head, so a 6.3 mm head over a 3 mm hole is 1.65 mm deep. Thicken the boss under a thin plate or use a pan head. A countersink in a sideways hole gets a teardrop too. |
 | Walls | At least 1.0 mm where the wall is supported along an edge, 2.0 mm for anything free-standing (fins, tabs, lips, cantilevers). Load-bearing walls 1.2 to 1.6 mm or more, sized in whole extrusion lines. |
 | Small features | Holes 2.0 mm or more. No sliver thinner than two lines between a hole and an edge. |
-| Bed face | Keep the face on the bed flat. A groove, recess or engraving there starts as a bridge over air and prints rough or sags. Put the detail on the top face, or make it a colour inlay. |
+| Bed face | Keep the face on the bed flat. A groove, recess or engraving there starts as a bridge over air and prints rough or sags. Put the detail on the top face, or make it a colour inlay. A recess that must stay on the bed face gets a 45° roof; see Visible face on the bed. |
 | Colour inlay | A second colour in the top or bed face is a flush inlay, whole layers deep (3 layers, 0.6 mm at 0.2 mm layers): a second body, cut from the part with the cut kept as a tool, named as the accent body. It may be several islands in one body. Lines at least 4 extrusion lines wide. Tell the user to assemble both bodies in the slicer and give the inlay the accent filament. |
 | Engraving | Engraved text or marks on a top face: at least 0.6 mm deep and 5 mm tall, or they fill in and read rough, worst in PETG. Suggest ironing for the top surfaces. |
 | Fits | Use the clearance per side measured for that material (slide, seat or press), not a generic value; see Measured fits. Without a measurement start at 0.2 mm per side and propose a coupon. |
 | Tall, narrow parts | Keep height over base under about 8:1 or add a brim, a wider foot or a lying pose. |
+
+## Visible face on the bed
+
+When the visible face prints face down, every feature on it starts on the
+bed or hangs over it. Shape each one for that pose:
+
+- **Recesses.** A screw countersink is a 45° cone that opens on the bed face,
+  never a flat counterbore. A groove or notch gets a V floor or a 45°
+  chamfered floor, never a flat floor that bridges. Check the face-down pose
+  with a printability check: the overhang area there should be near 0.
+- **Ornament relief.** Shallow carved patterns (vines, dots) print rough face
+  down. Drop them, or move the pattern into a colour inlay.
+- **Protrusions.** A dome, boss or knob that stands out of the visible face
+  blocks that pose. Make it a separate part that clicks in: a split peg
+  with a barb and a round-ended slot, or a hex plug. Print each piece in its
+  own best pose: the dome with its flat back on the bed, the plug standing.
+  A hex hole that runs parallel to the bed puts a vertex up, so its roof is
+  60°. Size the plug to the press fit in Measured fits, or propose a coupon
+  when that fit is not measured.
+- **Text and logos.** Raised or flush lettering is its own body, so it can
+  take another filament, as in Colour inlay.
+- **Holes without a job.** A hole that holds nothing and adds no strength
+  only shows on the visible face. Fill it.
+
+## Parts that wrap a corner or edge
+
+Corner feet, corner covers, lid corner caps, edge trims and rails sit on two
+or three faces of a box. A user mounts them by eye, and a part that looks
+symmetric gets turned the wrong way; once it is glued, the model has to
+follow the print.
+
+- Give every face the part covers the same lip or wall thickness, so any
+  orientation fits. Match the neighbouring trims to it.
+- When one face really needs a different thickness, key the part so it fits
+  only one way: an asymmetric peg or notch against the object, or at least a
+  visible mark (an engraved arrow or letter on the thick lip). In the report
+  and the assembly note, tell the user which face of the object gets the
+  thick lip, for example "6 mm lip on the short end, 3 mm on the long side".
+- A chiral part (a left and a right that are mirror images) gets an explicit
+  L or R engraved where it stays hidden after mounting, and the same letter
+  in its body name.
 
 ## Measured fits
 
@@ -88,6 +139,10 @@ same rules for every part it emits:
 
 ## Before you call the part done
 
+- Name the visible face in the report and say whether it prints on the bed.
+  If it does, confirm that no feature on it needs support in that pose.
+- For a corner or edge part, confirm every covered face has the same lip
+  thickness, or that the part is keyed and the report names the thick face.
 - Section each wall root, slot end and bed edge, and confirm the fillet,
   gusset or chamfer in the measured geometry, not only in the plan.
 - Run a printability check in the print pose: overhang area and `minWall`.

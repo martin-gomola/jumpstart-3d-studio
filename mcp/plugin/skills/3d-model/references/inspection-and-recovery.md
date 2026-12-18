@@ -130,11 +130,32 @@ Do not center or align reference geometry in a way that hides a placement error.
    the user requested replacement. Use `jumpstart_undo` with the current revision
    for recovery; do not undo unrelated edits.
 
+### Shared editing and large results
+
+- The user often edits in the same tab while you work. A preview whose
+  touched bodies did not change rebases and reports `rebased`; read its
+  `changedBodyIds`. A stale error names the current revision and the bodies
+  that changed: reread only those and preview again. Never claim the user
+  changed something you have not read. After two stale errors in a row,
+  ask the user to say when they are done editing, and keep each preview to
+  one part or one small group so it finishes between their edits.
+- Keep tool results small: pass `summary: true` to previews when you need
+  only checks, dimensions and changes; pass `bodyIds` (full id, a unique
+  prefix of 6 or more characters, or the exact name); leave `includeGeometry`, selectors, feature trees and images off unless the
+  step needs them, and read one body at a time. When a result is still saved
+  to a file, extract only the fields you need from it.
+- A plan with many holes, mesh Booleans or pair checks can pass the editor's
+  30 to 60 s limit. Split it into batches; when a timed-out check cannot run in
+  the preview, apply only if the rest passed and measure the result afterward
+  with `jumpstart_inspect_geometry`, reporting that check as done after apply.
+- On a failed `Preview requirements did not pass`, find the failing check in
+  the acceptance results before changing the plan. Never drop the requirement.
+
 ## Save and hand off
 
 Save with `jumpstart_save_document` when requested or part of the agreed task;
 reopen with `jumpstart_reopen_document` only for an intended restore or verification.
-A versioned save changes the revision, so reread it before subsequent edits.
+The revision covers the design only: a save or a rename does not change it.
 Use `jumpstart_export_model` with an explicit supported format: STL, 3MF, or STEP.
 Use `scope: "printable"` for manufactured design bodies or `scope: "assembly"`
 for design plus hardware; reference bodies are excluded in both. Optional

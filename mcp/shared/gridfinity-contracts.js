@@ -19,31 +19,29 @@ export const openSidesSchema = { type: "array", maxItems: 4, uniqueItems: true, 
 const fingerScoopSchema = { type: "string", enum: ["front", "back", "left", "right"], description: "Optional bin-only rounded ramp against a closed inside wall." };
 
 export const closeGapsSchema = { type: "boolean", description: "Bin-only; requires openSides. Square corners adjoining open edges and extend the body from the foot tops at Z=4.75 mm by 0.25 mm per open edge to the grid boundary. Enable on both adjoining bins for nominal flush contact. Feet below Z=4.75 mm remain unchanged; no rounded ledge under the joining edge. No connector or physical fit guarantee." };
-export const gridfinityOperationSchema = object({
-  id: text(80), type: { const: "gridfinity" }, name: text(80), kind: { type: "string", enum: ["insert", "bin", "baseplate"] },
-  columns: integer(1, GRIDFINITY_LIMITS.columns), rows: integer(1, GRIDFINITY_LIMITS.rows), heightUnits: integer(2, 12), floor: number(0.8, 6), wall: number(0.8, 4), lip: { type: "boolean" }, openSides: openSidesSchema, closeGaps: closeGapsSchema, fingerScoop: fingerScoopSchema, fingerScoopSlope: { type: "integer", enum: [1, 2] }, labelWall: { type: "boolean" },
-  dividers: object({ x: integer(0, 6), y: integer(0, 6) }, []), dividerPositions: dividerPositionsSchema, magnets: magnetPocketsSchema, position: vector(3), rotation: vector(3, 360),
-}, ["id", "type", "kind"]);
-gridfinityOperationSchema.description = "Editable Gridfinity insert, bin or matching baseplate. 42 mm pitch; insert/bin footprint 42*n-0.5 mm (closeGaps adds 0.25 mm per open edge), top Z=7*heightUnits. Plain baseplate height is 5 mm; magnets add a perforated carrier of pocket depth +0.8 mm beneath it. Its baseplatePlacementZ reports the aligned bin-bottom height. Lip/dividers/dividerPositions/openSides/closeGaps/labelWall are bin-only. labelWall adds a lowered, slanted front wall for a label and requires the front side to remain closed. dividerPositions optionally places each divider as a fraction of the clear inside width/depth from the left/front inside wall; array lengths must match dividers.x/y, otherwise dividers are evenly spaced. Open sides remove walls and their rim above the floor for separately printed adjoining bins. Maximum 6x6 cells.";
 const segment = { oneOf: [
   object({ type: { const: "line" }, start: point2, end: point2 }, ["type", "start", "end"]),
   object({ type: { const: "arc" }, start: point2, through: point2, end: point2 }, ["type", "start", "through", "end"]),
 ] };
-export const pocketOperationSchema = object({
-  id: text(80), type: { const: "pocket" }, target: text(80), profile: { oneOf: [
+export const binPocketSchema = object({
+  id: text(80), profile: { oneOf: [
     object({ type: { const: "circle" }, radius: number(0.01, 10000) }, ["type", "radius"]),
     object({ type: { const: "roundedRect" }, width: number(0.02, 10000), height: number(0.02, 10000), radius: number(0.01, 10000) }, ["type", "width", "height", "radius"]),
     object({ type: { const: "capsule" }, length: number(0.02, 10000), width: number(0.02, 10000) }, ["type", "length", "width"]),
     object({ type: { const: "contour" }, segments: { type: "array", minItems: 2, maxItems: 64, items: segment } }, ["type", "segments"]),
   ] }, position: point2, rotation: number(-360, 360), depth: number(0.01, 10000), clearance: number(0, 10),
-  minimumFloor: number(0.1, 10000), minimumWall: number(0.1, 10000), merge: { type: "boolean" }, referenceBodyId: text(80),
+  minimumFloor: number(0.1, 10000), minimumWall: number(0.1, 10000), merge: { type: "boolean" },
   sourceEvidence: object({ product: text(160), variant: text(160), url: text(2000), units: { type: "string", enum: ["mm", "cm", "in"] }, kind: { type: "string", enum: ["measured", "manufacturer", "model", "estimate"] } }, ["product", "kind"]),
-}, ["id", "type", "target", "profile", "depth", "clearance", "minimumFloor", "minimumWall"]);
-pocketOperationSchema.description = "Measured vertical pocket in an unchanged Gridfinity insert. Position is body-local XY; rotation is degrees about Z; cuts downward from insert top. Clearance is a true per-side 2D offset. Floor/wall and conservative neighboring-pocket bounds are enforced; merge authorizes overlap. Imported reconstruction and arbitrary 3D offset are unsupported. sourceEvidence records provenance without fetching URLs.";
-
-const { type: _type, target: _target, referenceBodyId: _reference, ...binPocketProperties } = pocketOperationSchema.properties;
-export const binPocketSchema = object(binPocketProperties, ["profile", "depth", "clearance"]);
-binPocketSchema.description = "Pocket cut into this insert bin when the drawer is built, with the pocket operation's fields and checks. Position is insert-local XY from its centre; id defaults to pocket-N; minimumFloor and minimumWall default to the bin's floor and wall. Rotating the drawer or bin turns pockets with it.";
+}, ["profile", "depth", "clearance"]);
+binPocketSchema.description = "Measured insert-local XY pocket; cuts downward from the top. id defaults to pocket-N; minimumFloor/minimumWall default to the insert floor/wall. Clearance is per side; merge explicitly authorizes overlap. Provenance is recorded without fetching URLs.";
+export const insertPocketSchema = object({ ...binPocketSchema.properties, referenceBodyId: text(80) }, binPocketSchema.required);
+insertPocketSchema.description = binPocketSchema.description;
+export const gridfinityOperationSchema = object({
+  id: text(80), type: { const: "gridfinity" }, name: text(80), kind: { type: "string", enum: ["insert", "bin", "baseplate"] },
+  columns: integer(1, GRIDFINITY_LIMITS.columns), rows: integer(1, GRIDFINITY_LIMITS.rows), heightUnits: integer(2, 12), floor: number(0.8, 6), wall: number(0.8, 4), lip: { type: "boolean" }, openSides: openSidesSchema, closeGaps: closeGapsSchema, fingerScoop: fingerScoopSchema, fingerScoopSlope: { type: "integer", enum: [1, 2] }, labelWall: { type: "boolean" },
+  dividers: object({ x: integer(0, 6), y: integer(0, 6) }, []), dividerPositions: dividerPositionsSchema, magnets: magnetPocketsSchema, pockets: { type: "array", maxItems: 16, items: insertPocketSchema, description: "Insert only. Measured pockets cut downward from the insert top." }, position: vector(3), rotation: vector(3, 360),
+}, ["id", "type", "kind"]);
+gridfinityOperationSchema.description = "Editable Gridfinity insert, bin or matching baseplate. 42 mm pitch; insert/bin footprint 42*n-0.5 mm (closeGaps adds 0.25 mm per open edge), top Z=7*heightUnits. Plain baseplate height is 5 mm; magnets add a perforated carrier of pocket depth +0.8 mm beneath it. Its baseplatePlacementZ reports the aligned bin-bottom height. Lip/dividers/dividerPositions/openSides/closeGaps/labelWall are bin-only. labelWall adds a lowered, slanted front wall for a label and requires the front side to remain closed. dividerPositions optionally places each divider as a fraction of the clear inside width/depth from the left/front inside wall; array lengths must match dividers.x/y, otherwise dividers are evenly spaced. Open sides remove walls and their rim above the floor for separately printed adjoining bins. Maximum 6x6 cells.";
 export const drawerLayoutOperationSchema = object({
   id: text(80), type: { const: "drawerLayout" }, layoutId: { type: "string", minLength: 1, maxLength: 80, pattern: "^[a-zA-Z0-9_-]+$" }, name: text(80),
   width: number(42, 881.99), depth: number(42, 881.99), height: number(14, 10000),

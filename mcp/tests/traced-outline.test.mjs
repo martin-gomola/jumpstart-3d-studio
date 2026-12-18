@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseOutline, outlinePocket } from "../shared/traced-outline.js";
-import { normalizePocket } from "../browser/plans/pockets.js";
+import { compileMcpModel } from "../browser/plans/models.js";
 import { listManagedImports, resolveManagedImports, OUTLINE_FORMATS } from "../server/imports.mjs";
 
 // The shape of Tracefinity's /files/tools/{id}/tool.svg: one outer polygon, then inner rings, in mm.
@@ -26,7 +26,10 @@ test("a Tracefinity tool SVG becomes a pocket contour within its reported deviat
   assert.equal(pocket.innerOutlinesIgnored, 1);
   const centre = pocket.profile.segments.reduce((sum, s) => [sum[0] + s.start[0], sum[1] + s.start[1]], [0, 0]).map(v => v / count);
   assert.ok(Math.hypot(...centre) < 0.5, "contour is centred on the outline");
-  normalizePocket({ id: "tool", type: "pocket", target: "insert", profile: pocket.profile, depth: 10, clearance: 1, minimumFloor: 1, minimumWall: 1 });
+  const compiled = compileMcpModel({ id: "trace", name: "Trace", seq: 0, mode: "advanced", bodies: [], sketches: [], planes: [], joints: [] },
+    { operations: [{ id: "insert", type: "gridfinity", kind: "insert", columns: 2, rows: 2, pockets: [{ profile: pocket.profile, depth: 10, clearance: 1 }] }] });
+  assert.equal(compiled.document.bodies[0].mcpPockets[0].profile.type, "contour");
+  assert.equal(compiled.document.bodies[0].node.mods.at(-1).op, "cut");
 });
 
 test("SVG y is flipped, physical units are honoured, and curves or missing units are rejected", () => {

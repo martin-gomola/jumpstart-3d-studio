@@ -54,9 +54,9 @@ native edits, missing/locked parts and external dependencies; do not delete them
 or bypass the check to force regeneration. Offer a new separate layout or
 reconcile the user's native edits instead.
 
-Put item-specific pockets on insert bins inside the layout with `bins[].pockets`
-rather than separate `pocket` operations, so they regenerate with it. They take
-the `pocket` operation's measured profile, position, depth, clearance and
+Put item-specific pockets on insert bins inside the layout with `bins[].pockets`,
+so they regenerate with it. They use the `gridfinity` insert's `pockets`
+measured profile, position, depth, clearance and
 `sourceEvidence`; a traced outline from `jumpstart_get_outline` becomes a
 `contour` profile. A bin's own `floor` or `wall` overrides the drawer default and
 also sets that bin's pocket material limits. Do not turn a

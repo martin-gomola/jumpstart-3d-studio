@@ -11,7 +11,7 @@ import { access, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { createGzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
-import { gridfinityOperationSchema, pocketOperationSchema, drawerLayoutOperationSchema } from "../shared/gridfinity-contracts.js";
+import { gridfinityOperationSchema, drawerLayoutOperationSchema } from "../shared/gridfinity-contracts.js";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateToolInput } from "../shared/schema.js";
@@ -25,6 +25,7 @@ import { inspectPrintProject } from "./print-project.mjs";
 import { FILAMENT_NAME_PATTERN, getFilamentReference } from "./filament-reference.mjs";
 import { parseOutline, outlinePocket, OUTLINE_LIMITS } from "../shared/traced-outline.js";
 import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
+import { summarizePreview } from "../browser/agent-contracts.js";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const DOCS = join(ROOT, "build", "site");
@@ -119,7 +120,7 @@ const modifierSchema = { oneOf: [
 ] };
 const fastenerSize = { type: "string", enum: ["M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12", "#6-32", "#8-32", "#10-24", "#10-32", "1/4-20", "1/4-28", "5/16-18", "5/16-24", "3/8-16", "3/8-24", "1/2-13", "1/2-20"] };
 const planOperationSchema = { oneOf: [
-  gridfinityOperationSchema, pocketOperationSchema, drawerLayoutOperationSchema,
+  gridfinityOperationSchema, drawerLayoutOperationSchema,
   { type: "object", additionalProperties: false, required: ["id", "type", "definitionBodyId", "name", "position"], properties: {
     id: { type: "string", minLength: 1, maxLength: 80 }, type: { const: "addInstance" },
     definitionBodyId: { type: "string", minLength: 1, maxLength: 80, description: "Native or STEP solid body ID, or an earlier reference that resolves to one such body." },
@@ -142,7 +143,6 @@ const planOperationSchema = { oneOf: [
   { type: "object", additionalProperties: false, required: ["id", "type", "source", "plane"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "mirror" }, source: { type: "string", maxLength: 80 }, plane: { type: "object", additionalProperties: false, required: ["normal"], properties: { origin: point3, normal: point3 } }, behavior: { type: "string", enum: ["linked", "join"], description: "Defaults to linked, which creates a new body that follows its source. Join keeps one body and merges a snapshot of the reflected source into it." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "plane"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "splitBody" }, target: { type: "string", maxLength: 80 }, plane: { type: "object", additionalProperties: false, required: ["origin", "normal"], properties: { origin: point3, normal: point3 }, description: "World-space plane in mm. The normalized positive-normal side keeps the target body id; the opposite side receives a new id." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "source", "mode", "axis", "count"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "pattern" }, source: { type: "string", maxLength: 80 }, mode: { type: "string", enum: ["linear", "circular"] }, axis: { type: "string", enum: axes }, count: { type: "integer", minimum: 2, maximum: 12, description: "Instances per direction for a linear pattern (count 4 with symmetric true produces 7 total); total instance count for a circular pattern, including the original." }, spacing: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, symmetric: { type: "boolean" }, angle: { type: "number", minimum: 1, maximum: 360, description: "Circular total angle. A full 360-degree pattern spaces instances around the full circle; a partial angle includes both endpoints." }, origin: point3 } },
-  { type: "object", additionalProperties: false, required: ["id", "type", "source", "path", "count"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "pathPattern" }, source: { type: "string", maxLength: 80 }, path: { type: "string", maxLength: 80, description: "An earlier typed path sketch made from connected lines and three-point arcs." }, mode: { type: "string", enum: ["fit", "spacing"], description: "Fit spaces count instances to an open path endpoint or around a closed path; spacing places count instances at an explicit interval." }, count: { type: "integer", minimum: 2, maximum: 12, description: "Total body instances, including the unchanged source body." }, spacing: { type: "number", exclusiveMinimum: 0, maximum: 10000, description: "Required when mode is spacing. Copies must fit between the anchor station and the selected endpoint, or within one closed loop." }, direction: { type: "string", enum: ["forward", "reverse"] }, orientation: { type: "string", enum: ["same", "follow-path"], description: "follow-path rotates each copy by the path tangent change from the source anchor station." }, anchor: { ...point3, description: "Optional world-space anchor projected to the nearest path point. Defaults to the source body's transformed local origin; the original body transform is preserved." } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "features", "mode", "axis", "count"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "featurePattern" }, target: { type: "string", maxLength: 80 }, features: { type: "array", minItems: 1, maxItems: 24, items: { type: "string", maxLength: 80 }, description: "Stable feature references: earlier modifier or boolean-feature operation ids, or native modifier ids from geometry inspection. Supported: holes, embosses, and sketch-backed extrude/revolve/sweep booleans." }, mode: { type: "string", enum: ["linear", "circular"] }, axis: { type: "string", enum: axes, description: "World-space axis. Feature positions and directions are transformed into the target body's local coordinates." }, count: { type: "integer", minimum: 2, maximum: 12, description: "Linear count means copies per side when symmetric is true. Circular count includes the source." }, spacing: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, symmetric: { type: "boolean" }, angle: { type: "number", minimum: 1, maximum: 360 }, origin: point3 } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "transform" }, target: { type: "string", maxLength: 80 }, position: point3, rotation: point3, relative: { type: "boolean" } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "tool", "operation"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "combine" }, target: { type: "string", maxLength: 80 }, tool: { type: "string", maxLength: 80 }, operation: { type: "string", enum: ["join", "cut", "intersect"] }, keepTool: { type: "boolean" } } },
@@ -150,18 +150,6 @@ const planOperationSchema = { oneOf: [
   { type: "object", additionalProperties: false, required: ["id", "type", "fastenerType", "size"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "fastener" }, fastenerType: { type: "string", enum: ["bolt", "nut", "rod", "cutter"] }, size: fastenerSize, length: { type: "number", exclusiveMinimum: 0, maximum: 10000, description: "Length in mm. Required for bolt, rod, and cutter; ignored for nut." }, clearance: { type: "number", minimum: -1, maximum: 0, description: "Thread print offset in mm. Default 0; values down to -1 loosen mating printed threads." }, left: { type: "boolean" }, position: point3, rotation: point3, name: { type: "string", maxLength: 80 } } },
   { type: "object", additionalProperties: false, required: ["id", "type", "gearType", "module", "teeth", "thickness"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "gear" }, gearType: { type: "string", enum: ["spur", "rack", "bevel"] }, module: { type: "number", minimum: 0.2, maximum: 50, description: "Metric gear module in mm." }, teeth: { type: "integer", minimum: 6, maximum: 120, description: "Integer tooth count. Rack length is module × tooth count × π." }, pressureAngle: { type: "number", minimum: 14, maximum: 30, description: "Pressure angle in degrees; defaults to 20." }, thickness: { type: "number", minimum: 0.1, maximum: 10000, description: "Face width in mm. For a bevel gear this is its axial width." }, coneAngle: { type: "number", minimum: 5, maximum: 80, description: "Pitch cone angle in degrees for a straight bevel gear; defaults to 45. Teeth are an approximation lofted between scaled sampled involute sections; mating accuracy is not certified, and spiral bevel teeth are not generated." }, bore: { type: "number", minimum: 0, maximum: 10000, description: "Optional spur or bevel gear center bore diameter in mm; it must fit inside the smallest root diameter and is not supported for racks." }, baseDepth: { type: "number", minimum: 0.1, maximum: 10000, description: "Rack backing depth below the standard tooth roots in mm; defaults to twice the module and is not supported for gears." }, position: point3, rotation: point3, name: { type: "string", maxLength: 80 } } },
   { type: "object", additionalProperties: false, required: ["id", "type"], properties: { id: { type: "string", maxLength: 80 }, type: { const: "knurl" }, diameter: { type: "number", minimum: 6, maximum: 150, description: "Knob outside diameter in mm; defaults to 20." }, length: { type: "number", minimum: 1, maximum: 200, description: "Axial extrusion length in mm; defaults to 15." }, grooves: { type: "integer", minimum: 8, maximum: 120, description: "Number of axial V grooves; defaults to about one groove per mm of circumference. Pitch below 0.8 mm may be too fine to print clearly on common FDM printers." }, depth: { type: "number", minimum: 0.1, maximum: 75, description: "Groove depth in mm. Must be deep enough to remain visible and no deeper than half the radius; defaults to half the groove pitch." }, bore: { type: "string", enum: ["none", "round", "hex", "d"], description: "Optional editable center bore. Hex size is measured across flats; D-flat faces +X." }, boreSize: { type: "number", minimum: 1, maximum: 300, description: "Bore diameter, or hex across-flats dimension, in mm. The design validator enforces one millimeter of remaining wall under the groove roots." }, boreDepth: { type: "number", minimum: 0.5, maximum: 200, description: "Blind bore depth in mm from the knob's bottom face (local Z=0); omit for a through bore." }, boreFlat: { type: "number", minimum: 0, maximum: 150, description: "D bore only: distance from the bore axis to the flat in mm, below half the bore size; defaults to 0.4 x boreSize. A 6 mm D shaft with a 4.5 mm flat height uses 1.5." }, position: { ...point3, description: "Centre of the knob's bottom face; the knob extends along local +Z." }, rotation: point3, name: { type: "string", maxLength: 80 } } },
-  { type: "object", additionalProperties: false, required: ["id", "type", "width", "phoneLength", "angle", "plateThickness", "ribThickness", "stopHeight", "stopDepth", "topEdgeToward", "position"], properties: {
-    id: { type: "string", maxLength: 80 }, type: { const: "phoneCradle" }, name: { type: "string", maxLength: 80 },
-    width: { type: "number", minimum: 30, maximum: 500, description: "Phone-rest width across world X in mm." },
-    phoneLength: { type: "number", minimum: 30, maximum: 300, description: "Length of the phone contact surface along its incline, in mm." },
-    angle: { type: "number", minimum: 10, maximum: 70, description: "Incline from horizontal in degrees." },
-    plateThickness: { type: "number", minimum: 1, maximum: 10, description: "Thin phone contact plate thickness in mm." },
-    ribThickness: { type: "number", minimum: 2, maximum: 30, description: "Width of each of the two side-support ribs, in mm." },
-    stopHeight: { type: "number", minimum: 3, maximum: 40, description: "Phone lower-stop height in mm." },
-    stopDepth: { type: "number", minimum: 2, maximum: 20, description: "Phone lower-stop depth in mm." },
-    topEdgeToward: { type: "string", enum: ["+Y", "-Y"], description: "+Y means the phone top edge leans toward the dashboard; -Y means it leans toward the driver. The screen faces the opposite Y direction." },
-    position: { ...point3, description: "World-space center of the phone's lower edge at the support base: [X across width, Y front/back, Z up], in mm." },
-  } },
   { type: "object", additionalProperties: false, required: ["id", "type", "target", "face", "layout"], properties: {
     id: { type: "string", maxLength: 80 }, type: { const: "holePattern" }, target: { type: "string", maxLength: 80 },
     face: { type: "string", enum: ["+x", "-x", "+y", "-y", "+z", "-z"], description: "World direction of the flat face. The farthest matching planar face is selected." },
@@ -264,7 +252,7 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_get_outline",
     title: "Read a traced tool outline as a pocket contour",
-    description: "Convert a managed SVG or tool JSON outline (for example a Tracefinity tool export, in mm, cm or in) into a closed line contour for a Gridfinity pocket operation. Returns profile (centred on its bounding box, +Y as seen from above), width and depth in mm, deviation (largest distance between the trace and the simplified contour), minimumClearance, innerOutlinesIgnored, and fingerHoles as extra pocket profiles positioned relative to the outline centre. Next: choose an insert at least width/depth plus clearance and walls, then preview a gridfinity insert with a pocket using this profile; set clearance to at least minimumClearance plus a fit allowance, and merge finger holes into it. Inner outlines are cut away with the tool; physical fit needs a test print.",
+    description: "Convert a managed SVG or tool JSON outline (for example a Tracefinity tool export, in mm, cm or in) into a closed line contour for a Gridfinity insert pocket. Returns profile (centred on its bounding box, +Y as seen from above), width and depth in mm, deviation (largest distance between the trace and the simplified contour), minimumClearance, innerOutlinesIgnored, and fingerHoles as extra pocket profiles positioned relative to the outline centre. Next: choose an insert at least width/depth plus clearance and walls, then preview a gridfinity insert with pockets using this profile; set clearance to at least minimumClearance plus a fit allowance, and merge finger holes into it. Inner outlines are cut away with the tool; physical fit needs a test print.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["assetId"],
       properties: {
@@ -316,7 +304,7 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_preview_minirack_part",
     title: "Preview a MiniRack part",
-    description: "Preview one rack part alone in its print pose. partId is a rack part id the Mini rack panel copies (corner-lid, tray-flexMini, shell-left-0), resolved against the open design's rack: the part that rack prints, at its fit, vents and material. Without a rack, catalog ids work. An unknown id lists the valid ones. Returns a geometry revision and a previewId for inspection and apply.",
+    description: "Preview a partId copied by Mini rack (corner-lid, tray-flexMini, shell-left-0) in print pose with this design's fit, vents and material, or catalog ids without a rack. Unknown ids list choices. Returns geometry revision and previewId for inspection/apply.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["partId", "expectedRevision"],
       properties: { ...commonEditor, partId: { type: "string", pattern: "^[a-zA-Z0-9-]{1,80}$" }, includeImage: { type: "boolean" } },
@@ -625,7 +613,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.94" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.103" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -843,6 +831,7 @@ async function callTool(name,args,transport) {
   return agentTrace.run(name,args,async()=>trimPreview(name,args,await executeTool(name,args)),transport);
 }
 function trimPreview(name, args, result) {
+  if (name.startsWith("jumpstart_preview_") && args.summary === true) return summarizePreview(result);
   if (!name.startsWith("jumpstart_preview_") || !Array.isArray(result?.bodies) || (args.includeSelectors !== false && args.includeFeatureTree !== false)) return result;
   const bodies = result.bodies.map(({ geometrySelectors, featureTree, ...body }) => ({
     ...body,
@@ -872,8 +861,8 @@ async function executeTool(name, args) {
       bodyRoles: { default: "design", values: ["design", "reference", "hardware"], assignment: "setRole native plan operation", exports: { printable: ["design"], assembly: ["design", "hardware"] } },
       joints: { create: "addJoint on prepositioned bodies in a joint-only plan with expectedRevision", types: ["revolute"], readback: "jumpstart_get_document.joints", originUnits: "world mm", angleUnits: "degrees", motion: "Drive joints in the editor" },
       components: { create: "addInstance from one native or STEP solid with expectedRevision", readback: "bodies[].definitionBodyId", jointEndpoints: "placed body IDs" },
-      operations: ["native Gridfinity bins, inserts and baseplates with optional aligned magnet pockets", "drawerLayout measured drawer planning with native bins and tiled baseplates", "setRole body metadata", "operator-managed STL/3MF/STEP/STP imports by digest id", "rectangular frame preset", "native bound rectangle/extrusion", "native parameters", "native Lathe profile/hollow/scale", "primitives", "circle/polygon/rounded-rectangle/line-arc-spline contour profiles", "line/arc path sketches", "extrude", "revolve", "loft", "sweep", "pipe", "coil", "linear/circular/path body patterns", "linear/circular patterns of editable hole, emboss, and sketch-backed boolean features", "transforms", "linked or joined body mirrors", "plane-based splitBody operation (two editable outputs)", "booleans", "native ISO/UNC fasteners", "native parametric spur, straight bevel, and rack gears (module, tooth count, pressure angle, face width, bevel cone angle, optional bore, and rack baseDepth)", "native axial knurled knobs (V-groove sketch, editable extrusion, optional round/hex/D bore)", "native phone cradle (thin angled plate, two ribs, and lower stop)", "fitted planar grid/staggered/circular round and shaped hole patterns", "fillet", "chamfer", "signed planar/cylindrical/spherical face offset", "shell", "hole", "thread", "planar emboss", "scale"],
-      inspection: ["top/side/isometric/section images with labeled world axes", "tessellated plane sections", "line/solid intervals", "dimensions", "axis-aligned parallel flat-bottom channels", "printability heuristics: downward overhang area and inward-normal thin-wall probes for a +Z build", "read-only print orientation ranking over axis and largest-flat-face poses", "mesh edge incidence and phone-cradle support connectivity", "semantic native signature queries", "targeted native feature edits", "native protected-region and outside-change-region material differences", "paired before/after detail images", "native/STEP single-solid pair distance, witness points and intersection volume"],
+      operations: ["native Gridfinity bins, inserts and baseplates with optional aligned magnet pockets", "drawerLayout measured drawer planning with native bins and tiled baseplates", "setRole body metadata", "operator-managed STL/3MF/STEP/STP imports by digest id", "native parameters", "native Lathe profile/hollow/scale", "primitives", "circle/polygon/rounded-rectangle/line-arc-spline contour profiles", "line/arc path sketches", "extrude", "revolve", "loft", "sweep", "pipe", "coil", "linear/circular body patterns", "linear/circular patterns of editable hole, emboss, and sketch-backed boolean features", "transforms", "linked or joined body mirrors", "plane-based splitBody operation (two editable outputs)", "booleans", "native ISO/UNC fasteners", "native parametric spur, straight bevel, and rack gears (module, tooth count, pressure angle, face width, bevel cone angle, optional bore, and rack baseDepth)", "native axial knurled knobs (V-groove sketch, editable extrusion, optional round/hex/D bore)", "fitted planar grid/staggered/circular round and shaped hole patterns", "fillet", "chamfer", "signed planar/cylindrical/spherical face offset", "shell", "hole", "thread", "planar emboss", "scale"],
+      inspection: ["top/side/isometric/section images with labeled world axes", "tessellated plane sections", "line/solid intervals", "dimensions", "axis-aligned parallel flat-bottom channels", "printability heuristics: downward overhang area and inward-normal thin-wall probes for a +Z build", "read-only print orientation ranking over axis and largest-flat-face poses", "mesh edge incidence", "semantic native signature queries", "targeted native feature edits", "native protected-region and outside-change-region material differences", "paired before/after detail images", "native/STEP single-solid pair distance, witness points and intersection volume"],
       exports: ["stl", "step", "3mf"],
       drawings: { formats: ["svg", "pdf"], sheets: ["A4", "A3"], views: ["front", "top", "right", "iso"], dimensions: ["measured overall sizes", "grouped diameter callouts", "requested horizontal, vertical, aligned and diameter dimensions with tolerances"], later: ["section and detail views", "angle dimensions", "DXF"] },
       unsupported: ["interactive pedal/chisel session automation", "spiral bevel tooth geometry and automatic gear-pair placement or mating-accuracy certification", "patterning feature types other than holes, embosses, and sketch-backed extrude/revolve/sweep booleans", "Split Face (the editor cannot edit it and its kernel face selector has no distance/ambiguity guard)", "general sketch constraint solver", "independent analytic contour self-intersection checks (preview relies on CAD kernel face construction)", "sweep taper and twist", "pipe paths picked from existing body edges", "dimensional algebra", "automatic stable topological naming", "mesh-to-parametric reconstruction", "exact mesh pair queries and automatic datum mating", "exact minimum wall thickness everywhere (printability probes sample points)", "physical fit or printability certification"],
@@ -882,9 +871,7 @@ async function executeTool(name, args) {
     }, args);
     case "jumpstart_start_tutorial": return await run("start_tutorial", { ...args, editorId: host(args) });
     case "jumpstart_get_tutorial_status": return await run("get_tutorial_status", { ...args, editorId: host(args) });
-    case "jumpstart_preview_native_model": return await run("preview_native_model", { ...args, editorId: host(args) });
     case "jumpstart_preview_native_parameters": return await run("preview_native_parameters", { ...args, editorId: host(args) });
-    case "jumpstart_preview_frame": return await run("preview_frame", { ...args, editorId: host(args) });
     case "jumpstart_preview_lathe": return await run("preview_lathe", { ...args, editorId: host(args) });
     case "jumpstart_list_imports": return await listManagedImports(IMPORTS);
     case "jumpstart_get_outline": {
@@ -909,9 +896,9 @@ async function executeTool(name, args) {
       const imports = [...new Set((args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId))];
       if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} distinct assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
-      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
+      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
     }
-    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
+    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
     case "jumpstart_preview_feature_edit": return await run("preview_feature_edit", { ...args, editorId: host(args) });
     case "jumpstart_preview_parameters": return await run("preview_parameters", { ...args, editorId: host(args) });
     case "jumpstart_inspect_geometry": return await run("inspect_geometry", { ...args, editorId: host(args) });
@@ -948,7 +935,7 @@ async function executeTool(name, args) {
       if (args.slicerHandoff) {
         const registered = handleSlicer.register(bytes);
         const origin = `http://${BROWSER_HOST}:${server.address().port}`;
-        slicerHandoff = { ...registered, ...buildSlicerHandoffLinks(origin, registered.id) };
+        slicerHandoff = { ...registered, ...buildSlicerHandoffLinks(origin, registered.id, name) };
       }
       let meshValidation;
       if (args.format === "stl") {
@@ -1005,7 +992,7 @@ async function writeExport(fileName, bytes) {
 
 function sanitizeName(value) {
   if (typeof value !== "string" || value.length > 80) throw new Error("Export name must be a string of at most 80 characters");
-  const name = value.trim().replace(/\.[a-z0-9]+$/i, "").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "-").replace(/\s+/g, "-").replace(/^\.+|\.+$/g, "").slice(0, 80);
+  const name = value.trim().replace(/\.[a-z0-9]+$/i, "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9.]+/g, "_").replace(/^[._]+|[._]+$/g, "").slice(0, 80);
   return name || "design";
 }
 
@@ -1055,7 +1042,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.94" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.103" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1065,7 +1052,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.94" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.103" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

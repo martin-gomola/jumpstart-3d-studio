@@ -5,7 +5,6 @@ import { inspectNativePairs } from "./inspection/pair-inspection.js";
 import { bodyRole, selectExportBodies } from "../../src/bodyRoles.js";
 import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
-import { compileFramePlan } from "./plans/frame-plan.js";
 import { matrixForTransform, matrixMultiply } from "./plans/plan-geometry.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { deleteBodies } from "../../src/ops.js";
@@ -26,6 +25,7 @@ import { normalizeSectionNote } from "../shared/section-notes.js";
 import { sectionNotesSvg } from "../shared/section-note-render.js";
 import { modelNoteLocation, modelNoteView, notePointInWorld, surfaceNoteLocation, surfaceNoteText, SURFACE_NOTE_VIEW } from "../shared/model-notes.js";
 import { listSectionNotes, saveSectionNote } from "./section-notes.js";
+import { skippedStepError } from "./build-notes.js";
 import { initNotesWorkspace } from "./ui/model-notes.jsx";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
 import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
@@ -38,7 +38,7 @@ import { meshArea } from "../../src/print-estimate.js";
 import { composeDrawing, drawingCameras, drawingPDF, drawingSVG, normalizeDrawing } from "../shared/drawing-sheet.js";
 import { summarizeDrawerLayouts } from "./plans/drawer-layout.js";
 
-import { createNativeParametricModel, reviseNativeParameters } from "./native-parameters.js";
+import { reviseNativeParameters } from "./native-parameters.js";
 import { compileLathePlan } from "./plans/lathe-plan.js";
 import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
@@ -50,6 +50,7 @@ import { columnFiles, minirackPartPlan, planRack, PRINT, rackBodyColor, readRack
 import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
+import { acceptanceFailure, createRevisionHistory, designRevision, fingerprint, resolveBodyIds, summarizePreview, validateSummary } from "./agent-contracts.js";
 
 const BRIDGE = "/__mcp";
 const HEARTBEAT_MS = 5_000;
@@ -59,17 +60,6 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
 function id() {
   return globalThis.crypto?.randomUUID?.() ?? `js3d-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-}
-
-function fingerprint(doc) {
-  const value = JSON.stringify(doc);
-  let first = 0x811c9dc5, second = 0x9e3779b9;
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    first = Math.imul(first ^ code, 0x01000193);
-    second = Math.imul(second ^ (code + i), 0x85ebca6b);
-  }
-  return `${value.length}-${(first >>> 0).toString(16)}-${(second >>> 0).toString(16)}`;
 }
 
 function geometryFingerprint(body, document) {
@@ -115,7 +105,6 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
     ...(includeGeometry ? { editing: featureEditContext(store.view,body) } : {}),
     ...(body.turned ? { turned: clone(body.turned) } : {}),
     ...(body.mcpLathe ? { latheRecipe: clone(body.mcpLathe.plan), latheSampling: clone(body.mcpLathe.sampling) } : {}),
-    ...(body.mcpPhoneCradle ? { phoneCradle: clone(body.mcpPhoneCradle) } : {}),
     hidden: !!body.hidden,
     locked: !!body.locked,
     error: app.scene.errors.get(body.id) ?? null,
@@ -169,9 +158,9 @@ function referencedSketchIds(body, document, visited = new Set(), ids = new Set(
 
 function documentSummary(app, editorId, revision, includeGeometry = false, options = {}) {
   const doc = store.doc;
-  const wanted = options.bodyIds ? new Set(options.bodyIds) : null;
-  if (wanted && (wanted.size !== options.bodyIds.length || [...wanted].some((id) => !doc.bodies.some((body) => body.id === id)))) throw new Error("bodyIds must contain unique existing body ids");
-  const bodies = doc.bodies.filter((body) => !body.cutPreview && (!wanted || wanted.has(body.id)));
+  const existing = doc.bodies.filter(body => !body.cutPreview);
+  const wanted = options.bodyIds === undefined ? null : new Set(resolveBodyIds(options.bodyIds, existing));
+  const bodies = existing.filter(body => !wanted || wanted.has(body.id));
   const sketchIds = new Set();
   if (wanted) for (const body of bodies) for (const id of referencedSketchIds(body, doc)) sketchIds.add(id);
   const x2d = loadStoredX2DProfiles(globalThis.localStorage);
@@ -266,6 +255,8 @@ function readyBodies(app, bodyIds) {
     const view = app.scene.views.get(bodyId);
     if (error) return { id: bodyId, error };
     if (!view?.data || view.pending) return { id: bodyId, pending: true };
+    const skipped = skippedStepError(app.scene.kernel?.get?.(body._key)?.notes);
+    if (skipped) return { id: bodyId, error: skipped };
     return { id: bodyId, body, view };
   });
   return results;
@@ -414,8 +405,14 @@ export function initMcp(app) {
   let pollAbort = null;
   let retryTimer = null;
 
-  const currentRevision = () => fingerprint(store.doc);
-  const viewportSelection = enabled && createViewportSelection(app, { revision: currentRevision, geometryFingerprint, id, assertIdle });
+  const revisionHistory = createRevisionHistory(resolveNode);
+  const currentRevision = () => revisionHistory.remember(store.doc);
+  const viewportSelection = enabled && createViewportSelection(app, { revision: currentRevision, geometryFingerprint, id, assertIdle,
+    canRebase: selection => {
+      try { revisionHistory.check(selection.revision, store.doc, { action: "preview_model", params: { bodyId: selection.bodyId } }); return true; }
+      catch { return false; }
+    },
+  });
   if (viewportSelection) {
     mountViewportSelection(viewportSelection, workspace, app.vp.canvas);
     // Right-click on a part: only the clipboard. The reference carries the bodyId, so nothing gets
@@ -475,7 +472,7 @@ export function initMcp(app) {
   }
 
   function checkRevision(expectedRevision) {
-    if (expectedRevision !== undefined && expectedRevision !== currentRevision()) throw new Error("The document changed; read it again before continuing");
+    revisionHistory.check(expectedRevision, store.doc);
   }
 
   function requireViewportSelection(selectionId, expectedRevision) {
@@ -488,6 +485,7 @@ export function initMcp(app) {
 
   async function previewCompiled(compiled, plan, includeImage, section, extra = {}) {
     const baseSnapshot = currentRevision();
+    const baseMetadata = { name: store.doc.name, ver: store.doc.ver, _updated: store.doc._updated };
     if (compiled.document.id === store.doc.id) assertJointEndpointsPreserved(store.doc, compiled.document);
     const linkError = componentLinkError(compiled.document, compiled.document.id === store.doc.id ? store.doc : undefined);
     if (linkError) throw new Error(linkError);
@@ -609,9 +607,7 @@ export function initMcp(app) {
       result.changes = comparePreviewBodies(beforeBodies, afterBodies, beforeSignatures, afterSignatures);
       if (result.valid) {
         const box = app.scene.allBox((body) => compiled.affectedBodyIds.includes(body.id));
-        const phoneCradle = compiled.document.bodies.find((body) => body.mcpPhoneCradle)?.mcpPhoneCradle;
-        const coordinateFrame = phoneCradle?.coordinateFrame || { description: "X across · Y depth · Z up", orientation: "+X / +Y / +Z" };
-        if (phoneCradle) result.phoneCradle = clone(phoneCradle);
+        const coordinateFrame = { description: "X across · Y depth · Z up", orientation: "+X / +Y / +Z" };
         const imageSection = section || (detail ? undefined : { axis: "X", offset: (box.min.x + box.max.x) / 2, default: true });
         if (includeImage && !box.isEmpty()) Object.assign(result, previewImages(app, box, imageSection, coordinateFrame, compiled.affectedBodyIds,detail,detail?"after":undefined));
         if (beforeImages) {
@@ -623,17 +619,7 @@ export function initMcp(app) {
           nativeBody: { node: resolveNode(body.node, compiled.document), m: body.m.slice() },
           mesh: { vertices: view.data.vertices, triangles: view.data.triangles, matrix: Array.from(view.group.matrix.elements) },
           selectors: bodyInfo(body, app, true).geometrySelectors,
-          ...(body.mcpPhoneCradle ? { phoneCradle: clone(body.mcpPhoneCradle) } : {}),
         }]));
-        if (compiled.designContext?.preset === "rectangular_frame") {
-          const expected = Object.fromEntries(["outerWidth", "outerDepth", "height", "wall"].map(name => [name, compiled.parameters[name].value]));
-          const inspection = inspectGeometry([...geometries.values()][0].mesh, { frame: expected, tolerance: 0.01 });
-          result.frameInspection = { ...inspection.frame, meshValidation: inspection.meshValidation };
-          if (!inspection.frame.passed || !inspection.meshValidation.valid) {
-            result.valid = false; result.errors.push({ error: "Generated frame failed independent geometry checks" });
-            result.validation.geometricRequirements = "failed";
-          } else result.validation.geometricRequirements = "passed";
-        }
         const bytes = [...geometries.values()].reduce((sum, { mesh }) => sum + (mesh.vertices.byteLength || mesh.vertices.length * 8) + (mesh.triangles.byteLength || mesh.triangles.length * 8), 0);
         if (bytes > 32 * 1024 * 1024) throw new Error("Preview geometry exceeds the 32 MiB inspection cache budget");
         if (result.valid) {
@@ -645,9 +631,9 @@ export function initMcp(app) {
             result.acceptance = acceptance;
             result.validation.geometricRequirements = acceptance.status;
             result.valid = acceptance.passed;
-            if (!acceptance.passed) result.errors.push({ error: "Preview requirements did not pass", category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
+            if (!acceptance.passed) result.errors.push({ error: acceptanceFailure(acceptance), category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
           }
-          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints });
+          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseMetadata, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints });
         }
         const cacheBytes = () => [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
         while (previews.size > 20 || cacheBytes() > 64 * 1024 * 1024) previews.delete(previews.keys().next().value);
@@ -722,7 +708,7 @@ export function initMcp(app) {
     const rebuild = recipe && (sourceDocument.builderRecipes || []).some((entry) => entry.id === recipe.id)
       ? prepareRebuild(sourceDocument, recipe.id, rawRecipe.reset ?? []) : null;
     if (rebuild && replaceBodyIds.length) throw new Error("A recipe rebuild chooses its own bodies; leave replaceBodyIds empty");
-    const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds);
+    const compiled = compileMcpModel(rebuild ? rebuild.document : sourceDocument, rawPlan, replaceBodyIds, { mode: app.mode });
     // A rack recipe carries the filament colours: its generated parts take them (rackBodyColor, read
     // from the generated names), on every update too, so CAD shows the colours chosen in the builder.
     const colors = recipe?.builder === "rack" ? readRackRecipe(recipe.recipe)?.colors : rawColors ? readRackRecipe({ stack: [], colors: rawColors })?.colors : null;
@@ -766,7 +752,7 @@ export function initMcp(app) {
     }
     const [status] = readyBodies(app, [p.bodyId]);
     if (status.error || status.pending) throw new Error(status.error || "Geometry is still building; retry read-only inspection");
-    return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors, ...(status.body.mcpPhoneCradle ? { phoneCradle: clone(status.body.mcpPhoneCradle) } : {}) };
+    return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors };
   }
 
   function notesTarget(bodyId) {
@@ -791,15 +777,13 @@ export function initMcp(app) {
     if (applied.has(previewId)) return applied.get(previewId);
     const preview = previews.get(previewId);
     if (!preview) throw new Error("Preview expired or unknown; preview the model again");
-    if (store.doc.id !== preview.baseDocumentId || fingerprint(store.doc) !== preview.baseSnapshot) {
+    if (store.doc.id !== preview.baseDocumentId || designRevision(store.doc) !== preview.baseSnapshot) {
       previews.delete(previewId);
       throw new Error("The document changed after preview; preview the plan again before applying it");
     }
     if (preview.viewportSelectionId) requireViewportSelection(preview.viewportSelectionId, preview.baseSnapshot);
-    if (preview.acceptance && !preview.acceptance.passed) throw new Error("Preview requirements did not pass; correct the model and preview again before applying");
+    if (preview.acceptance && !preview.acceptance.passed) throw new Error(`${acceptanceFailure(preview.acceptance)}; correct the model and preview again before applying`);
     const checkedCandidates = new Set([...(preview.compiled.createdBodyIds || []), ...(preview.compiled.affectedBodyIds || [])]);
-    const cradleBodyIds = preview.compiled.document.bodies.filter((body) => checkedCandidates.has(body.id) && body.mcpPhoneCradle).map((body) => body.id);
-    if (cradleBodyIds.some((bodyId) => !preview.meshChecks?.has(bodyId))) throw new Error("Inspect every phone-cradle preview with mesh validation before applying it");
     if (preview.failedMesh || [...(preview.checks?.values() || [])].some((pass) => !pass)) throw new Error("Preview has failed requested geometry checks; correct the model or resolve the reported measurement before applying");
     const bodies = {};
     for (const bodyId of checkedCandidates) {
@@ -810,7 +794,13 @@ export function initMcp(app) {
     }
     const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
+    if (next.id === store.doc.id) for (const key of ["name", "ver", "_updated"]) {
+      if (store.doc[key] === preview.baseMetadata[key]) continue;
+      if (store.doc[key] === undefined) delete next[key]; else next[key] = store.doc[key];
+    }
     if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts, preview.partKeys);
+    // The design reopens in the mode it was applied in (app.js load).
+    next.mode = preview.plan.mode || "advanced";
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);
@@ -886,24 +876,34 @@ export function initMcp(app) {
   }
 
   async function execute(command) {
+    if (!command.action.startsWith("preview_")) return executeCurrent(command);
+    const params = command.params || {};
+    validateSummary(params.summary);
+    assertIdle();
+    const rebased = revisionHistory.check(params.expectedRevision, store.doc, { action: command.action, params, selected: viewportSelection && viewportSelection.read() });
+    const result = await executeCurrent({ ...command, params: { ...params,
+      ...(rebased ? { expectedRevision: rebased.to } : {}), ...(params.summary ? { includeImage: false } : {}),
+    } });
+    if (rebased) result.rebased = rebased;
+    if (!params.summary) return result;
+    const bodies = {};
+    for (const [bodyId, geometry] of previews.get(result.previewId)?.geometries || []) {
+      try { bodies[bodyId] = inspectGeometry(geometry.mesh, {}).meshValidation; }
+      catch (error) { bodies[bodyId] = { valid: null, error: error.message }; }
+    }
+    result.meshValidation = { valid: Object.keys(bodies).length ? Object.values(bodies).every(body => body.valid === true) : null, bodies };
+    return summarizePreview(result);
+  }
+
+  async function executeCurrent(command) {
     const p = command.params || {};
     switch (command.action) {
       case "start_tutorial":
         assertIdle(); checkRevision(p.expectedRevision); return tutorials.start(p.tutorialId);
       case "get_tutorial_status": return tutorials.status();
-      case "preview_native_model": {
-        assertIdle(); checkRevision(p.expectedRevision);
-        const compiled = createNativeParametricModel(store.doc, p.plan);
-        return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
-      }
       case "preview_native_parameters": {
         assertIdle(); checkRevision(p.expectedRevision);
         const compiled = reviseNativeParameters(store.doc, { values: p.values });
-        return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
-      }
-      case "preview_frame": {
-        assertIdle(); checkRevision(p.expectedRevision);
-        const compiled = compileFramePlan(store.doc, p.plan);
         return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
       }
       case "preview_lathe": {
@@ -998,16 +998,11 @@ export function initMcp(app) {
             result.geometricRequirements = statuses.includes("failed") ? "failed" : statuses.includes("unknown") ? "unknown" : "passed";
           }
         }
-        if (source.phoneCradle) {
-          const connectedComponents = result.meshValidation?.disconnectedComponents ?? null;
-          result.phoneCradle = { ...clone(source.phoneCradle), supportConnectivity: { connectedComponents, expectedComponents: 1, passed: connectedComponents === 1 && result.meshValidation?.valid === true, source: "independent tessellated mesh component check" } };
-        }
         if (p.previewId) {
           const preview = previews.get(p.previewId);
           preview.checks ||= new Map();
           if (result.pair?.acceptance) preview.checks.set(`pair:${p.bodyId}:${p.againstBodyId}`, result.pair.acceptance.passed);
           for (const check of result.checks) preview.checks.set(`${p.bodyId}:${check.id}`, check.pass);
-          if (result.frame) preview.checks.set(`${p.bodyId}:rectangularFrame`, result.frame.passed);
           if (result.meshValidation) { preview.meshChecks ||= new Map(); preview.meshChecks.set(p.bodyId, result.meshValidation.valid); preview.failedMesh = [...preview.meshChecks.values()].some((pass) => !pass); }
         }
         return result;
@@ -1119,7 +1114,7 @@ export function initMcp(app) {
       }
       case "save_document": {
         assertIdle(); checkRevision(p.expectedRevision);
-        const result = app.projects.saveLocalMcp({ versioned: p.versioned === true });
+        const result = await app.projects.saveLocalMcp({ versioned: p.versioned === true });
         return { ...result, revision: currentRevision() };
       }
       case "export_project": {
@@ -1140,7 +1135,7 @@ export function initMcp(app) {
       }
       case "reopen_document": {
         assertIdle(); checkRevision(p.expectedRevision);
-        const result = app.projects.reopenLocalMcp(p.documentId);
+        const result = await app.projects.reopenLocalMcp(p.documentId);
         const deadline = Date.now() + BUILD_TIMEOUT_MS;
         while (readyBodies(app, store.doc.bodies.map((body) => body.id)).some((entry) => entry.pending) && Date.now() < deadline) await sleep(50);
         return { ...result, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision(), true) };

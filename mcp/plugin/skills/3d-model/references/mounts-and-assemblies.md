@@ -7,7 +7,7 @@
 - Place linked instances
 - Add a revolute joint
 - Classify assembly context
-- Vehicle phone holders and the `phoneCradle` recipe
+- Vehicle phone holders with native sketches and extrusions
 - Phone cases
 
 ## Use a MiniRack catalog part
@@ -126,38 +126,27 @@ For vehicle-mounted parts, establish X across, +Y toward the dashboard, and Z up
 State which direction the phone top edge leans, which way its screen faces, and
 where the lower stop sits. Resolve critical orientation before applying.
 
-Use `phoneCradle` for a thin contact plate, two side ribs and a lower stop. Supply
-contact width and length, angle, plate/rib thickness, stop dimensions, lower-edge
-position and `topEdgeToward`. `+Y` leans the phone top toward the dashboard and
-faces the screen toward -Y, the driver. The operation makes one editable body
-with a native plate primitive and native boolean joins for the ribs and stop.
-Combine the previewed body with an editable tray or base as needed. Use it
-instead of manually rotated wedges.
+Build angled stands and cradles with native sketches and extrusions through
+`jumpstart_preview_model`. Make a thin contact plate, two side ribs and a lower
+stop, joined into one body. Expose contact width/length, incline, plate and rib
+thickness, stop dimensions, and lower-edge position as named `plan.parameters`.
+Define the incline relative to the horizontal and verify it in the side section.
+For example, a provisional design may use a 72 × 145 mm contact area, 50 degree
+incline, 3 mm plate, 8 mm ribs, 12 × 8 mm stop and lower edge at [0, -30, 5].
+Use supplied dimensions instead when available.
 
-```json
-{
-  "name": "Angled phone cradle",
-  "operations": [{
-    "id": "cradle",
-    "type": "phoneCradle",
-    "width": 72,
-    "phoneLength": 145,
-    "angle": 50,
-    "plateThickness": 3,
-    "ribThickness": 8,
-    "stopHeight": 12,
-    "stopDepth": 8,
-    "topEdgeToward": "+Y",
-    "position": [0, -30, 5]
-  }]
-}
-```
+For a top edge leaning toward +Y, the screen faces -Y, toward the driver.
+Sketch the side profile in that frame, extrude across X, and join ribs and the
+stop with positive material overlap. Apply the print-design root and bed-edge
+rules in the chosen print pose. Do not replace the requested thin plate and
+ribs with a solid wedge.
 
-Inspect the axis-labeled top, driver-side, and isometric images. Run
-`jumpstart_inspect_geometry` with mesh validation and require the returned
-`phoneCradle.supportConnectivity.passed` check before apply. This confirms the
-generated supports form one connected mesh; it does not establish vehicle fit,
-phone-case clearance, structural strength, or printability.
+Inspect axis-labeled top, driver-side and isometric views. Attach a per-body
+check `{"id":"connected-support","kind":"components","expected":1}` to
+require one connected support mesh, plus `dimension` checks for the agreed
+bounds. Run `jumpstart_inspect_geometry` with mesh validation before apply.
+Failed or unknown checks block apply. Connectivity does not establish vehicle
+fit, phone-case clearance, structural strength or printability.
 
 A charger cover describes a top outline; it does not establish the dimensions of
 the tapered cavity beneath it. Keep conceptual cavity dimensions labeled as

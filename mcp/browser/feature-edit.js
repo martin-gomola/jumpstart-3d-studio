@@ -12,7 +12,7 @@ export function featureEditContext(document, body) {
       limits: "Edit the definition body to change linked geometry." };
   }
   const model = document.mcpModels?.find(m => m.bodyIds?.includes(body.id));
-  let special = body.mcpGridfinity || body.mcpDrawerLayout || body.mcpLathe || body.mcpPhoneCradle;
+  let special = body.mcpGridfinity || body.mcpDrawerLayout || body.mcpLathe;
   let mesh = false, expressions = false;
   if (!special && !model) JSON.stringify(body.node, (k, v) => { if (k === "t" && ["mesh", "step"].includes(v)) mesh = true; if (k === "exprs" && v && Object.values(v).some(x=>typeof x === "string" && x.trim())) expressions = true; return v; });
   const dependents = special || model ? [] : document.bodies.filter(b => b.id !== body.id && JSON.stringify(b.node).includes(`"srcBody":"${body.id}"`)).map(b => b.id);
@@ -20,7 +20,7 @@ export function featureEditContext(document, body) {
   const features = [{ id: "$base", kind: body.node?.t, fields: body.node?.t === "extrude" && body.node.mode === "one" ? ["distance"] : [], values: body.node?.t === "extrude" ? {distance:body.node.dist} : {}, removable: false },
     ...(body.node?.mods || []).slice(0,128).map(m => ({ id: m.id, kind: m.t, fields: availableFields(m), values: Object.fromEntries(availableFields(m).map(name=>[name,name === "position" ? m.at?.[0]?.p || m.p : m[fields[m.t][name]]])), removable: !!fields[m.t] && !m.sets?.length }))];
   return { representation: mesh ? "imported_or_mesh" : model ? "parameter_template" : special || expressions ? "managed_or_bound_native" : "native",
-    preferredTool: model ? "jumpstart_preview_parameters" : expressions ? "jumpstart_preview_native_parameters" : body.mcpLathe ? "jumpstart_preview_lathe" : body.mcpGridfinity || body.mcpDrawerLayout || body.mcpPhoneCradle ? "jumpstart_preview_model" : blocked ? "jumpstart_get_capabilities" : features.some(f=>f.fields.length && typeof f.id === "string") ? "jumpstart_preview_feature_edit" : "jumpstart_preview_resize_body",
+    preferredTool: model ? "jumpstart_preview_parameters" : expressions ? "jumpstart_preview_native_parameters" : body.mcpLathe ? "jumpstart_preview_lathe" : body.mcpGridfinity || body.mcpDrawerLayout ? "jumpstart_preview_model" : blocked ? "jumpstart_get_capabilities" : features.some(f=>f.fields.length && typeof f.id === "string") ? "jumpstart_preview_feature_edit" : "jumpstart_preview_resize_body",
     ...(model ? { modelId: model.id } : {}), editable: !blocked,
     features: features.map(f => ({ ...f, editable: !blocked && typeof f.id === "string" && (f.fields.length > 0 || f.removable) })),
     dependentBodyIds: dependents, truncated: (body.node?.mods?.length || 0)>128,

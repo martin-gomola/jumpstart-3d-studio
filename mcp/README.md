@@ -234,9 +234,9 @@ The `drawerLayout` operation accepts `width`, `depth`, `height`, `bins`, optiona
 `dividers`, `dividerPositions` and `lip`. Divider positions are fractions across
 the clear inside width/depth from the left/front inside wall; omit them for even
 spacing. The drawer's `floor` and `wall` are defaults; a bin's own
-`floor` or `wall` overrides them. Insert bins accept `pockets`: the `pocket`
-operation's fields without `type` and `target`, positioned from the insert
-centre. `minimumFloor` and `minimumWall` default to the bin's floor and wall, and
+`floor` or `wall` overrides them. Insert bins accept `pockets`: measured profiles
+with depth and clearance, positioned from the insert centre.
+`minimumFloor` and `minimumWall` default to the bin's floor and wall, and
 pockets are cut and checked when the layout builds, so they regenerate and
 rotate with it. Limits: 20 cells per direction, 16 bins, and 144 generated
 grid cells. `get_document` returns saved `drawerLayouts` and whether they remain
@@ -378,10 +378,8 @@ apply commits a successful preview as one undoable edit.
 | `jumpstart_preview_model` | Preview a typed model plan with primitives, sketches, features, operations, and digest-referenced managed imports. |
 | `jumpstart_preview_resize_body` | Preview an exact body resize while preserving its base, center, or corner anchor. |
 | `jumpstart_preview_new_document` | Preview an empty document as a recoverable edit. |
-| `jumpstart_preview_native_model` | Preview a dimensioned rectangle and expression-bound extrusion using native document parameters. |
 | `jumpstart_preview_native_parameters` | Preview changes to native document parameters. |
 | `jumpstart_preview_parameters` | Preview parameter changes to a saved MCP model template. |
-| `jumpstart_preview_frame` | Preview a rectangular spacer frame. |
 | `jumpstart_preview_lathe` | Preview a turned part from an axial profile, with optional hollowing and scale. |
 | `jumpstart_inspect_geometry` | Measure live/preview dimensions, sections and meshes, or native-solid pair distance and intersection volume. |
 | `jumpstart_select_geometry` | Find native edges or faces by geometric properties; reports ambiguity instead of guessing. |
@@ -414,25 +412,6 @@ implementation cannot be edited and its kernel selector can choose a nearby
 face after topology changes. Imported STL/STEP/3MF bodies can be inspected,
 resized, and exported through the existing tools, but MCP does not open a file
 picker or accept host file paths.
-
-### Phone cradles and orientation
-
-`jumpstart_preview_model` accepts an editable `phoneCradle` operation with an
-explicit `topEdgeToward` direction. Its frame is X across the part, +Y toward the
-dashboard, and Z up. `topEdgeToward: "+Y"` leans the phone's top edge toward the
-dashboard and faces the screen toward the driver (-Y); `"-Y"` reverses both.
-The operation builds a thin contact plate, two side ribs, and a lower stop as
-native editable primitive and boolean features in one cradle body. Later plan
-operations can combine that cradle with a tray or another editable base. Supply the phone contact width,
-contact length along the incline, angle, plate/rib thicknesses, stop dimensions,
-and lower-edge position in millimetres.
-
-Preview images carry an XYZ axis triad and camera-direction labels. For a
-`phoneCradle`, inspect the returned orientation metadata, then call
-`jumpstart_inspect_geometry` with mesh validation. It reports whether the plate,
-ribs, and stop form one connected mesh. Applying a phone-cradle preview is
-rejected until that check passes. This checks generated-model connectivity only;
-it does not certify vehicle fit, minimum wall thickness, strength, or printability.
 
 ### 2D drawings
 
@@ -547,7 +526,7 @@ permissions.
 
 1. Call `jumpstart_list_editors`; specify `editorId` if more than one editor is open, even if one reports focus. Listings include `lastSeenAt`, `connectionState`, and the number of tabs sharing a document id. After a tab reload or disconnect, relist and verify its document before editing.
 2. Call `jumpstart_get_document({ includeGeometry: true })` to read the current revision, world bounds, body-local dimensions, sketches, feature nodes, and capped edge/face selectors.
-3. Call `jumpstart_preview_model` with a typed plan. Plans support JumpStart primitives, circle/polygon/rounded-rectangle/line-arc-spline contour profiles, reusable line/arc path sketches, extrude/revolve/loft/sweep/pipe/coil features, native spur, straight bevel, and rack gears, axial knurled knobs, the `phoneCradle` operation, body transforms, linked or joined body mirrors, linear/circular/path body patterns, patterns of editable hole, emboss, and sketch-backed boolean features, plane-based body splits, groups, booleans, metric/inch fasteners, fitted planar hole patterns, and native fillet/chamfer/offset/shell/hole/thread/emboss/scale modifiers. They can add bodies or edit existing bodies by id. For a direct imported-body size change, `jumpstart_preview_resize_body` remains the shortest form.
+3. Call `jumpstart_preview_model` with a typed plan. Plans support JumpStart primitives, circle/polygon/rounded-rectangle/line-arc-spline contour profiles, reusable line/arc path sketches, extrude/revolve/loft/sweep/pipe/coil features, native spur, straight bevel, and rack gears, axial knurled knobs, body transforms, linked or joined body mirrors, linear/circular body patterns, patterns of editable hole, emboss, and sketch-backed boolean features, plane-based body splits, groups, booleans, metric/inch fasteners, fitted planar hole patterns, and native fillet/chamfer/offset/shell/hole/thread/emboss/scale modifiers. They can add bodies or edit existing bodies by id. For a direct imported-body size change, `jumpstart_preview_resize_body` remains the shortest form.
 4. Inspect preview validity, errors, dimensions, and the returned image before applying.
 5. Call `jumpstart_apply_model` with the returned `previewId`. Applying the same id twice does not duplicate the edit.
 6. Read the new revision before calling `jumpstart_undo`. The revision check prevents undoing a later user edit.
@@ -563,27 +542,7 @@ A plan contains typed primitive bodies, sketches, CAD features, and operations. 
 
 `featurePattern` copies selected modifiers on exactly one body. `features` accepts stable ids from earlier modifier, boolean-feature, or hole-pattern operations, and native modifier ids returned by geometry inspection. Axes and origins are world-space; copied hole points and normals, emboss frames, and boolean tool transforms are mapped into the body's local coordinates. Supported modifiers are holes, planar embosses, and sketch-backed extrude, revolve, or sweep booleans. Unsupported feature types are rejected. Linear/circular count follows body pattern semantics, and each operation is limited to 256 generated modifier copies.
 
-### Path body patterns and body splits
-
-`pathPattern` copies one or more earlier bodies along a typed path sketch. It creates separate bodies with copied native feature trees, so each instance remains editable. `count` is 2 to 12 and includes the unchanged source. For an open path, `mode: "fit"` spreads copies from the anchor station to the endpoint selected by `direction`; `mode: "spacing"` requires `spacing` and rejects copies that exceed that endpoint. For a closed path, fit spaces instances around one full loop without repeating the first station. The optional world-space `anchor` is projected to the nearest point on the path. When omitted, the source body's transformed local origin is used. The original transform is preserved. `orientation: "same"` keeps each copy's rotation; `"follow-path"` rotates copies by the path tangent change from the first station.
-
-```json
-{
-  "name": "Clips along a cable guide",
-  "primitives": [
-    { "id": "clip", "kind": "box", "parameters": { "w": 8, "d": 6, "h": 4 }, "position": [0, 0, 0] }
-  ],
-  "sketches": [
-    { "id": "route", "plane": "XY", "origin": [0, 0, 0], "segments": [
-      { "type": "line", "start": [0, 0], "end": [20, 0] },
-      { "type": "arc", "start": [20, 0], "through": [25, 5], "end": [20, 10] }
-    ] }
-  ],
-  "operations": [
-    { "id": "clips", "type": "pathPattern", "source": "clip", "path": "route", "mode": "fit", "count": 4, "orientation": "follow-path" }
-  ]
-}
-```
+### Body splits
 
 `splitBody` divides one editable body with a world-space plane and returns two editable bodies. The positive-normal side keeps the target body id; the opposite side gets a new id. It fails if either side has no solid volume or the document body limit would be exceeded.
 
@@ -755,7 +714,7 @@ to drop those per-body arrays from the response.
 shared `$defs.expr` reference, and preview tools other than
 `jumpstart_preview_model` describe `requirements` as an object that links to
 `jumpstart_get_capabilities`. The domain generators in `plan.operations`
-(`gridfinity`, `pocket`, `drawerLayout`, `holePattern`, `phoneCradle`, `gear`,
+(`gridfinity`, `drawerLayout`, `holePattern`, `gear`,
 `knurl`, `fastener`) are published as a type id, required field names and a
 one-line summary; read their fields with
 `{ "schemaPaths": ["plan.operations.knurl"] }`. An argument error inside an
@@ -1317,9 +1276,7 @@ MCP plans create normal JumpStart document nodes for sketches, features,
 modifiers, and bodies. The editor's geometry kernel evaluates those nodes; apply
 and undo use the editor's document store.
 
-`jumpstart_preview_native_model` creates a rectangle with driving width/height
-dimensions and an expression-bound extrusion. Creation requires no existing
-bodies or sketches. `jumpstart_preview_native_parameters` revises those values
+`jumpstart_preview_native_parameters` revises existing native parameter values
 through the native sketch solver. The expression evaluator and metadata are
 part of this MCP integration; the editor does not provide a separate Parameters
 panel for them. Native parameter models and MCP `mcpModels` remain separate;
@@ -1401,42 +1358,6 @@ explicit `?mcp=1`. App files served without the MCP bridge do not poll a broker.
 After `npm ci`, install browser prerequisites with `npx playwright install chromium`.
 `npm test` builds once, runs MCP contract checks, then runs MCP browser checks
 against the Docker app bundle.
-
-## Rectangular frame preset
-
-`jumpstart_preview_frame` creates an open frame using existing primitives and a
-boolean cut. Apply and undo use the usual preview id and revision guards.
-
-```json
-{
-  "editorId": "selected-editor-id",
-  "expectedRevision": "current-document-revision",
-  "plan": {
-    "name": "Wall switch spacer",
-    "outerWidth": 86,
-    "outerDepth": 86,
-    "height": 10
-  }
-}
-```
-
-Omitting `wall` defaults it to 5 mm and labels it assumed. `designContext`
-records supplied values, assumptions, and unverified fit. `frameInspection`
-measures the generated outer dimensions, opening, four wall samples, and open
-centre. Parameter revisions preserve this context and mark explicitly revised
-values as supplied. The checks sample an axis-aligned frame; they do not certify
-physical installation clearance or minimum thickness everywhere.
-
-For later inspection, pass `frame: {outerWidth, outerDepth, height, wall}` to
-`jumpstart_inspect_geometry`. A failed requested frame check blocks applying
-that preview. Preview images include `framing` bounds and `fullyVisible` for
-checking the complete model fits inside each view; camera and section state are
-restored after capture.
-
-Run `npm run benchmark:spacer` against a separate blank editor. Set
-`JUMPSTART_MCP_EDITOR_ID` when multiple tabs are connected. It checks the
-86 by 86 by 10 mm spacer, revises wall to 4 mm and height to 12 mm, verifies the
-78 mm opening, saves/reopens, exports STL, and restores the blank design.
 
 ## Codex plugin
 
@@ -1614,3 +1535,11 @@ Geometry readback now separates fixed MCP `units: "mm"` from editor
 `displayUnits`, and includes a body placement matrix plus a top-level geometry
 fingerprint when geometry is requested. Numeric feature edits can use compact
 `editing` values while omitting the full feature tree and selector arrays.
+
+Gridfinity `kind: "insert"` operations accept up to 16 measured `pockets`.
+Each pocket supplies `profile`, `depth` and per-side `clearance`; `id` defaults
+to `pocket-N`, and `minimumFloor` / `minimumWall` default to the insert's floor
+and wall. `merge: true` explicitly allows overlapping pockets while preserving
+earlier floors. Optional `referenceBodyId` tracks an existing reference body;
+`sourceEvidence` records measurements without fetching URLs. Pockets on bins
+or baseplates are rejected. Use cut extrusions or holes for other bodies.

@@ -39,7 +39,7 @@ sources:
     mutable: true
   - id: modeling-contract
     path: mcp/README.md
-    trust: "Repository's documented parameter, Lathe, preview, and frame semantics."
+    trust: "Repository's documented parameter, Lathe and typed model-preview semantics."
     mutable: true
   - id: model-plan
     path: mcp/browser/plans/model-plan.js
@@ -149,7 +149,7 @@ sources:
     mutable: true
   - id: measured-pockets
     path: mcp/browser/plans/pockets.js
-    trust: "Measured-profile pocket contracts, native cuts, source evidence and conservative material-margin checks; not arbitrary imported surface-clearance certification."
+    trust: "Measured-profile pockets embedded in Gridfinity insert recipes, native cuts, source evidence and conservative material-margin checks; not arbitrary imported surface-clearance certification."
     mutable: true
   - id: gridfinity-interface
     repository: https://github.com/kennetek/gridfinity-rebuilt-openscad
