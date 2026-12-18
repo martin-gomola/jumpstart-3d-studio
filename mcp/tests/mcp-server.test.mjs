@@ -282,10 +282,10 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const exportedData = exported.result.structuredContent;
     assert.deepEqual(exportedData.x2dProject, x2dProject);
     assert.match(exportedData.slicerHandoff.id, /^[a-f0-9]{48}$/);
-    assert.equal(exportedData.slicerHandoff.modelUrl, `http://localhost:${port}/slicer-handoff/${exportedData.slicerHandoff.id}/model.3mf`);
+    assert.equal(exportedData.slicerHandoff.modelUrl, `http://localhost:${port}/slicer-handoff/${exportedData.slicerHandoff.id}/handoff_test_${exportedData.slicerHandoff.id.slice(0, 6)}.3mf`);
     assert.equal(exportedData.slicerHandoff.macosUrl, `bambustudioopen://${encodeURIComponent(exportedData.slicerHandoff.modelUrl)}`);
     assert.equal(exportedData.slicerHandoff.desktopUrl, `bambustudio://open?file=${encodeURIComponent(exportedData.slicerHandoff.modelUrl)}`);
-    const fetched = await fetch(`http://127.0.0.1:${port}/slicer-handoff/${exportedData.slicerHandoff.id}/model.3mf`);
+    const fetched = await fetch(exportedData.slicerHandoff.modelUrl.replace("localhost", "127.0.0.1"));
     assert.equal(fetched.status, 200);
     assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), sampleThreeMf);
     await rm(exportedData.path, { force: true });

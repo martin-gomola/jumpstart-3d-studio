@@ -5,8 +5,16 @@ const MAX_BYTES = 24 * 1024 * 1024;
 const EXPIRY_MS = 5 * 60 * 1000;
 const MAX_ACTIVE = 4;
 
-export function buildSlicerHandoffLinks(origin, id) {
-  const modelUrl = new URL(`/slicer-handoff/${id}/model.3mf`, origin).href;
+// Bambu Studio saves the download under the URL's last path segment in its download folder.
+// A name shared by every handoff ("model.3mf") makes it rename and overwrite older downloads,
+// so each link carries the design name plus part of its own id.
+export function slicerHandoffPath(id, name = "model") {
+  const stem = String(name).toLowerCase().replace(/\.3mf$/, "").replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "model";
+  return `/slicer-handoff/${id}/${stem}_${id.slice(0, 6)}.3mf`;
+}
+
+export function buildSlicerHandoffLinks(origin, id, name) {
+  const modelUrl = new URL(slicerHandoffPath(id, name), origin).href;
   const encoded = encodeURIComponent(modelUrl);
   return {
     modelUrl,
@@ -31,16 +39,31 @@ export function createSlicerHandoff() {
     }
   }
 
-  function register(input) {
+  // Keep the newest handoffs: a full table used to refuse the third or later export
+  // within five minutes, which left the editor without a Bambu Studio link.
+  function makeRoom() {
     pruneExpired();
-    const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
-    if (bytes.length > MAX_BYTES) throw new Error("3MF export exceeds the 24 MiB slicer handoff limit");
-    if (!isValidThreeMf(bytes)) throw new Error("Expected a valid 3MF model for slicer handoff");
-    if (files.size + pending >= MAX_ACTIVE) throw new Error("Too many active slicer handoff exports; retry after an earlier link expires");
+    for (const key of files.keys()) {
+      if (files.size + pending < MAX_ACTIVE) break;
+      files.delete(key);
+    }
+    return files.size + pending < MAX_ACTIVE;
+  }
+
+  function store(bytes) {
     const id = randomBytes(24).toString("hex");
     const expires = Date.now() + EXPIRY_MS;
     files.set(id, { bytes, expires });
     setTimeout(() => files.delete(id), EXPIRY_MS).unref();
+    return { id, expires };
+  }
+
+  function register(input) {
+    const bytes = Buffer.isBuffer(input) ? input : Buffer.from(input);
+    if (bytes.length > MAX_BYTES) throw new Error("3MF export exceeds the 24 MiB slicer handoff limit");
+    if (!isValidThreeMf(bytes)) throw new Error("Expected a valid 3MF model for slicer handoff");
+    if (!makeRoom()) throw new Error("Too many slicer handoff uploads in progress; retry shortly");
+    const { id, expires } = store(bytes);
     return { id, expiresAt: new Date(expires).toISOString(), ttlSeconds: EXPIRY_MS / 1000 };
   }
 
@@ -57,13 +80,13 @@ export function createSlicerHandoff() {
 
     if (path !== "/slicer-handoff") {
       if (req.method !== "GET" && req.method !== "HEAD") return send(405, "GET or HEAD required");
-      const id = /^\/slicer-handoff\/([a-f0-9]{48})\/model\.3mf$/.exec(path)?.[1];
+      const [, id, filename] = /^\/slicer-handoff\/([a-f0-9]{48})\/([a-z0-9_]{1,100}\.3mf)$/.exec(path) ?? [];
       const file = files.get(id);
       if (!file || file.expires <= Date.now()) {
         if (file) files.delete(id);
         return send(404, "Export unavailable or expired");
       }
-      res.setHeader("Content-Disposition", 'attachment; filename="model.3mf"');
+      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
       return send(200, file.bytes, MEDIA_TYPE);
     }
 
@@ -71,8 +94,7 @@ export function createSlicerHandoff() {
     if (!allowUpload) return send(403, "Same-origin editor upload required");
     if (req.headers["content-type"] !== MEDIA_TYPE) return send(415, "3MF required");
     if (Number(req.headers["content-length"]) > MAX_BYTES) return send(413, "Model too large");
-    pruneExpired();
-    if (files.size + pending >= MAX_ACTIVE) return send(429, "Too many active exports");
+    if (!makeRoom()) return send(429, "Too many uploads in progress");
     pending++;
     const timeout = setTimeout(() => req.destroy(), 30000);
     try {
@@ -85,9 +107,7 @@ export function createSlicerHandoff() {
       }
       const bytes = Buffer.concat(chunks);
       if (!isValidThreeMf(bytes)) return send(400, "Expected a 3MF model");
-      const id = randomBytes(24).toString("hex");
-      files.set(id, { bytes, expires: Date.now() + EXPIRY_MS });
-      setTimeout(() => files.delete(id), EXPIRY_MS).unref();
+      const { id } = store(bytes);
       return send(201, JSON.stringify({ id }), "application/json");
     } catch {
       if (!res.destroyed) send(400, "Upload interrupted");

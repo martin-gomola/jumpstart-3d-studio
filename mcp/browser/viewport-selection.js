@@ -39,7 +39,7 @@ export function validateViewportModifier(plan, selected, replaceBodyIds) {
   }
 }
 
-export function createViewportSelection(app, { revision, geometryFingerprint, id, assertIdle }) {
+export function createViewportSelection(app, { revision, geometryFingerprint, id, assertIdle, canRebase }) {
   const { vp } = app;
   const highlight = new Group();
   vp.world.add(highlight);
@@ -87,9 +87,13 @@ export function createViewportSelection(app, { revision, geometryFingerprint, id
 
   function read() {
     const { selection } = state;
-    if (!selection || store.doc.id !== selection.documentId || revision() !== selection.revision) return null;
+    if (!selection || store.doc.id !== selection.documentId) return null;
+    const current = revision();
+    if (current !== selection.revision && !canRebase?.(selection)) return null;
     const body = store.doc.bodies.find(entry => entry.id === selection.bodyId);
-    return body && eligible(body) && geometryFingerprint(body, store.doc) === selection.geometryFingerprint ? selection : null;
+    if (!body || !eligible(body) || geometryFingerprint(body, store.doc) !== selection.geometryFingerprint) return null;
+    selection.revision = current;
+    return selection;
   }
 
   const picker = {

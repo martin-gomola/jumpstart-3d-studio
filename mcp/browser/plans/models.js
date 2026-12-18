@@ -66,7 +66,8 @@ export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options 
     input.planes = input.planes.filter((plane) => !previous.planeIds.includes(plane.id));
     input.sketches = input.sketches.filter((sketch) => !previous.sketchIds.includes(sketch.id));
   }
-  const plan = normalizeModelPlan(resolved.plan, input.bodies.map((body) => body.id), input.mode);
+  // A plan without a mode keeps the editor's mode: an edit never drops advanced to beginner.
+  const plan = normalizeModelPlan(resolved.plan, input.bodies.map((body) => body.id), input.mode || options.mode);
   if (template.parameters && plan.operations.some((operation) => operation.type === "mirror" && input.bodies.some((body) => body.id === operation.source))) {
     throw new Error("Named parameter models must own the bodies they mirror; external body dependencies require a separate plan");
   }

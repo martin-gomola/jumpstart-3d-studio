@@ -1,6 +1,9 @@
-version: 12
+version: 13
 status: not-run
 cases:
+  - prompt: "Turn my plain wooden box into a treasure chest with printed corner armor, straps, feet and gem settings in JumpStart."
+    expected: invoke
+    mode: implicit
   - prompt: "The printed power-supply tray only bears on the middle arm. Shorten the side arms and verify face-down printing in JumpStart."
     expected: invoke
     mode: implicit

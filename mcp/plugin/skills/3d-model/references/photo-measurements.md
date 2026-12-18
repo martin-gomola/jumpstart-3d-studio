@@ -4,6 +4,15 @@ Use this workflow when a photo, screenshot, product page or drawing supplies
 the shape or proportions for a JumpStart model. A ruler or grid improves scale
 estimates but is not required for a useful reference model.
 
+## Contents
+
+- Gather and rank the evidence
+- Keep an evidence ledger
+- Read the views before estimating
+- Use a scale in the image when available
+- Preview and decide what needs measurement
+- Calibrate a rounded corner
+
 ## Gather and rank the evidence
 
 For a named, purchasable product, search for the exact manufacturer model,

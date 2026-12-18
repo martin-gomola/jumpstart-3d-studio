@@ -3,8 +3,11 @@ import { createRoot } from "react-dom/client";
 import { openToolWindow, closeToolWindow } from "./tool-window.js";
 import { loadStoredX2DProfiles, readX2DProfiles, x2dFilamentLabel, X2D_DEFAULT_FILAMENT, X2D_PROFILE_KEY } from "./bambu-project.js";
 
-function studioLink(id) {
-  const file = encodeURIComponent(new URL(`/slicer-handoff/${id}/model.3mf`, location.origin).href);
+// Matches slicerHandoffPath in mcp/server/slicer-handoff.mjs: Bambu Studio saves the download
+// under this name, so each handoff needs its own.
+function studioLink(id, filename) {
+  const stem = filename.toLowerCase().replace(/\.3mf$/, "").replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80) || "model";
+  const file = encodeURIComponent(new URL(`/slicer-handoff/${id}/${stem}_${id.slice(0, 6)}.3mf`, location.origin).href);
   return /Macintosh|Mac OS X/.test(navigator.userAgent)
     ? `bambustudioopen://${file}`
     : `bambustudio://open?file=${file}`;
@@ -42,7 +45,7 @@ function Handoff({ prepare, filename, close, x2d }) {
             if (!response.ok) throw new Error("Handoff unavailable");
             const { id } = await response.json();
             if (typeof id !== "string" || !/^[a-f0-9]{48}$/.test(id)) throw new Error("Invalid export link");
-            link = studioLink(id);
+            link = studioLink(id, filename);
           } catch {
             if (controller.signal.aborted) return;
           }
@@ -57,7 +60,7 @@ function Handoff({ prepare, filename, close, x2d }) {
       controller.abort();
       if (download) URL.revokeObjectURL(download);
     };
-  }, [prepare, job]);
+  }, [prepare, job, filename]);
   useEffect(() => { if (result) open.current?.focus(); }, [result]);
   async function loadProfiles(e) {
     const file = e.target.files[0];

@@ -6,6 +6,8 @@ positive:
   - "Add a second-colour logo inlay to the lid."
   - "What pocket size should a 4 mm magnet get in PETG?"
   - "Make a small PLA test coupon for the M3 and M4 snap-in inserts."
+  - "Model hex corner feet for my wooden jewellery box."
+  - "Print this trim with its front side on the plate; the screw holes and the dome must still work."
 negative:
   - "My PETG prints are stringing, here is the 3MF."
   - "Open the export in Bambu Studio."
@@ -21,3 +23,7 @@ ambiguous:
     expected: Check the assembled joint in CAD against the printed Cap's revision or measurements. Reuse that Cap and real hardware with a short column end if needed. Report seating, snap retention, and tightening from the physical test separately.
   - prompt: "Can we fit these snap samples on one plate and use less filament?"
     expected: Keep required test variants and print poses. Pack compatible parts with room for brims and toolhead clearance, and compare slicer estimates if needed.
+  - prompt: "Make corner feet for the box: 6 mm lip on the short sides, 3 mm on the long front and back."
+    expected: Propose the same lip thickness on both faces. If the user keeps 6 and 3 mm, key or mark the foot so it mounts only one way, tell the user which face gets the 6 mm lip, and label mirrored left and right feet L and R.
+  - prompt: "The front of this lid strap looks best printed on the plate, but it has a dome and a groove."
+    expected: Lay the visible front on the bed. Give the groove a V or 45° chamfered floor, make the dome a separate part that clicks in on a split peg or hex plug, and check the face-down pose has near zero overhang.

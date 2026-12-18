@@ -25,6 +25,7 @@ import { inspectPrintProject } from "./print-project.mjs";
 import { FILAMENT_NAME_PATTERN, getFilamentReference } from "./filament-reference.mjs";
 import { parseOutline, outlinePocket, OUTLINE_LIMITS } from "../shared/traced-outline.js";
 import { MINIRACK_PARTS, minirackPartInfo } from "../shared/minirack-structure.js";
+import { summarizePreview } from "../browser/agent-contracts.js";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const DOCS = join(ROOT, "build", "site");
@@ -316,7 +317,7 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_preview_minirack_part",
     title: "Preview a MiniRack part",
-    description: "Preview one rack part alone in its print pose. partId is a rack part id the Mini rack panel copies (corner-lid, tray-flexMini, shell-left-0), resolved against the open design's rack: the part that rack prints, at its fit, vents and material. Without a rack, catalog ids work. An unknown id lists the valid ones. Returns a geometry revision and a previewId for inspection and apply.",
+    description: "Preview a partId copied by Mini rack (corner-lid, tray-flexMini, shell-left-0) in print pose with this design's fit, vents and material, or catalog ids without a rack. Unknown ids list choices. Returns geometry revision and previewId for inspection/apply.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["partId", "expectedRevision"],
       properties: { ...commonEditor, partId: { type: "string", pattern: "^[a-zA-Z0-9-]{1,80}$" }, includeImage: { type: "boolean" } },
@@ -625,7 +626,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.99" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.102" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -843,6 +844,7 @@ async function callTool(name,args,transport) {
   return agentTrace.run(name,args,async()=>trimPreview(name,args,await executeTool(name,args)),transport);
 }
 function trimPreview(name, args, result) {
+  if (name.startsWith("jumpstart_preview_") && args.summary === true) return summarizePreview(result);
   if (!name.startsWith("jumpstart_preview_") || !Array.isArray(result?.bodies) || (args.includeSelectors !== false && args.includeFeatureTree !== false)) return result;
   const bodies = result.bodies.map(({ geometrySelectors, featureTree, ...body }) => ({
     ...body,
@@ -909,9 +911,9 @@ async function executeTool(name, args) {
       const imports = [...new Set((args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId))];
       if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} distinct assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
-      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
+      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
     }
-    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
+    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
     case "jumpstart_preview_feature_edit": return await run("preview_feature_edit", { ...args, editorId: host(args) });
     case "jumpstart_preview_parameters": return await run("preview_parameters", { ...args, editorId: host(args) });
     case "jumpstart_inspect_geometry": return await run("inspect_geometry", { ...args, editorId: host(args) });
@@ -948,7 +950,7 @@ async function executeTool(name, args) {
       if (args.slicerHandoff) {
         const registered = handleSlicer.register(bytes);
         const origin = `http://${BROWSER_HOST}:${server.address().port}`;
-        slicerHandoff = { ...registered, ...buildSlicerHandoffLinks(origin, registered.id) };
+        slicerHandoff = { ...registered, ...buildSlicerHandoffLinks(origin, registered.id, name) };
       }
       let meshValidation;
       if (args.format === "stl") {
@@ -1055,7 +1057,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.99" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.102" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1065,7 +1067,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.99" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.102" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

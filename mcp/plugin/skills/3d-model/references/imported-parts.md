@@ -18,6 +18,26 @@ Load this reference for managed imports, mesh scaling, or STEP revisions.
   checksum-verified STEP file there. Its `assetId` then equals the catalog
   SHA-256. Give purchased parts the `hardware` role.
 
+## Mesh size and health
+
+The editor keeps at most 20,000 triangles per imported mesh and rejects a mesh
+with more than one connected piece or near-zero edges. A dense model (hundreds
+of thousands of triangles, tens of MB) times out the geometry build and can
+leave the tab's kernel failing every later import until the tab reloads.
+
+- Before importing, check the triangle count and pieces. Ask the user for a
+  lighter version or reduce it to about 2,000 to 10,000 triangles, weld
+  vertices and split separate pieces into one file each.
+- Import one or two meshes per preview. Several mesh Booleans in one preview
+  also run into the 30 to 60 s editor limit.
+- When an import that worked before starts failing, preview it in a new
+  document before blaming the file, then ask the user to reload the tab.
+- When the full detail matters for printing, keep it in a separate print file
+  and place the light copy in the design only for fit and layout.
+- Mesh bodies do not support drawings, pair clearance checks or the `hole`
+  modifier. Cut a mesh with a `combine` cut against a primitive, and check fit
+  against the native bodies around it.
+
 ## Resize and fit intent
 
 Read body-local dimensions and world bounds. Establish whether resizing means

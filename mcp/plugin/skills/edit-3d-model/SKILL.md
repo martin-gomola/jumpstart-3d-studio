@@ -49,7 +49,9 @@ agreed edit and wait for approval before applying it.
 
 A change to a printed part keeps it within the companion `print-design` skill:
 a moved or added wall keeps its root fillet or gusset, and a mating bottom edge
-keeps its chamfer.
+keeps its chamfer. A changed lip on a corner or edge part keeps every covered
+face the same thickness, or stays keyed and the user is told which face gets
+the thick lip.
 
 - **Regenerate existing parameters.** Prefer changing the independent inputs
   of the same saved model. Use `jumpstart_preview_parameters` for a template
@@ -69,6 +71,11 @@ keeps its chamfer.
   silently choose the nearest edge.
 - **Resize an imported body.** Use `jumpstart_preview_resize_body` if the request
   is a change to its overall size. Inspect the result in its actual representation.
+- **Edit a linked mirror family.** Change the source body, never a mirror.
+  List every linked mirror and occurrence in `replaceBodyIds` and the intent's
+  targets, or the preview leaves orphaned copies or fails acceptance. A mirror
+  of a mirror and an instance of a linked group are rejected: mirror the
+  source again instead. Check the change on every copy after apply.
 
 ## Verify and deliver
 

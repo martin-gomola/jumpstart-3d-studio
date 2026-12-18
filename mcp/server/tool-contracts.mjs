@@ -50,12 +50,13 @@ export function extendMcpTools(tools, basePlan) {
     })],
     ["jumpstart_render_note_view", "Render a view with saved notes", "PNG of the current 2D view or section containing this note, with matching marks overlaid. Validates revision and note geometry; clarifies location, not intent.", object({ editorId, expectedRevision, noteId: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } }, ["expectedRevision", "noteId"])],
   ].map(([name, title, description, inputSchema]) => ({ name, title, description, inputSchema }));
-  extra.find(tool => tool.name === "jumpstart_save_document").inputSchema.properties.versioned = { type: "boolean", description: "Save a new native version locally; default false. A versioned save changes the document revision." };
+  extra.find(tool => tool.name === "jumpstart_save_document").inputSchema.properties.versioned = { type: "boolean", description: "Save a new native version locally; default false; the save counter does not change the design revision." };
   extra.find(tool => tool.name === "jumpstart_inspect_geometry").inputSchema.properties.printOrientations = { ...object({ overhangAngle: { type: "number", minimum: 0, maximum: 89 }, baseZone: { type: "number", minimum: 0, maximum: 10 } }), description: "Read-only print pose advice: lay the six axis directions and the largest flat faces on the bed and rank them by overhang area, bed contact and height. Returns rotations; the document is unchanged." };
   extra.find(tool => tool.name === "jumpstart_inspect_geometry").inputSchema.properties.frame = { type: "object", additionalProperties: false, required: ["outerWidth", "outerDepth", "height", "wall"], properties: Object.fromEntries(["outerWidth", "outerDepth", "height", "wall"].map(name => [name, positive])) };
   extra.push({name:"jumpstart_preview_feature_edit",title:"Preview a targeted native feature edit",description:"Update or remove a supported top-level native modifier by feature id, or change a one-sided base extrusion distance ($base). Hole positions are body-local mm. Preserves body identity, role and unrelated source definitions. Managed templates, bound features and ambiguous topology are rejected; use parameter tools first. Inspect editing context and current geometry fingerprint before editing; apply the returned preview id explicitly.",inputSchema:object({editorId,expectedRevision,expectedFingerprint:id,edit:featureEditSchema,includeImage:{type:"boolean"},section},["expectedRevision","expectedFingerprint","edit","requirements"])});
   const all = [...tools, ...extra, ...tutorialTools, ...frameTools, ...drawingTools];
   for (const tool of all.filter(tool => tool.name.startsWith("jumpstart_preview_"))) Object.assign(tool.inputSchema.properties,{requirements:requirementsSchema,detail:regionBoxSchema,
+    summary:{type:"boolean",description:"True keeps checks, body dimensions, changes and mesh validation; omits images, selectors, trees and meshes."},
     includeSelectors:{type:"boolean",description:"Default true; false omits body geometrySelectors."},
     includeFeatureTree:{type:"boolean",description:"Default true; false omits body featureTree."}});
   const inspector = all.find(tool => tool.name === "jumpstart_inspect_geometry");
@@ -67,7 +68,7 @@ export function extendMcpTools(tools, basePlan) {
   inspector.description += " With againstBodyId, also measure native solid distance, world witness points and intersection volume. Meshes are unsupported; incomplete queries are unknown. Optional pairChecks require minimumClearance and/or maximumOverlapVolume.";
   const document = all.find(tool => tool.name === "jumpstart_get_document");
   Object.assign(document.inputSchema.properties, {
-    bodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Return these existing bodies only; unknown ids are rejected. With geometry enabled, include only their referenced sketches." },
+    bodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Return these bodies by full id, unique id prefix of at least 6 characters, or unique exact body name; unknown, ambiguous and duplicate entries are rejected. With geometry enabled, include only their referenced sketches." },
     includeSketches: { type: "boolean", description: "Default true; set false to omit sketch details." },
     includeSelectors: { type: "boolean", description: "With includeGeometry, defaults to true. Set false to omit edge/face arrays." },
     includeFeatureTree: { type: "boolean", description: "With includeGeometry, defaults to true. Set false to omit native feature trees." },
@@ -86,7 +87,7 @@ export function extendMcpTools(tools, basePlan) {
 
 const PARAMETER_DESCRIPTIONS = {
   editorId: "From jumpstart_list_editors; optional with one open editor.",
-  expectedRevision: "Revision from the latest document read, preview or apply; stale values are rejected.",
+  expectedRevision: "Design revision; previews may rebase untouched bodies.",
   previewId: "From a successful jumpstart_preview_* call in the same editor.",
   bodyId: "Body id from jumpstart_get_document, or from the preview's bodies when previewId is set.",
   expectedFingerprint: "geometryFingerprint of the body from jumpstart_get_document with includeGeometry true; changed geometry is rejected.",
