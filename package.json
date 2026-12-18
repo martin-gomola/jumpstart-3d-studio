@@ -1,6 +1,6 @@
 {
   "name": "jumpstart-3d",
-  "version": "0.1.102",
+  "version": "0.1.103",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,6 @@
     "benchmark:lid-fit": "node mcp/benchmarks/lid-fit-runner.mjs",
     "mcp:jumpstart": "node mcp/server/server.mjs",
     "test:mcp": "node --test mcp/tests/*.test.mjs",
-    "benchmark:spacer": "node mcp/benchmarks/spacer-runner.mjs",
     "benchmark:trace": "node mcp/benchmarks/trace-report.mjs"
   },
   "devDependencies": {

@@ -5,6 +5,9 @@ corner armor, straps, trims, feet, gem settings or a latch surround on a
 wooden box, a chest, a cabinet or a frame. It comes from a kids' treasure
 chest built as about 60 glued and screwed PLA and PETG parts.
 
+Apply [Print design](../../print-design/SKILL.md) for print pose, printable
+units, bed edges, and corner or edge lip symmetry and marking.
+
 ## Model the object first
 
 1. Model the object as a reference body from the user's measurements: outer
@@ -14,27 +17,19 @@ chest built as about 60 glued and screwed PLA and PETG parts.
    style across all parts: the same trim width and thickness (for example
    13 × 3 mm), flush with the feet, and decorations centred on the part
    they sit on.
-3. Ask for the bed limit before sizing any long part (see the companion
-   `print-design` skill).
+3. Use the agreed bed limit before sizing long trims and rails.
 
 ## Build parts that print
 
 - Make one master part per shape and place linked mirrors or rotated
   copies for the other corners, so a change to the master reaches all of
   them. Follow edit-3d-model for linked mirror edits.
-- Give corner feet, corner caps and trims the same lip thickness on every
-  face they cover. A part with a thicker lip on one face is keyed or marked,
-  and you tell the user which face gets it; mirrored corners carry L and R
-  labels (see the companion `print-design` skill).
-- Design printable units: merge strips that meet into one L part, merge a
-  side panel with its trim, and carry the feet into the rails. A part laid
-  on its side keeps a bend within the layers.
 - Split a run longer than the bed with a 45° scarf joint (a 10 × 10 mm
   tongue prints without supports) or a hidden butterfly key (1.4 mm thick,
   0.15 mm clearance per side). Stop a rail 0.2 mm short of a neighbouring
   part, with a straight cut.
-- Leave 0.2 to 0.3 mm per side between neighbouring parts, 0.2 mm in a
-  press fit and 0.3 to 0.8 mm in a socket around the wood.
+- A socket around wood may need 0.3 to 0.8 mm per side, depending on the
+  measured surface. Use the print-design fit guidance and a coupon for joints.
 - Replace a part by giving the old one the `reference` role, not by
   deleting it, until the user agrees.
 - Write repetitive geometry (rivet rows, vines, mirrored ornaments) as a

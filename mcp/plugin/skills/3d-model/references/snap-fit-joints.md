@@ -14,6 +14,8 @@ the `woodwork-joints-3d` companion, not here. Read
 - Leave room for the flex
 - Orient and print it
 - Model and verify
+- Sliding lids that catch a flange
+- Modular clip crates
 
 ## Choose the latch
 
@@ -122,6 +124,102 @@ insertion, retention, and removal. A valid mesh, a passed pair check, or a
 nominal strain does not prove cycle life, opening force, or that the beam
 returns. Report those as unverified until the coupon is printed.
 
-A crate or box made from corners, rails, panels, and small clips is a
-[modular clip crate](modular-clip-crates.md). Size every latch in that crate
-with this reference.
+For a crate assembled from corners, rails, panels and clips, use the
+modular crate workflow below with these latch sizing rules.
+
+## Sliding lids that catch a flange
+
+### Read the reference and locate the contact
+
+- Inspect the underside, entry and closed position in reference CAD or photos supplied with a 3MF. A reference shows how the mechanism works. Size the new interface from the actual container.
+- Establish flange thickness, outside width, usable underside projection and any wall taper at the hook depth. A calibrated top photo can estimate the outline and corner radius. Use the side view to identify a visible overhanging flange and keep dimensions uncertain if it is out of the scale plane. See the workflow table for photo measurements.
+- Keep the rail spacing, vertical slot, and hook reach as separate parameters. Use the user's clearance on the specified axis and account for folded foil in the mating envelope. A nominal flange thickness alone gives neither the rail spacing nor the amount of underlap.
+
+### Model the path and the catch
+
+- Start with a U layout for a one-way lid: open entry, two side rails and a rear travel stop. Follow the user's motions from entry through full closure and back out. Check for a front crossbar or abrupt edge that could bunch the foil, and leave a way to grasp the lid.
+- In a section through the flange, identify which surfaces guide it, which prevent lift, and which stop travel. Use a return under the visible flange for retention. A bump on a vertical stop can make side contact but cannot catch the underside. If foil should be held only at closure, keep the foil contact near the rear and leave it room along the entry path. Verify the actual contact with the folded foil before calling it a clamp or seal.
+- When slimming the rails, shorten their return and reduce excess height first. Keep a broad root joined to the lid, and keep its outside face flush with the lid edge when the envelope and mating geometry allow. Preserve rail spacing and slot height when changing only the outer root or return.
+- In the intended print pose, start with the broad lid face on the bed and use a sloped return suited to the printer's overhang limit. A flat lip can become an unsupported shelf in this pose. Shorten the return or adjust its slope while keeping useful underlap and a printable tip.
+
+### Verify before applying
+
+- Preview the full underside and a transverse section through the working rail. Inspect a longitudinal section through the rear catch and a line sample at the entry. Use `jumpstart_inspect_geometry` with the preview ID and axis samples to measure the open entry, rail spacing, root thickness, slot height, and return reach. Sample away from tangent and boundary faces. Inspect the actual flange in the same section or pose when reliable mating geometry is available.
+- Attach checks for the outer envelope, one connected body, and the specified overhang limit in the print pose. Inspect the root and tip after a thickness change. Report geometric checks and physical checks separately. A short coupon with the same rail profile and print orientation can check insertion and clearance; the full lid with the original foil checks closure, removal, and retention.
+
+## Modular clip crates
+
+Use this for a stackable crate or box built from separate printed parts that
+clip together: corner posts, edge rails, panels, and small latches. Use the latch sizing rules above before sizing a clip.
+
+A photo of a commercial system, including a Blokz-style crate, shows the part
+roles only. It is not a measured drawing and it is not permission to reproduce
+that product. Design an original crate. Do not copy its labels, mesh artwork,
+or section, and do not claim the result fits the commercial parts.
+
+### Name the parts
+
+Agree the outside width, depth, and one module height before modeling. A photo
+does not supply those sizes. Call one module `H` and a double module `2H`, and
+keep both on the same corner and rail sections so they stack only if the user
+asks for a stack.
+
+Keep the parts separate bodies:
+
+| Part | Role |
+| --- | --- |
+| Corner post | Locates the vertical edges. One height is `H` or `2H`. |
+| Edge rail | Spans between two corners and carries the panel. |
+| Panel | Mesh or solid fill for a side or the floor. It does not carry the crate's shear. |
+| Clip | Small latch that holds a panel or rail after the shoulders are seated. |
+| Lid | Optional cover. It uses the same clip or a rim, not a new joint type. |
+
+Four corners, rails between them, then panels, then clips. The corner and the
+rail shoulders carry the load. The clip only resists pull-off. A loose spring,
+pin, or nut is hardware from the print reference or `step-parts`, not one of
+these printed parts.
+
+### Choose the clip
+
+Use a rounded bead on the panel or rail and a jaw on the clip. The jaw needs a
+lead-in, a small return, and an empty pocket so it can flex and then sit
+without preload. Locating shoulders seat before the bead reaches the return.
+Do not ask the bead to align the crate.
+
+Follow the rules above for root and tip thickness, the half-thickness
+taper, the root radius, the 0.2 mm per-side starting clearance, and the 0.8 mm
+starting undercut. As starting values for the coupon (not measured commercial
+sizes), use a 1.2 mm bead radius (2.4 mm bead width, above the 2.0 mm
+free-standing minimum), a 2.4 mm jaw root tapering to a 1.2 mm tip, and a
+deflection pocket at least `crate_undercut + crate_clearance` deep. Name
+`crate_bead`, `crate_undercut`, `crate_clearance`, and `crate_jaw_length`. A
+serviceable crate is opened repeatedly, so use the repeated-opening strain
+reduction and prefer PETG for the clips. PLA corners and rails are acceptable
+when the clips are the only flexing parts.
+
+### Size and print
+
+Keep every corner, rail, panel, and clip inside the print reference's usable
+envelope. Split a long side into more than one rail instead of exceeding the
+bed. Mesh openings stay large enough that the printed strands are at least the
+2.0 mm free-standing minimum. A decorative hole pattern that leaves knife edges
+is not a panel.
+
+Print each clip so its jaw length and bending thickness lie in XY. Print rails
+and corners with their long axis in XY when that pose does not put the bead's
+lead-in past 45 degrees. Panels lie flat. Chamfer bed-facing edges.
+
+State every size as `given`, `measured`, or `assumed`. Outer size and `H` are
+assumed until the user supplies them. The commercial photo does not calibrate
+them.
+
+### Verify
+
+Preview one corner, one rail, one panel edge, and one clip in the seated pose
+before building the whole crate. Attach `requirements.pairs` with
+`maximumOverlapVolume` 0. A seated pair check cannot prove that the jaw can
+pass the bead. Section the bead, the return, the empty pocket, and the root.
+
+Export one clip coupon on a short rail in the crate's print pose and material
+before the full set. Report stack fit, clip life, and compatibility with any
+commercial crate as unverified.

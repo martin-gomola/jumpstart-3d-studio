@@ -16,7 +16,7 @@ test("editor online is waiting, not proof of an AI client connection", () => {
 test("reading, previewing, changing, completion and failures have distinct truthful labels", () => {
   const input = { online: true, connected: true };
   for (const action of ["get_document", "inspect_geometry", "select_geometry", "get_tutorial_status", "start_tutorial"]) assert.equal(agentStatus({ ...input, action }).state, "reading");
-  for (const action of ["preview_model", "preview_parameters", "preview_new_document", "preview_native_model", "preview_native_parameters", "preview_lathe"]) assert.equal(agentStatus({ ...input, action }).state, "previewing");
+  for (const action of ["preview_model", "preview_parameters", "preview_new_document", "preview_native_parameters", "preview_lathe"]) assert.equal(agentStatus({ ...input, action }).state, "previewing");
   for (const action of ["apply_model", "undo", "reopen_document"]) assert.equal(agentStatus({ ...input, action }).state, "editing");
   assert.equal(agentStatus({ ...input, outcome: "apply_model" }).compact, "AI updated");
   assert.equal(agentStatus({ ...input, outcome: "no_change" }).compact, "AI unchanged");

@@ -14,7 +14,7 @@ are in [Mounts and assemblies](mounts-and-assemblies.md).
 
 ## Choose an editable representation
 
-- For rectangular spacers and frames, use `jumpstart_preview_frame`. Obtain outer
+- For rectangular spacers and frames, use `jumpstart_preview_model`. Obtain outer
   width/depth and height. Explain any omitted wall value as an assumption. Inspect
   the measured opening, wall samples, and open centre. Use the rectangular-frame example below.
 - For general CAD, use `jumpstart_preview_model` with supported primitives,
@@ -25,12 +25,11 @@ are in [Mounts and assemblies](mounts-and-assemblies.md).
   face modifiers. Read `jumpstart_get_capabilities` for current limits and
   supported feature types.
 - For repeated existing features, use `featurePattern` only for holes, planar
-  embosses, and sketch-backed extrude/revolve/sweep booleans. Use `pathPattern`
-  for repeated editable bodies along a typed line/arc path. Other feature types
+  embosses, and sketch-backed extrude/revolve/sweep booleans. Other feature types
   are rejected; do not substitute arbitrary scripts.
-- For a native rectangle with parameter-bound extrusion, use
-  `jumpstart_preview_native_model` on a blank document; revise using
-  `jumpstart_preview_native_parameters`. Native parameters and MCP template
+- For a parameter-bound rectangle and extrusion, use
+  `jumpstart_preview_model` with `plan.parameters` and expression-bound dimensions.
+  Native parameters and MCP template
   parameters are separate systems. Use `jumpstart_preview_parameters` for the
   latter. Do not overwrite an occupied document to satisfy a creation restriction.
 
@@ -42,7 +41,8 @@ with an open centre. Ask about width/depth and height if they are missing; use t
 known plate dimensions when already supplied. No screw holes are required when
 the user requests only a surrounding frame.
 
-Call `jumpstart_preview_frame` with the selected editor and current revision:
+Call `jumpstart_preview_model` with the selected editor and current revision.
+This example assumes a provisional 5 mm wall and keeps the centre open:
 
 ```json
 {
@@ -50,28 +50,34 @@ Call `jumpstart_preview_frame` with the selected editor and current revision:
   "expectedRevision": "current-document-revision",
   "plan": {
     "name": "Wall switch spacer",
-    "outerWidth": 86,
-    "outerDepth": 86,
-    "height": 10
-  }
+    "primitives": [
+      { "id": "outer", "kind": "box", "parameters": { "w": 86, "d": 86, "h": 10 } },
+      { "id": "opening", "kind": "box", "parameters": { "w": 76, "d": 76, "h": 12 }, "position": [0, 0, -1] }
+    ],
+    "operations": [{ "id": "frame", "type": "combine", "operation": "cut", "target": "outer", "tool": "opening" }]
+  },
+  "requirements": { "bodies": [{ "target": "frame", "checks": [
+    { "id": "width", "kind": "dimension", "axis": "X", "expected": 86 },
+    { "id": "depth", "kind": "dimension", "axis": "Y", "expected": 86 },
+    { "id": "height", "kind": "dimension", "axis": "Z", "expected": 10 }
+  ] }] }
 }
 ```
 
-Omitting `wall` selects the preset's provisional 5 mm wall and records that
-assumption. Expect a 76 × 76 mm opening, but check the returned `frameInspection`
-measurements and open-centre result rather than relying on arithmetic alone.
-Inspect the complete image before applying its preview ID. The preset stores
-`designContext`; preserve supplied/assumed values through saves and parameter
-revisions. Change the wall if the user supplies a different value. The frame's
-axis-aligned wall samples do not establish minimum thickness everywhere or fit.
+Verify the 76 × 76 mm opening and 5 mm walls independently with sections and
+axis samples, including an empty centre through the full height. Inspect complete
+views before applying. Preserve supplied and assumed dimensions in the handoff;
+change the wall when the user supplies it. Samples do not prove physical fit.
+
+The minimal box-cut example omits bed-edge chamfers for brevity; apply [Print design](../../print-design/SKILL.md) bed-edge chamfering when printing flat.
 
 ## Choose native parameters or a template
 
-For a new rectangular bracket on a blank document, discover the schema for
-`jumpstart_preview_native_model`: it supports driving rectangle dimensions and an
-expression-bound extrude. Inspect native parameters and sketch constraints after
-apply. Revise with `jumpstart_preview_native_parameters` and inspect the result.
-Do not assume this endpoint authors arbitrary native sketches or constraints.
+For a new rectangular bracket, use `jumpstart_preview_model` with named
+`plan.parameters`, a rectangle sketch and an expression-bound extrude. Discover
+the parameter and expression schema first. Inspect the persisted recipe after
+apply; revise MCP recipe values with `jumpstart_preview_parameters`. An existing
+native parameter table uses `jumpstart_preview_native_parameters` instead.
 
 For existing MCP template models, inspect their parameter metadata and use
 `jumpstart_preview_parameters`. Do not substitute native parameter tools merely

@@ -23,21 +23,18 @@ For a check-only request, use the inspection or fit reference below.
 
 | Request | Read before modeling |
 | --- | --- |
-| Magnet pockets in Gridfinity bins, inserts or matching baseplates | [Gridfinity magnets](references/gridfinity-magnets.md) |
 | Drawer organization, multi-bin layouts and fitting a measured drawer | [Drawer layouts](references/drawer-layouts.md) |
-| Gridfinity inserts, bins, baseplates, measured cutouts and item-source research for those models | [Gridfinity](references/gridfinity.md) |
+| Gridfinity inserts, bins, baseplates, magnet pockets, measured cutouts and item-source research | [Gridfinity](references/gridfinity.md) |
 | Frames, trays, brackets, hooks, cups, parameter models | [Household parts](references/household-parts.md) |
-| Loaded or fastened FDM parts and feedback from a physical print | [Load-bearing FDM parts](references/load-bearing-fdm.md) |
 | Rebuilding an STL housing, softer corners, honeycomb or other wall perforations | [Perforated housings](references/perforated-housings.md) |
-| Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md); [Geared machines](references/geared-machines.md) |
+| Knobs, gears, turned parts, or a geared machine such as an orrery | [Knobs, gears and turned parts](references/knobs-gears-and-turned-parts.md) |
 | Phone holders, board mounts, assemblies, linked instances, hinges, revolute joints, and MiniRack catalog parts | [Mounts and assemblies](references/mounts-and-assemblies.md) |
 | A dimensioned drawing to model from, or a drawing (SVG, PDF) of the model | [Dimensioned drawings](references/dimensioned-drawings.md) |
-| STL/3MF/STEP imports as model or reference geometry, mesh size limits and failed imports | [Imported parts](references/imported-parts.md) |
+| STL/3MF/STEP imports, mesh limits, failed imports, or a fitted adapter for an existing holder | [Imported parts](references/imported-parts.md) |
 | Printed decorations, trims, corner armor, feet or gem settings for an existing object such as a chest or box, and large multi-part kits | [Decor kits](references/decor-kits.md) |
-| A shaped insert or sleeve fitted into an existing imported holder | [Fitted adapters](references/fitted-adapters.md) |
 | A named or pictured JumpStart tutorial | [Tutorial models](references/tutorial-models.md) |
-| Clearances, complete fastened joints, already printed mating parts, pair checks, fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
-| Snap-fit clips, lids, detents, a modular clip crate or box, or a sliding lid that catches a flange or keeps the original foil | [Snap-fit joints](references/snap-fit-joints.md); [Modular clip crates](references/modular-clip-crates.md); [Sliding lids](references/sliding-lids.md) |
+| Clearances, loaded or fastened FDM parts, physical-print feedback, pair checks and fit coupons | [Fit and print checks](references/fit-and-print-checks.md) |
+| Snap-fit clips, lids, detents, modular clip crates, or a sliding lid that catches a flange or keeps the foil | [Snap-fit joints](references/snap-fit-joints.md) |
 | Printed parts, the default printer profile, print pose, screw, nut and insert holes | [Print setup and hardware](references/print-and-hardware.md) |
 | Acceptance checks, revisions, failures or final export | [Inspection and recovery](references/inspection-and-recovery.md) |
 | Reconstructing a product or part from photos, with or without a scale | [Photo-to-model workflow](references/photo-measurements.md) |
@@ -80,7 +77,7 @@ For a check-only request, use the inspection or fit reference below.
    changing the saved document. Use a new-document preview only when a fresh
    document or replacement is requested or authorized.
 3. Inspect complete preview views, dimensions, acceptance results and `changes`; the section image cuts X mid-part unless `section` names the critical cut.
-   Use `jumpstart_inspect_geometry` with the `previewId` to independently measure geometry and require `meshValidation.valid: true` for every created or changed body before apply. For phone cradles, also confirm one connected support mesh.
+   Use `jumpstart_inspect_geometry` with the `previewId` to independently measure geometry and require `meshValidation.valid: true` for every created or changed body before apply.
 4. Correct the plan and preview again when measurements or orientation disagree.
    Stop on critical validation failures or unsupported operations. Failed or
    unknown attached requirements block apply; do not weaken them to pass. A retry that drops or shrinks a requested feature (a skipped fillet) is a different design: report it as a departure.

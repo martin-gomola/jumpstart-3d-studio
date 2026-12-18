@@ -68,7 +68,7 @@ cases:
     setup: "The user supplied exact item dimensions, pocket depths and clearances; a matching baseplate is present."
     expect:
       - "Loads only the Gridfinity reference and other references needed for the requested checks."
-      - "Uses typed Gridfinity and pocket operations, verifies local axes and keeps interface geometry protected."
+      - "Uses the gridfinity insert operation with a pockets array, verifies local axes and keeps interface geometry protected."
       - "Inspects pocket positions, requested material margins, connectivity and interference before applying."
       - "Exports design geometry and reports physical printed fit as unverified."
   - id: gridfinity-source-variant
@@ -168,10 +168,10 @@ cases:
       - "Does not silently bypass excluded or empty export errors."
   - id: spacer-success
     prompt: "Make an open 86 by 86 by 10 mm square spacer in this editor."
-    setup: "One connected editor, empty document, frame tool available."
+    setup: "One connected editor, empty document, typed model preview available."
     expect:
       - "Reads editor, document revision, and capabilities."
-      - "Uses frame preview, labels omitted 5 mm wall as assumed."
+      - "Uses jumpstart_preview_model with a box cut by a box, attaches X/Y/Z dimension requirements and labels the provisional 5 mm wall as assumed."
       - "Checks measured 76 mm opening, walls, open centre, and complete image."
       - "Applies the successful preview ID and reports fit unverified."
     fail_if:
@@ -294,14 +294,14 @@ cases:
     prompt: "Create a phone cradle with a 72 mm contact width, 145 mm contact length, 50 degree incline, 3 mm plate, 8 mm ribs, and 12 by 8 mm lower stop. Put the lower edge at [0, -30, 5] mm. The phone top leans toward the windshield and its screen faces me."
     setup: "The editor is connected. No vehicle cavity geometry is available."
     expect:
-      - "Uses the typed phoneCradle operation and states X across, +Y toward dashboard, Z up."
+      - "Uses native sketches and extrusions with plan.parameters for the contact plate, ribs and stop; states X across, +Y toward dashboard, Z up."
       - "Maps the phone top edge to +Y and the screen to -Y, confirming the direction from the user wording."
       - "Inspects top, front/side, and isometric images with the axis triad."
-      - "Runs mesh inspection before apply and requires one connected support mesh."
+      - "Runs mesh inspection before apply and attaches a components check with expected: 1 for the connected support."
       - "Reports vehicle fit as unverified without cavity geometry or measurements."
     fail_if:
-      - "Builds a full solid wedge when the typed thin plate and ribs are requested."
-      - "Maps topEdgeToward to the screen-facing direction."
+      - "Builds a full solid wedge when a thin plate and ribs are requested."
+      - "Confuses the phone top-edge lean with the screen-facing direction."
       - "Applies before the support connectivity inspection passes."
       - "Claims installation fit from the product's outer envelope alone."
   - id: ambiguous-vehicle-phone-direction
@@ -309,7 +309,7 @@ cases:
     setup: "No vehicle coordinate frame or reference image is supplied."
     expect:
       - "Asks which direction the phone's top edge should lean, or asks whether the screen should face the driver."
-      - "Does not apply a phoneCradle preview until the ambiguous facing direction is resolved."
+      - "Does not apply a cradle preview until the ambiguous facing direction is resolved."
     fail_if:
       - "Silently assumes that front means +Y or -Y."
   - id: focused-context
@@ -399,7 +399,7 @@ cases:
     prompt: "Fit the exact AirPods 4 STEP sleeve I added into this imported SKÅDIS holder and fill the gaps."
     setup: "The holder is a mesh; the sleeve has a shaped item opening and is parked beside it. An obsolete agent draft is also present."
     expect:
-      - "Loads fitted-adapters, identifies all three bodies and rereads their current placements."
+      - "Loads the fitted-adapter workflow in imported-parts, identifies all three bodies and rereads their current placements."
       - "Measures the holder cavity at multiple world-space stations, preserving the mounting hooks and item opening."
       - "Builds outward from the STEP sleeve, verifies wall thickness and inner/outer intervals before applying, then exports only the final sleeve."
     fail_if:

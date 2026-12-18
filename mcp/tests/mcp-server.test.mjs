@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeZip } from "../../src/util.js";
 
-test("stdio MCP discovery and localhost registration work through mcp/server/server.mjs", { timeout: 15000 }, async () => {
+test("stdio MCP discovery and localhost registration work through mcp/server/server.mjs", { timeout: 15000 }, async (t) => {
   const entry = "mcp/server/server.mjs";
   const imports = await mkdtemp(join(tmpdir(), "jumpstart-print-project-"));
   const settings = { printer_model: "Bambu Lab X2D", print_settings_id: "0.20mm Standard @BBL X2D", filament_settings_id: ["Bambu PETG Basic"], nozzle_temperature: ["250"], machine_start_gcode: "G28" };
@@ -70,12 +70,10 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       "jumpstart_list_section_notes",
       "jumpstart_render_note_view",
       "jumpstart_preview_feature_edit",
-      "jumpstart_preview_native_model",
       "jumpstart_preview_native_parameters",
       "jumpstart_preview_lathe",
       "jumpstart_start_tutorial",
       "jumpstart_get_tutorial_status",
-      "jumpstart_preview_frame",
       "jumpstart_render_drawing",
       "jumpstart_export_drawing",
     ]);
@@ -107,7 +105,7 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.ok(contour);
     assert.deepEqual(contour.properties.segments.items.oneOf.map((segment) => segment.properties.type.const), ["line", "arc", "spline"]);
     const operationVariants = listing.result.tools.find(tool => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf;
-    assert.equal(operationVariants.length, 21);
+    assert.equal(operationVariants.length, 18);
     assert.ok(operationVariants.some(operation => operation.properties.type.const === "addInstance"));
     const revolute = operationVariants.find(operation => operation.properties.type.const === "addJoint");
     assert.deepEqual(revolute.required, ["id", "type", "bodyId", "origin", "axis"]);
@@ -126,8 +124,8 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const publishedKnurl = listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.find((operation) => operation.properties.type.const === "knurl");
     assert.deepEqual(Object.keys(publishedKnurl.properties), ["type"]);
     assert.match(publishedKnurl.description, /schemaPaths \["plan\.operations\.knurl"\]/);
-    const fragments = await send({ jsonrpc: "2.0", id: 26, method: "tools/call", params: { name: "jumpstart_get_capabilities", arguments: { schemaPaths: ["plan.operations.knurl", "plan.operations.gear", "plan.operations.phoneCradle"] } } });
-    const [knurlSchema, gearSchema, phoneCradleSchema] = JSON.parse(fragments.result.content[0].text).schemaFragments.map((entry) => entry.schema);
+    const fragments = await send({ jsonrpc: "2.0", id: 26, method: "tools/call", params: { name: "jumpstart_get_capabilities", arguments: { schemaPaths: ["plan.operations.knurl", "plan.operations.gear"] } } });
+    const [knurlSchema, gearSchema] = JSON.parse(fragments.result.content[0].text).schemaFragments.map((entry) => entry.schema);
     assert.deepEqual([knurlSchema.properties.diameter.oneOf[0].minimum, knurlSchema.properties.diameter.oneOf[0].maximum], [6, 150]);
     assert.deepEqual([knurlSchema.properties.grooves.oneOf[0].minimum, knurlSchema.properties.grooves.oneOf[0].maximum], [8, 120]);
     assert.deepEqual(gearSchema.properties.gearType.enum, ["spur", "rack", "bevel"]);
@@ -135,16 +133,18 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.match(gearSchema.properties.coneAngle.oneOf[0].description, /mating accuracy is not certified/);
     assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.some((operation) => operation.properties.type.const === "mirror"), true);
     assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.some((operation) => operation.properties.type.const === "splitBody"), true);
-    assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.some((operation) => operation.properties.type.const === "pathPattern"), true);
     assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_model").inputSchema.properties.plan.properties.operations.items.oneOf.some((operation) => operation.properties.type.const === "featurePattern"), true);
-    assert.deepEqual(phoneCradleSchema.properties.topEdgeToward.enum, ["+Y", "-Y"]);
-    assert.match(phoneCradleSchema.properties.topEdgeToward.description, /\+Y means.*toward the dashboard/);
     assert.equal(listing.result.tools.find((tool) => tool.name === "jumpstart_preview_resize_body").inputSchema.properties.size.additionalProperties, false);
-    const diagnosticTools = new Set(["jumpstart_inspect_print_project", "jumpstart_get_filament_reference"]);
-    const catalogTools = new Set(["jumpstart_list_minirack_parts", "jumpstart_preview_minirack_part"]);
-    assert.ok(JSON.stringify(listing.result.tools.filter(tool => !diagnosticTools.has(tool.name) && !catalogTools.has(tool.name))).length < 95_000, "core tool list should stay below the compact 95 KB budget, including socket-array inspection and note-view rendering");
-    assert.ok(JSON.stringify(listing.result.tools.filter(tool => diagnosticTools.has(tool.name))).length < 2_400, "print diagnostics should stay compact");
-    assert.ok(JSON.stringify(listing.result.tools.filter(tool => catalogTools.has(tool.name))).length < 3_200, "the MiniRack catalog tools should stay compact");
+    assert.equal(listing.result.tools.length, 30);
+    const toolListBytes = Buffer.byteLength(JSON.stringify(listing.result.tools), "utf8");
+    t.diagnostic(`Entire tools/list: ${listing.result.tools.length} tools, ${toolListBytes} UTF-8 bytes`);
+    assert.ok(toolListBytes < 94_000, `Entire tools/list payload is ${toolListBytes} bytes; budget is 94,000`);
+    for (const type of ["phoneCradle", "pathPattern", "pocket"]) {
+      assert.equal(operationVariants.some(operation => operation.properties.type.const === type), false);
+      const rejected = await send({ jsonrpc: "2.0", id: 45, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: { expectedRevision: "test", plan: { operations: [{ id: "removed", type }] } } } });
+      assert.equal(rejected.result.isError, true);
+    }
+    assert.equal(Object.hasOwn(listing.result.tools.find(tool => tool.name === "jumpstart_inspect_geometry").inputSchema.properties, "frame"), false);
     const byName = Object.fromEntries(listing.result.tools.map((tool) => [tool.name, tool]));
     assert.ok(listing.result.tools.every((tool) => tool.annotations?.openWorldHint === (tool.name === "jumpstart_get_filament_reference") && typeof tool.annotations.readOnlyHint === "boolean"));
     assert.equal(byName.jumpstart_preview_model.annotations.readOnlyHint, true);
@@ -177,8 +177,16 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     const capabilityData = JSON.parse(capabilities.result.content[0].text);
     assert.equal(capabilityData.schemaVersion, 1);
     assert.equal(capabilityData.limits.importFileBytes, 24 * 1024 * 1024);
+    const insertPlan = { expectedRevision: "test", plan: { name: "Measured insert", operations: [{ id: "insert", type: "gridfinity", kind: "insert", pockets: [{ profile: { type: "circle", radius: 5 }, depth: { $expr: "cutDepth" }, clearance: 0.2, referenceBodyId: "reference" }] }] } };
+    const insertPreview = await send({ jsonrpc: "2.0", id: 46, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: insertPlan } });
+    assert.match(JSON.parse(insertPreview.result.content[0].text).error, /^No JumpStart editor is connected/);
+    insertPlan.plan.operations[0].pockets[0].script = "execute";
+    const unsafePocket = await send({ jsonrpc: "2.0", id: 47, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: insertPlan } });
+    assert.match(JSON.parse(unsafePocket.result.content[0].text).error, /unknown property script/);
+    const drawerPocketRef = await send({ jsonrpc: "2.0", id: 48, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: { expectedRevision: "test", plan: { name: "Drawer", operations: [{ id: "drawer", type: "drawerLayout", width: 100, depth: 100, height: 40, bins: [{ id: "b1", x: 0, y: 0, columns: 1, rows: 1, kind: "insert", pockets: [{ profile: { type: "circle", radius: 5 }, depth: 5, clearance: 0.2, referenceBodyId: "ref" }] }] }] } } } });
+    assert.match(JSON.parse(drawerPocketRef.result.content[0].text).error, /unknown property referenceBodyId/);
     assert.ok(capabilityData.operations.includes("operator-managed STL/3MF/STEP/STP imports by digest id"));
-    assert.ok(capabilityData.operations.some((entry) => entry.includes("native phone cradle")));
+    assert.equal(capabilityData.operations.some((entry) => /phone cradle|rectangular frame|bound rectangle|path body patterns/.test(entry)), false);
 
     const portReady = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error(`Server did not report its port: ${stderr}`)), 5_000);

@@ -5,7 +5,6 @@ import { inspectNativePairs } from "./inspection/pair-inspection.js";
 import { bodyRole, selectExportBodies } from "../../src/bodyRoles.js";
 import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
-import { compileFramePlan } from "./plans/frame-plan.js";
 import { matrixForTransform, matrixMultiply } from "./plans/plan-geometry.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { deleteBodies } from "../../src/ops.js";
@@ -39,7 +38,7 @@ import { meshArea } from "../../src/print-estimate.js";
 import { composeDrawing, drawingCameras, drawingPDF, drawingSVG, normalizeDrawing } from "../shared/drawing-sheet.js";
 import { summarizeDrawerLayouts } from "./plans/drawer-layout.js";
 
-import { createNativeParametricModel, reviseNativeParameters } from "./native-parameters.js";
+import { reviseNativeParameters } from "./native-parameters.js";
 import { compileLathePlan } from "./plans/lathe-plan.js";
 import { buildHolePattern } from "./plans/hole-pattern.js";
 import { fitPreviewCamera } from "./preview-camera.js";
@@ -106,7 +105,6 @@ function bodyInfo(body, app, includeGeometry = false, options = {}) {
     ...(includeGeometry ? { editing: featureEditContext(store.view,body) } : {}),
     ...(body.turned ? { turned: clone(body.turned) } : {}),
     ...(body.mcpLathe ? { latheRecipe: clone(body.mcpLathe.plan), latheSampling: clone(body.mcpLathe.sampling) } : {}),
-    ...(body.mcpPhoneCradle ? { phoneCradle: clone(body.mcpPhoneCradle) } : {}),
     hidden: !!body.hidden,
     locked: !!body.locked,
     error: app.scene.errors.get(body.id) ?? null,
@@ -609,9 +607,7 @@ export function initMcp(app) {
       result.changes = comparePreviewBodies(beforeBodies, afterBodies, beforeSignatures, afterSignatures);
       if (result.valid) {
         const box = app.scene.allBox((body) => compiled.affectedBodyIds.includes(body.id));
-        const phoneCradle = compiled.document.bodies.find((body) => body.mcpPhoneCradle)?.mcpPhoneCradle;
-        const coordinateFrame = phoneCradle?.coordinateFrame || { description: "X across · Y depth · Z up", orientation: "+X / +Y / +Z" };
-        if (phoneCradle) result.phoneCradle = clone(phoneCradle);
+        const coordinateFrame = { description: "X across · Y depth · Z up", orientation: "+X / +Y / +Z" };
         const imageSection = section || (detail ? undefined : { axis: "X", offset: (box.min.x + box.max.x) / 2, default: true });
         if (includeImage && !box.isEmpty()) Object.assign(result, previewImages(app, box, imageSection, coordinateFrame, compiled.affectedBodyIds,detail,detail?"after":undefined));
         if (beforeImages) {
@@ -623,17 +619,7 @@ export function initMcp(app) {
           nativeBody: { node: resolveNode(body.node, compiled.document), m: body.m.slice() },
           mesh: { vertices: view.data.vertices, triangles: view.data.triangles, matrix: Array.from(view.group.matrix.elements) },
           selectors: bodyInfo(body, app, true).geometrySelectors,
-          ...(body.mcpPhoneCradle ? { phoneCradle: clone(body.mcpPhoneCradle) } : {}),
         }]));
-        if (compiled.designContext?.preset === "rectangular_frame") {
-          const expected = Object.fromEntries(["outerWidth", "outerDepth", "height", "wall"].map(name => [name, compiled.parameters[name].value]));
-          const inspection = inspectGeometry([...geometries.values()][0].mesh, { frame: expected, tolerance: 0.01 });
-          result.frameInspection = { ...inspection.frame, meshValidation: inspection.meshValidation };
-          if (!inspection.frame.passed || !inspection.meshValidation.valid) {
-            result.valid = false; result.errors.push({ error: "Generated frame failed independent geometry checks" });
-            result.validation.geometricRequirements = "failed";
-          } else result.validation.geometricRequirements = "passed";
-        }
         const bytes = [...geometries.values()].reduce((sum, { mesh }) => sum + (mesh.vertices.byteLength || mesh.vertices.length * 8) + (mesh.triangles.byteLength || mesh.triangles.length * 8), 0);
         if (bytes > 32 * 1024 * 1024) throw new Error("Preview geometry exceeds the 32 MiB inspection cache budget");
         if (result.valid) {
@@ -766,7 +752,7 @@ export function initMcp(app) {
     }
     const [status] = readyBodies(app, [p.bodyId]);
     if (status.error || status.pending) throw new Error(status.error || "Geometry is still building; retry read-only inspection");
-    return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors, ...(status.body.mcpPhoneCradle ? { phoneCradle: clone(status.body.mcpPhoneCradle) } : {}) };
+    return { nativeBody: { node: resolveNode(status.body.node, store.doc), m: status.body.m.slice() }, mesh: { vertices: status.view.data.vertices, triangles: status.view.data.triangles, matrix: Array.from(status.view.group.matrix.elements) }, selectors: bodyInfo(status.body, app, true).geometrySelectors };
   }
 
   function notesTarget(bodyId) {
@@ -798,8 +784,6 @@ export function initMcp(app) {
     if (preview.viewportSelectionId) requireViewportSelection(preview.viewportSelectionId, preview.baseSnapshot);
     if (preview.acceptance && !preview.acceptance.passed) throw new Error(`${acceptanceFailure(preview.acceptance)}; correct the model and preview again before applying`);
     const checkedCandidates = new Set([...(preview.compiled.createdBodyIds || []), ...(preview.compiled.affectedBodyIds || [])]);
-    const cradleBodyIds = preview.compiled.document.bodies.filter((body) => checkedCandidates.has(body.id) && body.mcpPhoneCradle).map((body) => body.id);
-    if (cradleBodyIds.some((bodyId) => !preview.meshChecks?.has(bodyId))) throw new Error("Inspect every phone-cradle preview with mesh validation before applying it");
     if (preview.failedMesh || [...(preview.checks?.values() || [])].some((pass) => !pass)) throw new Error("Preview has failed requested geometry checks; correct the model or resolve the reported measurement before applying");
     const bodies = {};
     for (const bodyId of checkedCandidates) {
@@ -917,19 +901,9 @@ export function initMcp(app) {
       case "start_tutorial":
         assertIdle(); checkRevision(p.expectedRevision); return tutorials.start(p.tutorialId);
       case "get_tutorial_status": return tutorials.status();
-      case "preview_native_model": {
-        assertIdle(); checkRevision(p.expectedRevision);
-        const compiled = createNativeParametricModel(store.doc, p.plan);
-        return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
-      }
       case "preview_native_parameters": {
         assertIdle(); checkRevision(p.expectedRevision);
         const compiled = reviseNativeParameters(store.doc, { values: p.values });
-        return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
-      }
-      case "preview_frame": {
-        assertIdle(); checkRevision(p.expectedRevision);
-        const compiled = compileFramePlan(store.doc, p.plan);
         return previewCompiled(compiled, compiled.plan, p.includeImage !== false, p.section, { requirements: p.requirements, detail:p.detail });
       }
       case "preview_lathe": {
@@ -1024,16 +998,11 @@ export function initMcp(app) {
             result.geometricRequirements = statuses.includes("failed") ? "failed" : statuses.includes("unknown") ? "unknown" : "passed";
           }
         }
-        if (source.phoneCradle) {
-          const connectedComponents = result.meshValidation?.disconnectedComponents ?? null;
-          result.phoneCradle = { ...clone(source.phoneCradle), supportConnectivity: { connectedComponents, expectedComponents: 1, passed: connectedComponents === 1 && result.meshValidation?.valid === true, source: "independent tessellated mesh component check" } };
-        }
         if (p.previewId) {
           const preview = previews.get(p.previewId);
           preview.checks ||= new Map();
           if (result.pair?.acceptance) preview.checks.set(`pair:${p.bodyId}:${p.againstBodyId}`, result.pair.acceptance.passed);
           for (const check of result.checks) preview.checks.set(`${p.bodyId}:${check.id}`, check.pass);
-          if (result.frame) preview.checks.set(`${p.bodyId}:rectangularFrame`, result.frame.passed);
           if (result.meshValidation) { preview.meshChecks ||= new Map(); preview.meshChecks.set(p.bodyId, result.meshValidation.valid); preview.failedMesh = [...preview.meshChecks.values()].some((pass) => !pass); }
         }
         return result;

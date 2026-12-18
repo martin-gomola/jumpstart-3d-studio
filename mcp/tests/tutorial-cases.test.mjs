@@ -60,30 +60,17 @@ test("all implemented MCP tutorial plans compile to the typed native model-plan 
 });
 
 
-test("native tutorial benchmark plans preserve distinct Lathe and native parameter workflows", async () => {
+test("native tutorial benchmark plans preserve the top and cup Lathe workflows", async () => {
   const { NATIVE_TUTORIAL_CASES } = await import("../benchmarks/tutorial-native-cases.mjs");
-  assert.deepEqual(NATIVE_TUTORIAL_CASES.map(item => item.id), ["b-top", "a-cup", "a-params"]);
-  for (const scenario of NATIVE_TUTORIAL_CASES) assert.ok(scenario.prompt.length > 100);
-  const [top, cup, bracket] = NATIVE_TUTORIAL_CASES;
+  assert.deepEqual(NATIVE_TUTORIAL_CASES.map(item => item.id), ["b-top", "a-cup"]);
+  for (const scenario of NATIVE_TUTORIAL_CASES) {
+    assert.ok(scenario.prompt.length > 100);
+    assert.equal(scenario.tool, "jumpstart_preview_lathe");
+  }
+  const [top, cup] = NATIVE_TUTORIAL_CASES;
   assert.equal(top.plan.blank.side, 40);
   assert.equal(top.plan.blank.length, 70);
   assert.equal(cup.plan.hollow.wall, 3);
   assert.equal(cup.plan.hollow.base, 6);
   assert.equal(cup.revisedScale, 1.1);
-  assert.deepEqual(bracket.plan.parameters, [{ name: "w", expression: "60" }, { name: "h", expression: "w/2" }, { name: "t", expression: "8" }]);
-  assert.equal(bracket.plan.rectangle.widthExpression, "w");
-  assert.equal(bracket.plan.extrude.distanceExpression, "t");
-});
-
-test("native bracket assertions require actual bindings and regenerated dimensions", async () => {
-  const { validateNativeBracket } = await import("../benchmarks/tutorial-native-cases.mjs");
-  const document = {
-    nativeParameters: [{ name: "w", value: 80 }, { name: "h", value: 40, expression: "w/2" }],
-    sketches: [{ constraints: [{ t: "dim", expr: "w" }, { t: "dim", expr: "h" }] }],
-    bodies: [{ featureTree: { exprs: { dist: "t" } }, dimensions: { x: 80, y: 40, z: 8 } }],
-  };
-  assert.doesNotThrow(() => validateNativeBracket(document, 80));
-  assert.throws(() => validateNativeBracket({ ...document, nativeParameters: [] }, 80), /w parameter/);
-  assert.throws(() => validateNativeBracket({ ...document, sketches: [] }, 80), /bindings/);
-  assert.throws(() => validateNativeBracket({ ...document, bodies: [{ ...document.bodies[0], dimensions: { x: 60, y: 30, z: 8 } }] }, 80), /dimensions/);
 });

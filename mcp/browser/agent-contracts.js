@@ -119,7 +119,7 @@ export function previewTouchedBodies(action, params, document, selected, previou
 
 export function createRevisionHistory(resolveNode, limit = 20) {
   const revisions = new Map();
-  const neverRebase = new Set(["preview_native_model", "preview_new_document", "preview_native_parameters", "preview_parameters", "preview_minirack_part"]);
+  const neverRebase = new Set(["preview_new_document", "preview_native_parameters", "preview_parameters", "preview_minirack_part"]);
   function remember(document) {
     const revision = designRevision(document);
     if (!revisions.has(revision)) {

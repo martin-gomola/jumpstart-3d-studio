@@ -88,7 +88,7 @@ the verified preview unapplied.
 
 For physical feedback on a load-bearing part, revisit the original contacts
 before adding or removing reinforcement. Follow the [load-bearing FDM
-workflow](../3d-model/references/load-bearing-fdm.md) and export a native project
+workflow](../3d-model/references/fit-and-print-checks.md) and export a native project
 backup when the user asks for an editable handoff.
 
 [Sources](../3d-model/sources.yaml) and [grounding](../3d-model/grounding.yaml)

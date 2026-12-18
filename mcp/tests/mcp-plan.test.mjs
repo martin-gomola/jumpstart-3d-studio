@@ -148,35 +148,6 @@ test("managed imports compile to native mesh and STEP nodes and require STL unit
   assert.throws(() => buildModelPlan(doc(), { name: "Missing asset", operations: [{ id: "housing", type: "import", assetId }] }, ids()), /managed import catalog/);
 });
 
-test("phone cradles compile to an editable angled plate, two ribs and a lower stop with explicit front-back intent", () => {
-  const base = {
-    name: "Dashboard phone cradle",
-    operations: [{ id: "cradle", type: "phoneCradle", width: 92, phoneLength: 145, angle: 50, plateThickness: 3, ribThickness: 8, stopHeight: 12, stopDepth: 8, topEdgeToward: "+Y", position: [0, -30, 5] }],
-  };
-  const result = buildModelPlan(doc(), base, ids());
-  const body = result.document.bodies[0];
-  assert.equal(body.name, "Angled phone cradle");
-  assert.equal(body.node.t, "prim");
-  assert.equal(body.node.kind, "box");
-  assert.deepEqual(body.node.p, { w: 92, d: 145, h: 3 });
-  assert.equal(body.node.mods.length, 3);
-  assert.deepEqual(body.node.mods.map((modifier) => modifier.tool.kind), ["wedge", "wedge", "box"]);
-  assert.ok(body.node.mods.every((modifier) => modifier.src === "phoneCradle" && modifier.op === "join"));
-  assert.ok(body.m[6] > 0, "+Y top edge rises toward the dashboard");
-  assert.deepEqual(body.mcpPhoneCradle, {
-    coordinateFrame: { description: "X across · Y front/back · Z up", orientation: "+Y = dashboard", screen: "Screen faces -Y (driver side)" },
-    topEdgeToward: "+Y", screenFacesToward: "-Y", width: 92, phoneLength: 145, angle: 50,
-    plateThickness: 3, ribThickness: 8, stopHeight: 12, stopDepth: 8,
-    run: 145 * Math.cos(50 * Math.PI / 180), rise: 145 * Math.sin(50 * Math.PI / 180),
-    position: [0, -30, 5], supportRibs: 2,
-  });
-  assert.deepEqual(result.featureBodyIds, { cradle: body.id });
-
-  const reverse = buildModelPlan(doc(), { ...base, operations: [{ ...base.operations[0], id: "reverse", topEdgeToward: "-Y" }] }, ids()).document.bodies[0];
-  assert.ok(reverse.m[6] < 0, "-Y top edge leans toward the driver");
-  assert.equal(reverse.mcpPhoneCradle.screenFacesToward, "+Y");
-});
-
 test("knurls compile into a native editable sketch extrusion with validated groove and bore dimensions", () => {
   const result = buildModelPlan(doc(), { name: "Knob", operations: [{ id: "knob", type: "knurl", diameter: 20, length: 15, grooves: 32, bore: "hex", boreSize: 6, position: [1, 2, 3] }] }, ids());
   const sketch = result.document.sketches[0], body = result.document.bodies[0];
@@ -223,14 +194,6 @@ test("knurl D bores take a flat offset and an optional blind depth from the bott
   assert.throws(() => normalizeModelPlan({ name: "k", operations: [{ id: "k", type: "knurl", boreDepth: 4 }] }), /only supported when a bore is selected/);
   assert.throws(() => normalizeModelPlan({ name: "k", operations: [{ id: "k", type: "knurl", bore: "d", boreSize: 6, boreFlat: 3 }] }), /boreFlat must be/);
   assert.throws(() => normalizeModelPlan({ name: "k", operations: [{ id: "k", type: "knurl", length: 10, bore: "d", boreDepth: 11 }] }), /boreDepth must be/);
-});
-
-test("phone cradle rejects invalid angles, undersized rib layouts and unsupported direction values", () => {
-  const base = { name: "Phone cradle", operations: [{ id: "cradle", type: "phoneCradle", width: 80, phoneLength: 140, angle: 45, plateThickness: 3, ribThickness: 8, stopHeight: 10, stopDepth: 6, topEdgeToward: "+Y", position: [0, 0, 0] }] };
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], angle: 85 }] }), /angle must be a finite number/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], width: 16, ribThickness: 8 }] }), /width must be a finite number|leave room between the two ribs/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], topEdgeToward: "+X" }] }), /topEdgeToward must be \+Y .* or -Y/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], extra: true }] }), /extra is not supported/);
 });
 
 test("ordered contours compile line, arc, and fit-point spline segments as editable native entities", () => {
@@ -476,61 +439,6 @@ test("splits one body into native halfspace bodies and maps the operation to bot
   assert.deepEqual(result.createdBodyIds, [source.id, other.id]);
 });
 
-test("patterns native bodies along typed open and closed paths while preserving the source transform", () => {
-  const open = buildModelPlan(doc(), {
-    name: "Clip row",
-    primitives: [{ id: "clip", kind: "box", parameters: { w: 4, d: 3, h: 2 }, position: [5, 2, 0] }],
-    sketches: [{ id: "route", plane: "XY", origin: [0, 0, 0], segments: [{ type: "line", start: [0, 0], end: [20, 0] }] }],
-    operations: [{ id: "clips", type: "pathPattern", source: "clip", path: "route", mode: "fit", count: 3 }],
-  }, ids());
-  assert.equal(open.document.bodies.length, 3);
-  assert.deepEqual(open.document.bodies.map((body) => body.m.slice(12, 15)), [[5, 2, 0], [12.5, 2, 0], [20, 2, 0]]);
-  assert.equal(open.document.bodies[0].node.kind, "box");
-  assert.deepEqual(open.featureBodyIds.clips, open.document.bodies.map((body) => body.id));
-  assert.deepEqual(open.affectedBodyIds, open.createdBodyIds);
-
-  const closed = buildModelPlan(doc(), {
-    name: "Perimeter clips",
-    primitives: [{ id: "clip", kind: "box", parameters: { w: 4, d: 3, h: 2 }, position: [10, 0, 0] }],
-    sketches: [{ id: "loop", plane: "XY", origin: [0, 0, 0], segments: [
-      { type: "line", start: [10, 0], end: [0, 10] }, { type: "line", start: [0, 10], end: [-10, 0] },
-      { type: "line", start: [-10, 0], end: [0, -10] }, { type: "line", start: [0, -10], end: [10, 0] },
-    ] }],
-    operations: [{ id: "clips", type: "pathPattern", source: "clip", path: "loop", mode: "fit", count: 4, direction: "reverse" }],
-  }, ids());
-  assert.equal(closed.document.bodies.length, 4);
-  assert.deepEqual(closed.document.bodies.map((body) => body.m.slice(12, 15)), [[10, 0, 0], [0, -10, 0], [-10, 0, 0], [0, 10, 0]]);
-
-  const followed = buildModelPlan(doc(), {
-    name: "Bend clips",
-    primitives: [{ id: "clip", kind: "box", position: [0, 0, 0] }],
-    sketches: [{ id: "route", plane: "XY", origin: [0, 0, 0], segments: [
-      { type: "line", start: [0, 0], end: [10, 0] }, { type: "arc", start: [10, 0], through: [15, 5], end: [10, 10] },
-    ] }],
-    operations: [{ id: "clips", type: "pathPattern", source: "clip", path: "route", mode: "fit", count: 2, orientation: "follow-path" }],
-  }, ids());
-  assert.ok(Math.abs(followed.document.bodies[1].m[0] + 1) < 1e-8);
-});
-
-test("path patterns validate path references, fit limits, spacing, anchor and orientation", () => {
-  const base = {
-    name: "Path clips",
-    primitives: [{ id: "clip", kind: "box" }],
-    sketches: [{ id: "route", plane: "XY", origin: [0, 0, 0], segments: [{ type: "line", start: [0, 0], end: [10, 0] }] }],
-    operations: [{ id: "copies", type: "pathPattern", source: "clip", path: "route", mode: "spacing", spacing: 3, count: 3 }],
-  };
-  assert.equal(normalizeModelPlan(base).operations[0].spacing, 3);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], path: "missing" }] }), /earlier path sketch/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], mode: "fit", spacing: 3 }] }), /only supported in spacing mode/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], mode: "spacing", spacing: undefined }] }), /spacing is required/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], count: 13 }] }), /count must be a finite number between 2 and 12/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], orientation: "free" }] }), /orientation must be same or follow-path/);
-  assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], anchor: [0, 0, Infinity] }] }), /finite number/);
-  assert.throws(() => buildModelPlan(doc(), { ...base, operations: [{ ...base.operations[0], spacing: 6 }] }, ids()), /exceeds the available length/);
-  const full = doc(); full.bodies = Array.from({ length: 128 }, (_, i) => ({ id: `b${i}`, name: "Full", m: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], node: { t: "prim", kind: "box", mods: [] } }));
-  assert.throws(() => buildModelPlan(full, { ...base, operations: [{ ...base.operations[0], source: "b0" }] }, ids()), /would exceed 128 document bodies/);
-});
-
 test("split validates strict planes, target uniqueness, locks, and output limits", () => {
   const base = { name: "Split", primitives: [{ id: "box", kind: "box" }], operations: [{ id: "halves", type: "splitBody", target: "box", plane: { origin: [0, 0, 0], normal: [0, 0, 1] } }] };
   assert.throws(() => normalizeModelPlan({ ...base, operations: [{ ...base.operations[0], plane: { origin: [0, 0, 0], normal: [0, 0, 0] } }] }), /normal must not be zero/);
@@ -674,4 +582,11 @@ test("a feature step the kernel skipped fails the preview instead of vanishing",
   const error = skippedStepError(["ℹskip:f-7", "Chamfer couldn't be made after an earlier change, so it is skipped for now."]);
   assert.match(error, /f-7/);
   assert.match(error, /skipped for now/);
+});
+
+test("retired operations are absent and rejected by plan validation", () => {
+  for (const type of ["phoneCradle", "pathPattern", "pocket"]) {
+    assert.equal(Object.hasOwn(OPERATION_TYPES, type), false);
+    assert.throws(() => normalizeModelPlan({ name: "Retired check", operations: [{ id: "removed", type }] }), /operations\[0\]\.type must be one of:/);
+  }
 });

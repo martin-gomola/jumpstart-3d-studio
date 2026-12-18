@@ -9,10 +9,10 @@ test("AI connection catalog lists every registered MCP tool exactly once", async
   const files = [
     ["mcp/server/server.mjs", /name:\s*"(jumpstart_[a-z_]+)"/g],
     ["mcp/server/tool-contracts.mjs", /(?:\["|name:\s*")(jumpstart_[a-z_]+)"/g],
-    ["mcp/server/frame-contracts.mjs", /name:\s*'(jumpstart_[a-z_]+)'/g],
     ["mcp/server/drawing-contracts.mjs", /name:\s*"(jumpstart_[a-z_]+)"/g],
     ["mcp/server/tutorial-contracts.mjs", /\["(jumpstart_[a-z_]+)"/g],
   ];
+  assert.equal(MCP_TOOL_NAMES.length, 30);
   const registered = [];
   for (const [file, pattern] of files) {
     const source = await readFile(new URL(file, root), "utf8");

@@ -19,7 +19,7 @@ const document = () => ({ id: "doc", name: "Example", ver: 1, bodies: [body("aaa
 test("summary preview keeps checks and dimensions and omits images, selectors, trees and meshes", () => {
   const result = { previewId: "p", revision: "r", valid: false, errors: [{ category: "acceptance" }], validation: { geometricRequirements: "failed" }, acceptance: { passed: false }, changes: { changed: ["a"] }, meshValidation: { valid: true }, rebased: { from: "old", to: "r" },
     imageDataUrl: "large image", imageData: "large image", images: [{ data: "large" }], mesh: { vertices: [1] }, parameters: { width: 10 },
-    holePatterns: [{ dropped: 2 }], frameInspection: { passed: false }, jointChanges: { added: ["hinge"] }, warnings: ["Dropped holes"], diff: { changed: ["width"] }, futureDecision: { passed: false },
+    holePatterns: [{ dropped: 2 }], jointChanges: { added: ["hinge"] }, warnings: ["Dropped holes"], diff: { changed: ["width"] }, futureDecision: { passed: false },
     bodies: [{ id: "a", name: "Panel", dimensions: { x: 10, y: 20, z: 30 }, localDimensions: { x: 10, y: 20, z: 30 }, geometrySelectors: { faces: [1] }, featureTree: { data: "large" }, editing: { features: [1] }, vertices: [1], mesh: { vertices: [1], triangles: [0], normals: new Float32Array([1]), status: "ready" } }] };
   const copy = structuredClone(result), summary = summarizePreview(result);
   assert.deepEqual(result, copy);
@@ -123,7 +123,8 @@ test("rebase checks pocket references and every current or removed drawer-layout
   const doc = document();
   for (const body of doc.bodies) body.mcpDrawerLayout = { layoutId: "drawer" };
   const history = createRevisionHistory(resolveNode), from = history.remember(doc);
-  const pocket = { action: "preview_model", params: { plan: { operations: [{ type: "pocket", target: "aaaaaa-1", referenceBodyId: "bbbbbb-1" }] } } };
+  const pocket = { action: "preview_model", params: { plan: { operations: [{ type: "gridfinity", kind: "insert", pockets: [{ referenceBodyId: "bbbbbb-1" }] }] } } };
+  assert.deepEqual(previewTouchedBodies(pocket.action, pocket.params, doc), ["bbbbbb-1"]);
   const layout = { action: "preview_model", params: { plan: { operations: [{ type: "drawerLayout", layoutId: "drawer", replaceExisting: true }] } } };
   assert.deepEqual(new Set(previewTouchedBodies(layout.action, layout.params, doc)), new Set(["aaaaaa-1", "bbbbbb-1"]));
   const byId = { type: "drawerLayout", id: "drawer", replaceExisting: true };
@@ -131,7 +132,7 @@ test("rebase checks pocket references and every current or removed drawer-layout
   doc.bodies[1].node.p.w++;
   for (const preview of [pocket, layout]) assert.throws(() => history.check(from, doc, preview), /bbbbbb-1 \(changed\)/);
   doc.bodies.pop();
-  assert.throws(() => history.check(from, doc, layout), /bbbbbb-1 \(removed\)/);
+  for (const preview of [pocket, layout]) assert.throws(() => history.check(from, doc, preview), /bbbbbb-1 \(removed\)/);
 });
 
 test("rebase refuses every non-body document change and all document-wide preview types", () => {
@@ -145,7 +146,7 @@ test("rebase refuses every non-body document change and all document-wide previe
   }
   const doc = document(), history = createRevisionHistory(resolveNode), from = history.remember(doc);
   doc.bodies[1].node.p.w++;
-  for (const action of ["preview_native_model", "preview_new_document", "preview_native_parameters", "preview_parameters", "preview_minirack_part"]) {
+  for (const action of ["preview_new_document", "preview_native_parameters", "preview_parameters", "preview_minirack_part"]) {
     assert.throws(() => history.check(from, doc, { ...preview, action }), /The document changed; read it again before continuing/, action);
   }
   assert.equal(history.check(from, doc, preview).to, designRevision(doc));

@@ -39,7 +39,7 @@ function planVocabulary(model) {
     featureTypes: plan.features.items.properties.type.enum,
     operationTypes: constTypes(operations),
     modifierTypes: constTypes(operations.find((variant) => variant.properties.type.const === "modifier").properties.modifier.oneOf),
-    guide: "plan.primitives[].kind, plan.sketches[].profile.type, plan.features[].type (sketch-based extrude/revolve/...), plan.operations[].type. Fillet, chamfer, offset, shell, hole, thread, emboss and scale are operations of type modifier with modifier.type. The operationTypes filter accepts operationTypes only. Features run before operations, so cut an operation body with combine. pocket only targets Gridfinity insert blanks; use a cut extrude or hole elsewhere.",
+    guide: "plan.primitives[].kind, plan.sketches[].profile.type, plan.features[].type (sketch-based extrude/revolve/...), plan.operations[].type. Fillet, chamfer, offset, shell, hole, thread, emboss and scale are operations of type modifier with modifier.type. The operationTypes filter accepts operationTypes only. Features run before operations, so cut an operation body with combine. gridfinity pockets are insert-only; use a cut extrude or hole elsewhere.",
   };
 }
 
@@ -47,12 +47,9 @@ const DEFERRED_OPERATIONS = {
   addJoint: "Native revolute joint on existing bodies in a separate plan with expectedRevision.",
   addInstance: "Place a linked instance of a single solid.",
   gridfinity: "Editable Gridfinity insert, bin or matching baseplate on the 42 mm grid.",
-  pocket: "Measured vertical pocket cut into an unchanged Gridfinity insert.",
   drawerLayout: "Measured drawer filled with cell-aligned Gridfinity bins and optional baseplate tiles.",
   holePattern: "Grid or circle layout of round, square, hex or slot cuts on a flat body face.",
-  pathPattern: "Place body copies along an existing path sketch.",
   featurePattern: "Repeat native features in a linear or circular pattern.",
-  phoneCradle: "Native angled phone cradle with plate, ribs and a stop.",
   gear: "Spur, rack or bevel gear by module and tooth count.",
   knurl: "Knurled round knob with optional round, hex or D bore; grows along +Z from position.",
   fastener: "Bolt, nut, threaded rod or cutter in metric or imperial sizes.",

@@ -52,8 +52,6 @@ export const AI_STATUS_CSS = `
 `;
 
 const ACTIONS = {
-  preview_frame: ["previewing", "Previewing frame", "AI preview"],
-  preview_native_model: ["previewing", "Previewing native model", "AI preview"],
   preview_native_parameters: ["previewing", "Previewing native parameters", "AI preview"],
   preview_lathe: ["previewing", "Previewing turned part", "AI preview"],
   get_tutorial_status: ["reading", "Inspecting tutorial checks", "AI reading"],

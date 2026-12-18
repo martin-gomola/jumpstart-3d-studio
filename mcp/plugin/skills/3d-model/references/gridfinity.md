@@ -7,12 +7,13 @@
 - [Define pockets and access](#define-pockets-and-access)
 - [Inspect, apply and deliver](#inspect-apply-and-deliver)
 - [Open sides for long-item bins](#open-sides-for-separately-printed-long-item-bins)
+- Optional Gridfinity magnet pockets
 
 ## Choose the object and evidence
 
 Use `gridfinity` for an editable insert blank, bin or baseplate. Prefer a custom
 insert when the useful result is a set of object pockets. Discover the focused
-`gridfinity` and `pocket` operation schemas before composing the plan.
+`gridfinity` operation schema, including `pockets`, before composing the plan.
 
 Establish the grid width/depth, height, placement, pocket depths, per-side
 clearances, minimum floor/wall material, and insertion/removal direction. Name
@@ -73,6 +74,12 @@ remain separate from printable geometry. Assign it `reference` through `setRole`
 and retain it for visual comparison; printable exports exclude it.
 
 ## Define pockets and access
+
+Put measured cutouts in `pockets` on the `gridfinity` operation with
+`kind: "insert"`. They belong to the insert recipe and regenerate with it.
+For example, start with `{"id":"insert","type":"gridfinity","kind":"insert"}`
+and supply the measured `pockets` array plus grid, height and material fields
+from the focused schema. Discover each pocket profile's fields before use.
 
 Pockets use the insert's local XY coordinates and cut downward from its top.
 `position` is a local XY pair; `rotation` turns the profile about local Z. A
@@ -147,3 +154,49 @@ plane. Closed corners stay rounded. Per-part printer checks use the enlarged
 upper-body footprint. The option is off by default and requires a bin with an
 open side. Clearing the last opening clears the option in the UI. There is no
 mechanical connector; printed fit still requires calibration.
+
+## Optional Gridfinity magnet pockets
+
+Read the focused `gridfinity` and `drawerLayout` schemas. Magnets are optional
+and off by default. The generator creates pockets; it does not insert physical
+magnets or certify their retention or magnetic strength.
+
+Use `gridfinity.magnets: true` for default pocket dimensions, or an object with
+`diameter` and `depth` in mm. Defaults are 6.5 mm diameter and 2.4 mm depth for
+nominal 6 by 2 mm magnets with glue clearance. These are pocket dimensions, not
+the physical magnet's diameter/depth. Ask which magnets the user has when the
+default is not agreed. Do not call the default a calibrated press fit.
+
+Pockets repeat four times per 42 mm cell at local ±13 mm (26 mm centers). Bins
+and insert blanks have blind pockets opening from the underside. Their shaped
+feet, top height, protected base and cutout floor requirements remain intact.
+
+An open baseplate needs supporting material around its magnets. The magnetic
+baseplate adds a perforated carrier beneath the original sockets, retaining a
+0.8 mm floor under the pockets. Carrier height is pocket depth +0.8 mm. With
+defaults, the plate is 8.2 mm tall and an aligned bin's foot bottom is at Z=3.45 mm
+when the plate bottom is at Z=0. Use the recipe's `baseplatePlacementZ`; do not
+retain the plain plate's 0.25 mm seating value for a magnetic plate.
+
+For a drawer layout, use `baseplateMagnets` at layout level and `magnets` on each
+bin. The compiler applies the same carrier height to bin placement and includes
+that placement in usable-height checks. Reducing a bin's height, disabling the
+carrier, or increasing the measured usable height requires an explicit design
+choice; do not silently change measurements to make the layout pass.
+
+The sidebar exposes bin magnets under More bin options and baseplate magnets
+under Advanced construction. Use this magnet fit in all bins copies the current
+bin configuration to all existing bins; newly added bins can be configured later.
+Drawer changes require a fresh preview and explicit apply. The editor's
+Gridfinity part dialog has its own Magnet pockets checkbox and previews live.
+
+Inspect pocket count and opening direction in `magnetPockets` recipe data,
+retained floor/roof with supported samples, connected geometry, and the aligned
+native bin/baseplate pair for unintended overlap. The current geometry bounds
+pocket diameter to 2–8 mm and depth to 0.5–4 mm. Unsupported sizes need a reviewed
+interface change rather than bypassing validation.
+
+Preview, inspect and apply as usual; save/reopen and named parameter revisions
+retain pocket dimensions. Before gluing, use a polarity jig and confirm the
+intended bin/baseplate pairing attracts. Propose a small fit coupon when actual
+magnet and printer fit is unknown. Report physical fit and retention as unverified.

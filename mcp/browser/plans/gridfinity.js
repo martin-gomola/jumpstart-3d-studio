@@ -57,6 +57,7 @@ import { normalizeFingerScoop, normalizeFingerScoopSlope, normalizeOpenSides, no
 import { partEnvelope, usableDepthError } from "../../shared/gridfinity-envelope.js";
 import { GRIDFINITY_LIMITS } from "../../shared/gridfinity-limits.js";
 import { BASEPLATE_CLIP } from "../../shared/baseplate-clips.js";
+import { normalizePocket } from "./pockets.js";
 import { normalizeDividerPositions, evenDividerPositions } from "../../shared/gridfinity-dividers.js";
 export { GRIDFINITY_LIMITS } from "../../shared/gridfinity-limits.js";
 const IDENTITY = [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
@@ -85,7 +86,7 @@ function triple(value, label, min, max) {
 
 export function normalizeGridfinity(raw, label = "operation") {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail(`${label} must be an object`);
-  const allowed = new Set(["id", "type", "name", "kind", "columns", "rows", "heightUnits", "floor", "wall", "lip", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "labelWall", "dividers", "dividerPositions", "magnets", "position", "rotation"]);
+  const allowed = new Set(["id", "type", "name", "kind", "columns", "rows", "heightUnits", "floor", "wall", "lip", "openSides", "closeGaps", "fingerScoop", "fingerScoopSlope", "labelWall", "dividers", "dividerPositions", "magnets", "position", "rotation", "pockets"]);
   for (const key of Object.keys(raw)) if (!allowed.has(key)) fail(`${label}.${key} is not supported`);
   if (raw.type !== "gridfinity") fail(`${label}.type must be gridfinity`);
   const kind = raw.kind ?? "insert";
@@ -116,7 +117,15 @@ export function normalizeGridfinity(raw, label = "operation") {
   const labelWall = raw.labelWall === true;
   if (labelWall && kind !== "bin") fail(`${label}.labelWall is only supported for storage bins`);
   if (labelWall && openSides.includes("front")) fail(`${label}.labelWall needs a closed front side`);
-  return { ...(fingerScoop ? { fingerScoop } : {}), ...(fingerScoopSlope ? { fingerScoopSlope } : {}), type: "gridfinity", id: text(raw.id, `${label}.id`), name: text(raw.name, `${label}.name`, `Gridfinity ${kind}`), kind, columns, rows, heightUnits, floor, wall, lip, openSides, closeGaps, ...(labelWall ? { labelWall: true } : {}), dividers: { x, y }, ...(dividerPositions ? { dividerPositions } : {}), magnets: normalizeMagnetPockets(raw.magnets, `${label}.magnets`), position: triple(raw.position, `${label}.position`, -10000, 10000), rotation: triple(raw.rotation, `${label}.rotation`, -360, 360) };
+  if (raw.pockets !== undefined && kind !== "insert") fail(`${label}.pockets are only supported for inserts`);
+  if (raw.pockets !== undefined && (!Array.isArray(raw.pockets) || raw.pockets.length > 16)) fail(`${label}.pockets must be an array of at most 16 pockets`);
+  const pockets = raw.pockets?.map((pocket, i) => {
+    if (!pocket || typeof pocket !== "object" || Array.isArray(pocket)) fail(`${label}.pockets[${i}] must be an object`);
+    if (Object.hasOwn(pocket, "type") || Object.hasOwn(pocket, "target")) fail(`${label}.pockets[${i}] cannot specify type or target`);
+    const { type, target, ...normalized } = normalizePocket({ ...pocket, type: "pocket", target: raw.id, id: pocket.id ?? `pocket-${i + 1}`, minimumFloor: pocket.minimumFloor ?? floor, minimumWall: pocket.minimumWall ?? wall }, `${label}.pockets[${i}]`);
+    return normalized;
+  });
+  return { ...(pockets ? { pockets } : {}), ...(fingerScoop ? { fingerScoop } : {}), ...(fingerScoopSlope ? { fingerScoopSlope } : {}), type: "gridfinity", id: text(raw.id, `${label}.id`), name: text(raw.name, `${label}.name`, `Gridfinity ${kind}`), kind, columns, rows, heightUnits, floor, wall, lip, openSides, closeGaps, ...(labelWall ? { labelWall: true } : {}), dividers: { x, y }, ...(dividerPositions ? { dividerPositions } : {}), magnets: normalizeMagnetPockets(raw.magnets, `${label}.magnets`), position: triple(raw.position, `${label}.position`, -10000, 10000), rotation: triple(raw.rotation, `${label}.rotation`, -360, 360) };
 }
 
 export function buildGridfinity(operation, { document, idFactory, nextSeq, clipSlots = [] }) {

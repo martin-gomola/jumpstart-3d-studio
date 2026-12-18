@@ -7,5 +7,5 @@ test("MCP tutorial coverage matches the active tutorial baseline", () => {
   assert.equal(coverage.total, 16);
   assert.equal(coverage.implemented, 16);
   assert.deepEqual(coverage.missing.map(({ id }) => id), []);
-  assert.deepEqual(coverage.obsolete, ["b-top", "a-cup", "a-params"]);
+  assert.deepEqual(coverage.obsolete, ["b-top", "a-cup"]);
 });

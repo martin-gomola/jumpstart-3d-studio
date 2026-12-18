@@ -141,7 +141,7 @@ test("failure guidance distinguishes recovery actions without claiming a geometr
 });
 
 test("the skill routes directly to focused references and packages no broken local links", async () => {
-  for (const skill of ["3d-model", "edit-3d-model"]) {
+  for (const skill of ["3d-model", "edit-3d-model", "woodwork-joints-3d"]) {
     const root = new URL(`../plugin/skills/${skill}/`, import.meta.url);
     const core = await readFile(new URL("SKILL.md", root), "utf8");
     assert.ok(core.split("\n").length <= 110);
@@ -153,12 +153,17 @@ test("the skill routes directly to focused references and packages no broken loc
       assert.ok(core.indexOf("../edit-3d-model/SKILL.md") < core.indexOf("## Inspect"));
       assert.ok(core.includes("../edit-3d-model/SKILL.md"));
       assert.ok(!refs.includes("edit-existing-parts.md"));
-    } else {
+    } else if (skill === "edit-3d-model") {
       for (const shared of ["inspection-and-recovery.md", "fit-and-print-checks.md"]) {
         assert.ok(core.includes(`../3d-model/references/${shared}`));
         assert.ok(!refs.includes(shared));
       }
       assert.match(core, /viewportSelectionId/);
+    } else if (skill === "woodwork-joints-3d") {
+      assert.deepEqual([...refs].sort(), ["japanese-sources.md", "joint-catalog.md", "material-and-load.md", "splitting-strategies.md"]);
+      assert.ok(core.includes("../print-design/SKILL.md"));
+      assert.ok(core.includes("../3d-model/references/print-and-hardware.md"));
+      assert.doesNotMatch(core, /256 × 256 × 260|252 × 252 × 256|0\.2 × 45°/);
     }
     for (const file of ["SKILL.md", ...refs.map((file) => `references/${file}`)]) {
       const contents = await readFile(new URL(file, root), "utf8");
