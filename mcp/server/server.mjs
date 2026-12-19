@@ -514,6 +514,14 @@ function allowedLocalRequest(req, allowNavigation = false) {
   return !fetchSite || fetchSite === "same-origin" || fetchSite === "none";
 }
 
+// Identifies the editor bundle being served, so an open tab can tell that it runs an older build.
+async function editorBuild() {
+  try {
+    const { size, mtimeMs } = await stat(join(DOCS, "app.js"));
+    return `${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
+  } catch { return undefined; }
+}
+
 async function handleBridge(req, res, pathname) {
   if (!allowedLocalRequest(req)) return json(res, 403, { error: "Only same-origin localhost requests are accepted" });
   if (req.method !== "POST") return json(res, 405, { error: "Use POST for the local bridge" });
@@ -537,7 +545,7 @@ async function handleBridge(req, res, pathname) {
     const editor = { editorId: body.editorId, documentId: body.documentId, documentName: body.documentName.slice(0, 120), mode: String(body.mode || "").slice(0, 30), bodyCount: Number.isFinite(body.bodyCount) ? body.bodyCount : 0, revision: String(body.revision || ""), focused: body.focused === true, lastSeen: Date.now() };
     editors.set(editor.editorId, editor);
     queues.set(editor.editorId, queues.get(editor.editorId) || []);
-    return json(res, 200, { ok: true, agent: presence.status() });
+    return json(res, 200, { ok: true, agent: presence.status(), build: await editorBuild() });
   }
 
   if (pathname === "/__mcp/poll") {
@@ -613,7 +621,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.104" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.105" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -1042,7 +1050,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.104" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.105" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1052,7 +1060,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.104" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.105" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

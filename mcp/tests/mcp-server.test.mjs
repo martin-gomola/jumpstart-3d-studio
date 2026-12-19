@@ -211,6 +211,9 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
       body: JSON.stringify({ editorId: "test-editor", documentId: "doc-1", documentName: "Test", focused: true }),
     });
     assert.equal(heartbeat.status, 200);
+    // The served editor bundle's build id lets an open tab notice it runs an older build.
+    const heartbeatBody = await heartbeat.json();
+    assert.ok(heartbeatBody.build === undefined || /^[0-9a-f]+-[0-9a-f]+$/.test(heartbeatBody.build));
     const crossOrigin = await fetch(`http://127.0.0.1:${port}/__mcp/heartbeat`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Origin: "https://outside.example" },

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compileFeatureEdit, featureEditContext } from "../browser/feature-edit.js";
+import { compileFeatureEdit, featureEditContext, linkedMirrorIds } from "../browser/feature-edit.js";
 const doc = () => ({bodies:[{id:"a",role:"design",node:{t:"extrude",mode:"one",dist:10,mods:[{id:"round",t:"fillet",r:2,edges:[]},{id:"hole",t:"hole",dia:8,through:false,depth:4,at:[{p:[0,0,10],n:[0,0,1]}]}]}},{id:"ref",node:{t:"prim",kind:"box",p:{w:10,d:10,h:10}}}],sketches:[]});
 test("native feature edit updates by id while preserving identity, metadata and unrelated sources",()=>{
  const before=doc(), copy=structuredClone(before), edit={bodyId:"a",featureId:"round",action:"update",values:{radius:4}};
@@ -13,8 +13,23 @@ test("native feature edit updates by id while preserving identity, metadata and 
 });
 test("native edits reject unsupported or ambiguous state rather than silently detach managed models",()=>{
  for(const edit of [{featureId:"unknown",action:"remove"},{featureId:"$base",action:"remove"},{featureId:"round",action:"update",values:{radius:0}},{featureId:"round",action:"update",values:{depth:3}},{featureId:"round",action:"remove",values:{radius:3}}]) assert.throws(()=>compileFeatureEdit(doc(),{bodyId:"a",...edit}));
- for(const mutate of [d=>d.bodies[0].locked=true,d=>d.bodies[0].mcpGridfinity={},d=>d.bodies[0].node.exprs={dist:"height"},d=>d.mcpModels=[{id:"params",bodyIds:["a"]}],d=>d.bodies[0].node.mods.push({id:"round",t:"fillet",r:3}),d=>d.bodies[1].node={t:"mirror",srcBody:"a"}]) {
+ for(const mutate of [d=>d.bodies[0].locked=true,d=>d.bodies[0].mcpGridfinity={},d=>d.bodies[0].node.exprs={dist:"height"},d=>d.mcpModels=[{id:"params",bodyIds:["a"]}],d=>d.bodies[0].node.mods.push({id:"round",t:"fillet",r:3}),d=>d.bodies[1].node={t:"group",children:[{node:{t:"placed",srcBody:"a"}}]}]) {
   const d=doc();mutate(d);assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"round",action:"remove"}));
  }
  const d=doc();d.mcpModels=[{id:"params",bodyIds:["a"]}];assert.equal(featureEditContext(d,d.bodies[0]).preferredTool,"jumpstart_preview_parameters");
+});
+test("a live mirror follows its source, so it does not block a feature edit and is reported as linked",()=>{
+ const d=doc();d.bodies.push({id:"m",node:{t:"mirror",srcBody:"a",plane:{o:[0,0,0],n:[1,0,0]},mods:[]}});
+ assert.equal(featureEditContext(d,d.bodies[0]).editable,true);
+ assert.deepEqual(linkedMirrorIds(d,"a"),["m"]);
+ const result=compileFeatureEdit(d,{bodyId:"a",featureId:"round",action:"update",values:{radius:1}});
+ assert.equal(result.document.bodies[0].node.mods[0].r,1);assert.deepEqual(result.document.bodies[2],d.bodies[2]);
+});
+test("a tab reloads only for a different build, and only when it is idle", async () => {
+ const { buildReloadDecision } = await import("../browser/build-reload.js");
+ assert.deepEqual(buildReloadDecision({ known: null, build: "a-1", idle: true }), { known: "a-1", reload: false });
+ assert.deepEqual(buildReloadDecision({ known: "a-1", build: "a-1", idle: true }), { known: "a-1", reload: false });
+ assert.deepEqual(buildReloadDecision({ known: "a-1", build: "b-2", idle: false }), { known: "a-1", reload: false });
+ assert.deepEqual(buildReloadDecision({ known: "a-1", build: "b-2", idle: true }), { known: "a-1", reload: true });
+ assert.deepEqual(buildReloadDecision({ known: "a-1", build: undefined, idle: true }), { known: "a-1", reload: false });
 });

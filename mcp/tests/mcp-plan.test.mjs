@@ -584,6 +584,20 @@ test("a feature step the kernel skipped fails the preview instead of vanishing",
   assert.match(error, /skipped for now/);
 });
 
+test("a step the committed body already skipped does not block a preview, a newly skipped one does", async () => {
+  const { skippedStepError, skippedStepIds } = await import("../browser/build-notes.js");
+  const notes = ["ℹskip:old", "ℹskip:new", "Chamfer couldn't be made after an earlier change, so it is skipped for now."];
+  assert.deepEqual(skippedStepIds(notes), ["old", "new"]);
+  assert.equal(skippedStepError(["ℹskip:old"], ["old"]), null);
+  const error = skippedStepError(notes, ["old"]);
+  assert.match(error, /Feature step new could not/);
+  assert.doesNotMatch(error, /step old/);
+  const { requirementsSchema } = await import("../shared/requirements.js");
+  const { validateToolInput } = await import("../shared/schema.js");
+  assert.doesNotThrow(() => validateToolInput({ acceptSkippedSteps: ["f67"] }, requirementsSchema));
+  assert.throws(() => validateToolInput({ acceptSkippedSteps: [] }, requirementsSchema));
+});
+
 test("retired operations are absent and rejected by plan validation", () => {
   for (const type of ["phoneCradle", "pathPattern", "pocket"]) {
     assert.equal(Object.hasOwn(OPERATION_TYPES, type), false);
