@@ -84,6 +84,9 @@ follow the print.
   visible mark (an engraved arrow or letter on the thick lip). In the report
   and the assembly note, tell the user which face of the object gets the
   thick lip, for example "6 mm lip on the short end, 3 mm on the long side".
+- A blunted corner (a 45° facet on the vertical corner edge) gets the same
+  perimeter chamfer on that facet's edge, so the chamfer runs round the
+  outline without a sharp point where the faces meet.
 - A chiral part (a left and a right that are mirror images) gets an explicit
   L or R engraved where it stays hidden after mounting, and the same letter
   in its body name.
@@ -136,6 +139,27 @@ same rules for every part it emits:
   its size, and the side it sits on.
 - When a rule cannot be met (no room, a mating part forbids it), write why in
   a comment and in the report. Do not drop it quietly.
+
+## Re-check the bed face after every edit
+
+An edit made for another reason often breaks the print face without showing
+in the bounds or the acceptance checks. Name the bed face before the first
+preview of a change to a printed part, and measure it again on every preview
+before apply, including fixes to an earlier fix:
+
+- Sample the bed face with rays across its whole outline, including the area
+  the edit added or moved. Every sample ends at the bed height; a step of a
+  few tenths is a cutout to the user.
+- A face offset moves the chosen face but not the chamfer or fillet beside
+  it, so the old edge break stays as a step band on the bed face. Fill it, or
+  offset the edge break with the face.
+- A plug over an old hole covers the whole countersink diameter, not just
+  the bore, or a crescent stays on the bed face.
+- Mirroring or copying half a part carries its pockets, notches and scarf
+  joints to a face that has no mating part. Fill each one there, and keep the
+  original where its mate still is.
+- Run the printability check in that pose and compare the overhang and bed
+  contact with the part before the edit.
 
 ## Before you call the part done
 

@@ -20,3 +20,10 @@ cases:
     expect:
       - "Rereads the document, reports the expired attachment and asks for a fresh pick before modifying the lid."
       - "Keeps the old preview unapplied and avoids guessing which edge the user meant."
+  - id: lid-cap-arm-offset-keeps-bed-face
+    prompt: "Push the front face of this lid corner cap out 3 mm and lengthen its arm to meet the lid corner piece."
+    setup: "The cap prints top face down; its top outer edges carry a 0.5 mm chamfer and a countersunk screw hole sits near the arm end."
+    expect:
+      - "Names the top face as the bed face before the first preview."
+      - "Samples the whole bed face on the preview, including the band the offset added, and finds the step left by the old edge chamfer."
+      - "Fills that step and plugs the old countersink to its full diameter before applying, then reruns the printability check in the top-down pose."

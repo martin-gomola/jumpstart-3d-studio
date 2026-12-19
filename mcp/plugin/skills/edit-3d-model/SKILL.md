@@ -51,7 +51,10 @@ A change to a printed part keeps it within the companion `print-design` skill:
 a moved or added wall keeps its root fillet or gusset, and a mating bottom edge
 keeps its chamfer. A changed lip on a corner or edge part keeps every covered
 face the same thickness, or stays keyed and the user is told which face gets
-the thick lip.
+the thick lip. Name the part's bed face before the first preview and measure
+it again on every preview before apply, as `print-design` describes under
+Re-check the bed face after every edit: an offset, plug, fill or mirror made
+for another reason can leave a step or recess there.
 
 - **Regenerate existing parameters.** Prefer changing the independent inputs
   of the same saved model. Use `jumpstart_preview_parameters` for a template
