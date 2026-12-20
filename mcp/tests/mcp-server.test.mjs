@@ -150,6 +150,11 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.equal(byName.jumpstart_preview_model.annotations.readOnlyHint, true);
     assert.deepEqual(byName.jumpstart_apply_model.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(byName.jumpstart_undo.annotations.destructiveHint, true);
+    const primitive = byName.jumpstart_preview_model.inputSchema.properties.plan.properties.primitives.items.properties;
+    const { primitiveParameterKeys } = await import("../shared/primitives.js");
+    assert.deepEqual(Object.keys(primitiveParameterKeys()).sort(), [...primitive.kind.enum].sort());
+    for (const keys of Object.values(primitiveParameterKeys())) for (const key of keys) assert.ok(primitive.parameters.properties[key], key);
+    assert.match(primitive.parameters.description, /cone: w,d,h,top;/);
     assert.deepEqual(Object.keys(byName).filter((name) => byName[name].outputSchema), ["jumpstart_inspect_print_project", "jumpstart_list_editors", "jumpstart_list_minirack_parts", "jumpstart_apply_model", "jumpstart_undo", "jumpstart_export_model", "jumpstart_save_document", "jumpstart_export_drawing"]);
     assert.equal(byName.jumpstart_render_drawing.annotations.readOnlyHint, true);
     assert.equal(byName.jumpstart_render_note_view.annotations.readOnlyHint, true);

@@ -11,6 +11,7 @@ import { LIB, textureThumb } from "./texture.js";
 import { FACEPAT } from "./facepat.js";
 import { snap } from "./rotationui.js";
 import { estimatePrint, meshArea, MATERIALS } from "./print-estimate.js";
+import { printPoses } from "./print-pose.js";
 
 const AXES = ["X", "Y", "Z"];
 
@@ -148,6 +149,7 @@ function Inspector({ app, actions, selected }) {
           {one && <TextureControls app={app} body={one} textures={textures} />}
         </Disclosure>}
         {!allHole && <Disclosure label="Print estimate"><PrintEstimate app={app} selected={selected} /></Disclosure>}
+        {one && !one.hole && <Disclosure label="Print pose"><PrintPose app={app} body={one} /></Disclosure>}
         {one && !one.hole && <Disclosure label="Shape tools" count={shapeFeatures.length}>
           <div className="insp-actions" role="group" aria-label="Shape tools">
             <button type="button" className="btn" id="insp-fillet" onClick={() => app.advanced.fillet()}>Round edges</button>
@@ -162,6 +164,32 @@ function Inspector({ app, actions, selected }) {
       </>}
     </div>
   </>;
+}
+
+// Read-only: ranks the poses on demand, because ranking a large mesh is slow.
+function PrintPose({ app, body }) {
+  const [state, setState] = useState(null);
+  const view = app.scene.views.get(body.id);
+  const fresh = state && state.data === view?.data;
+  const rank = () => {
+    try {
+      const mesh = { vertices: view.data.vertices, triangles: view.data.triangles, matrix: Array.from(view.group.matrix.elements) };
+      setState({ data: view.data, ...printPoses(mesh) });
+    } catch (error) { setState({ data: view?.data, error: error.message }); }
+  };
+  return <section className="insp-fields">
+    {!fresh && <button type="button" className="btn" id="insp-pose-rank" disabled={!view?.data?.triangles?.length} onClick={rank}>Find the face to print on</button>}
+    {fresh && state.error && <p className="hint" role="alert">{state.error}</p>}
+    {fresh && state.poses && <>
+      <ol className="insp-poses" id="insp-pose-list">
+        {state.poses.map(pose => <li key={pose.rank} aria-current={pose.current ? "true" : undefined}>
+          <span className="pose-face">{pose.rank}. {pose.face} on bed{pose.current && " (as placed)"}</span>
+          <span className="pose-metrics">overhang {fmt(pose.overhangArea, 0)}{"\u00a0"}mm² · contact {fmt(pose.bedContactArea, 0)}{"\u00a0"}mm² · {fmt(pose.height, 1)}{"\u00a0"}mm tall</span>
+        </li>)}
+      </ol>
+      <p className="hint">{state.note}</p>
+    </>}
+  </section>;
 }
 
 const ESTIMATE_KEY = "jumpstart.printEstimate";

@@ -139,15 +139,18 @@ Do not center or align reference geometry in a way that hides a placement error.
   changed something you have not read. After two stale errors in a row,
   ask the user to say when they are done editing, and keep each preview to
   one part or one small group so it finishes between their edits.
-- Keep tool results small: pass `summary: true` to previews when you need
+- When `editingState.ready` is false, tell the user its `blocker` and wait
+  before previewing; do not retry the preview until they finish.
+- Keep tool results small: read a large document with `compact: true` first
+  to find body ids, pass `summary: true` to previews when you need
   only checks, dimensions and changes; pass `bodyIds` (full id, a unique
   prefix of 6 or more characters, or the exact name); leave `includeGeometry`, selectors, feature trees and images off unless the
   step needs them, and read one body at a time. When a result is still saved
   to a file, extract only the fields you need from it.
 - A plan with many holes, mesh Booleans or pair checks can pass the editor's
-  30 to 60 s limit. Split it into batches; when a timed-out check cannot run in
-  the preview, apply only if the rest passed and measure the result afterward
-  with `jumpstart_inspect_geometry`, reporting that check as done after apply.
+  30 to 60 s limit. Split it into batches or narrow the inspection, keep every
+  required check, and apply only after a preview in which they all pass. A
+  check the user did not require may still run after apply; report it as such.
 - On a failed `Preview requirements did not pass`, find the failing check in
   the acceptance results before changing the plan. Never drop the requirement.
 

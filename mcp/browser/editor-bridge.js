@@ -158,6 +158,34 @@ function referencedSketchIds(body, document, visited = new Set(), ids = new Set(
   return ids;
 }
 
+// Why MCP edits would be refused right now, or null when the editor is ready.
+function editingBlocker(app) {
+  if (app.mode === "arch") return "Switch from Architect to Beginner or Advanced before using MCP edits";
+  if (app.floorPlanOpen) return "Close the Floor Planner before using MCP edits";
+  if (app.cam?.isOpen || app.voxel?.isOpen || app.cosforge?.isOpen) return "Close CAM, Voxel or CosForge before using MCP edits";
+  if (app.command || app.sketcher?.active) return "Finish or cancel the open Sketch or CAD command before using MCP edits";
+  if (store.preview) return "Finish or cancel the current preview before using MCP edits";
+  if (app.simLock) return "Leave Print Simulation before using MCP edits";
+  return null;
+}
+const editingState = (app) => { const blocker = editingBlocker(app); return blocker ? { ready: false, blocker } : { ready: true }; };
+
+// One line per body: enough to pick bodyIds for a detailed read without
+// spending context on sketches, bounds and viewport state.
+function compactSummary(app, editorId, revision, doc, bodies, wanted, existing) {
+  return {
+    editorId, revision, compact: true, editingState: editingState(app),
+    document: { id: doc.id, name: doc.name, mode: doc.mode ?? app.mode },
+    units: "mm",
+    selectedBodyIds: (app.sel || []).filter((id) => existing.some((body) => body.id === id)),
+    bodies: bodies.map((body) => {
+      const { id, name, role, feature, definitionBodyId, hidden, error, dimensions } = bodyInfo(body, app);
+      return { id, name, role, feature, ...(definitionBodyId ? { definitionBodyId } : {}), ...(hidden ? { hidden } : {}), ...(error ? { error } : {}), dimensions };
+    }),
+    ...(wanted ? { selection: { totalBodies: existing.length, returnedBodies: bodies.length } } : {}),
+  };
+}
+
 function documentSummary(app, editorId, revision, includeGeometry = false, options = {}) {
   const doc = store.doc;
   const existing = doc.bodies.filter(body => !body.cutPreview);
@@ -165,10 +193,12 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
   const bodies = existing.filter(body => !wanted || wanted.has(body.id));
   const sketchIds = new Set();
   if (wanted) for (const body of bodies) for (const id of referencedSketchIds(body, doc)) sketchIds.add(id);
+  if (options.compact) return compactSummary(app, editorId, revision, doc, bodies, wanted, existing);
   const x2d = loadStoredX2DProfiles(globalThis.localStorage);
   return {
     editorId,
     revision,
+    editingState: editingState(app),
     document: { id: doc.id, name: doc.name, mode: doc.mode ?? app.mode },
     units: "mm", displayUnits: getUnit(),
     selectedBodyIds: (app.sel || []).filter((id) => doc.bodies.some((body) => body.id === id && !body.cutPreview)),
@@ -476,12 +506,8 @@ export function initMcp(app) {
   }
 
   function assertIdle() {
-    if (app.mode === "arch") throw new Error("Switch from Architect to Beginner or Advanced before using MCP edits");
-    if (app.floorPlanOpen) throw new Error("Close the Floor Planner before using MCP edits");
-    if (app.cam?.isOpen || app.voxel?.isOpen || app.cosforge?.isOpen) throw new Error("Close CAM, Voxel or CosForge before using MCP edits");
-    if (app.command || app.sketcher.active) throw new Error("Finish or cancel the open Sketch or CAD command before using MCP edits");
-    if (store.preview) throw new Error("Finish or cancel the current preview before using MCP edits");
-    if (app.simLock) throw new Error("Leave Print Simulation before using MCP edits");
+    const blocker = editingBlocker(app);
+    if (blocker) throw new Error(blocker);
   }
 
   function checkRevision(expectedRevision) {
@@ -507,7 +533,8 @@ export function initMcp(app) {
     const { requirements, detail: requestedDetail, ...metadata } = extra;
     const detail = requestedDetail || (!section ? requirements?.intent?.changeRegion : undefined);
     if (detail) validateRegionBox(detail);
-    if (detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
+    // Both only frame images, so they conflict only when images are drawn.
+    if (includeImage && detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
     validateRequirements(requirements);
     const signatures = (document) => {
       const assets = new Map(Object.entries(document.assets || {}).map(([id, asset]) => [id, fingerprint(asset)]));
@@ -1168,7 +1195,7 @@ export function initMcp(app) {
         const undone = store.undo();
         if (!undone) throw new Error("Nothing to undo");
         if (app.mode !== store.doc.mode) app.setMode(store.doc.mode || "beginner", true);
-        return { undone: true, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision()) };
+        return { undone: true, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision(), false, { compact: true }) };
       }
       case "export_complete":
         checkRevision(p.expectedRevision);

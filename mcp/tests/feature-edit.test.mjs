@@ -18,6 +18,14 @@ test("native edits reject unsupported or ambiguous state rather than silently de
  }
  const d=doc();d.mcpModels=[{id:"params",bodyIds:["a"]}];assert.equal(featureEditContext(d,d.bodies[0]).preferredTool,"jumpstart_preview_parameters");
 });
+test("a screw seat edit sinks a countersink deeper and changes only the fields its hole kind owns",()=>{
+ const d=doc();Object.assign(d.bodies[0].node.mods[1],{kind:"csink",csDia:6,csAngle:90});
+ assert.deepEqual(featureEditContext(d,d.bodies[0]).features.find(f=>f.id==="hole").fields,["diameter","depth","position","countersinkDiameter","countersinkAngle"]);
+ const seat=compileFeatureEdit(d,{bodyId:"a",featureId:"hole",action:"update",values:{countersinkDiameter:7}}).document.bodies[0].node.mods[1];
+ assert.equal(seat.csDia,7);assert.equal(seat.dia,8);
+ assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"hole",action:"update",values:{counterboreDepth:3}}),/requires a cbore hole/);
+ assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"hole",action:"update",values:{countersinkAngle:180}}),/below 180/);
+});
 test("a live mirror follows its source, so it does not block a feature edit and is reported as linked",()=>{
  const d=doc();d.bodies.push({id:"m",node:{t:"mirror",srcBody:"a",plane:{o:[0,0,0],n:[1,0,0]},mods:[]}});
  assert.equal(featureEditContext(d,d.bodies[0]).editable,true);

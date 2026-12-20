@@ -1,9 +1,10 @@
 import { validateToolInput } from "../shared/schema.js";
 import { featureEditSchema } from "../shared/edit-contracts.js";
-const fields = { fillet: { radius: "r" }, chamfer: { distance: "d" }, offset: { distance: "d" }, shell: { thickness: "th" }, hole: { diameter: "dia", depth: "depth", position: "position" } };
+const fields = { fillet: { radius: "r" }, chamfer: { distance: "d" }, offset: { distance: "d" }, shell: { thickness: "th" }, hole: { diameter: "dia", depth: "depth", position: "position", counterboreDiameter: "cbDia", counterboreDepth: "cbDepth", countersinkDiameter: "csDia", countersinkAngle: "csAngle" } };
+const seatFields = { cbore: ["counterboreDiameter", "counterboreDepth"], csink: ["countersinkDiameter", "countersinkAngle"] };
 function availableFields(mod) {
   const names=Object.keys(mod.sets?.length ? {} : fields[mod.t] || {});
-  return names.filter(name=>!(mod.t === "hole" && (name === "depth" && mod.through !== false || name === "position" && !(mod.at?.length===1 || !mod.at && mod.p))));
+  return names.filter(name=>!(mod.t === "hole" && (name === "depth" && mod.through !== false || name === "position" && !(mod.at?.length===1 || !mod.at && mod.p) || /^counter/.test(name) && !seatFields[mod.kind]?.includes(name))));
 }
 export function linkedMirrorIds(document, bodyId) {
   return document.bodies.filter(b => b.id !== bodyId && b.node?.t === "mirror" && b.node.srcBody === bodyId).map(b => b.id);
@@ -63,6 +64,8 @@ export function compileFeatureEdit(document, edit) {
       }
       if (value === 0 || (feature.t !== "offset" && value < 0) || Math.abs(value) > 10000) throw new Error(`${name} requires a bounded nonzero ${feature.t === "offset" ? "signed" : "positive"} dimension`);
       if (feature.t === "hole" && name === "depth" && feature.through !== false) throw new Error("Depth editing requires a blind hole");
+      if (/^counter/.test(name) && !seatFields[feature.kind]?.includes(name)) throw new Error(`${name} requires a ${name.startsWith("countersink") ? "csink" : "cbore"} hole`);
+      if (name === "countersinkAngle" && value >= 180) throw new Error("countersinkAngle must be below 180 degrees");
       feature[allowed[name]] = value;
     }
   }

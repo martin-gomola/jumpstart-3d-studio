@@ -47,7 +47,8 @@ agreed edit and wait for approval before applying it.
 
 ## Preview the smallest suitable change
 
-A change to a printed part keeps it within the companion `print-design` skill:
+Read [print-design](../print-design/SKILL.md) before the first preview of a
+printed part and name its bed face in every reply. A change keeps it within it:
 a moved or added wall keeps its root fillet or gusset, and a mating bottom edge
 keeps its chamfer. A changed lip on a corner or edge part keeps every covered
 face the same thickness, or stays keyed and the user is told which face gets
@@ -75,10 +76,10 @@ for another reason can leave a step or recess there.
 - **Resize an imported body.** Use `jumpstart_preview_resize_body` if the request
   is a change to its overall size. Inspect the result in its actual representation.
 - **Edit a linked mirror family.** Change the source body, never a mirror.
-  List every linked mirror and occurrence in `replaceBodyIds` and the intent's
-  targets, or the preview leaves orphaned copies or fails acceptance. A mirror
-  of a mirror and an instance of a linked group are rejected: mirror the
-  source again instead. Check the change on every copy after apply.
+  Linked copies follow it: list them in the intent's targets, but put them in
+  `replaceBodyIds` (which deletes them) only for a rebuild that recreates every
+  copy. A mirror of a mirror and an instance of a linked group are rejected:
+  mirror the source again instead. Check the change on every copy after apply.
 
 ## Verify and deliver
 

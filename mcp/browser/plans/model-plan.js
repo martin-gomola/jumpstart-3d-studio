@@ -4,6 +4,7 @@ import { IDENTITY, cross2, arcCenter, planeFor, rotationMatrix, matrixMultiply, 
 import { OPERATION_TYPES } from "./operations/index.js";
 import { assertJointEndpointsPreserved } from "./operations/add-joint.js";
 import { componentLinkError } from "../../../src/components.js";
+import { PRIMITIVE_DEFAULTS } from "../../shared/primitives.js";
 
 export { MCP_PLAN_LIMITS } from "./plan-input.js";
 export { matrixForTransform } from "./plan-geometry.js";
@@ -11,28 +12,6 @@ export { applyFeaturePatterns } from "./operations/feature-pattern.js";
 
 const MODES = new Set(["one", "sym", "two"]);
 const OPERATIONS = new Set(["new", "join", "cut"]);
-const PRIMITIVE_DEFAULTS = {
-  box: { w: 20, d: 20, h: 20, r: 0, c: 0 },
-  cylinder: { w: 20, d: 20, h: 20, r: 0, c: 0 },
-  sphere: { w: 20, d: 20, h: 20 },
-  cone: { w: 20, d: 20, h: 20, top: 0 },
-  pyramid: { w: 20, d: 20, h: 20, sides: 4 },
-  wedge: { w: 20, d: 20, h: 20, r: 0, c: 0 },
-  torus: { w: 20, d: 20, h: 4, tube: 4 },
-  tube: { w: 20, d: 20, h: 20, wall: 2 },
-  hemisphere: { w: 20, d: 20, h: 10 },
-  prism: { w: 20, d: 20, h: 20, sides: 6, r: 0, c: 0 },
-  text: { text: "TEXT", size: 15, h: 5, font: "sans" },
-  star: { w: 20, d: 20, h: 5, points: 5, inner: 0.5 },
-  heart: { w: 20, d: 18, h: 6 },
-  roof: { w: 20, d: 20, h: 12 },
-  roundroof: { w: 20, d: 20, h: 10 },
-  paraboloid: { w: 20, d: 20, h: 20 },
-  gem: { w: 20, d: 20, h: 20 },
-  spring: { w: 20, d: 20, h: 30, turns: 5, wire: 2 },
-  capsule: { w: 30, d: 12, h: 12 },
-  arrow: { w: 30, d: 20, h: 5 },
-};
 const PRIMITIVE_ENUMS = { pyramid: { sides: [3, 64] }, prism: { sides: [3, 64] }, star: { points: [3, 64] }, spring: { turns: [1, 100] } };
 
 function sampledContourArea(segments) {

@@ -226,14 +226,23 @@ test("bridge previews rebase, summarize and report named failures while apply pr
     }
     for (const entry of ["Only cut", "cccccc", "cccccc-cut"]) await assert.rejects(request("get_document", { bodyIds: [entry] }), /is unknown/);
     store.doc.bodies = store.doc.bodies.filter(body => !body.cutPreview);
+    const compact = await request("get_document", { compact: true, includeGeometry: true });
+    assert.deepEqual(Object.keys(compact.bodies[0]).sort(), ["dimensions", "feature", "id", "name", "role"]);
+    assert.equal(compact.sketches, undefined);
+    assert.equal(compact.revision, (await request("get_document", {})).revision);
     const read = await request("get_document", { bodyIds: ["Panel"], includeGeometry: true });
     assert.deepEqual(read.selection.bodyIds, ["aaaaaa-1"]);
     const old = read.revision;
     store.doc.bodies[1].node.p.w++;
     const params = { expectedRevision: old, includeImage: false, plan: { operations: [{ id: "move", type: "transform", target: "aaaaaa-1", position: [1, 0, 0] }] } };
+    assert.deepEqual((await request("get_document", { compact: true })).editingState, { ready: true });
     app.command = {};
+    assert.match((await request("get_document", {})).editingState.blocker, /Finish or cancel the open Sketch or CAD command/);
     await assert.rejects(request("preview_model", { ...params, expectedRevision: "unknown" }), /Finish or cancel the open Sketch or CAD command/);
     app.command = null;
+    const framing = { detail: { min: [0, 0, 0], max: [1, 1, 1] }, section: { axis: "X", offset: 1 } };
+    assert.equal((await request("preview_model", { ...params, ...framing, summary: true })).valid, true);
+    await assert.rejects(request("preview_model", { ...params, ...framing, includeImage: true }), /four-image budget/);
     const preview = await request("preview_model", { ...params, summary: true });
     assert.equal(preview.valid, true);
     assert.deepEqual(preview.rebased, { from: old, to: designRevision(store.doc), changedBodyIds: ["bbbbbb-1"] });
