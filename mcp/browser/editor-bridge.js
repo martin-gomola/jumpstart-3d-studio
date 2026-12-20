@@ -1,4 +1,4 @@
-import { featureEditContext, compileFeatureEdit } from "./feature-edit.js";
+import { featureEditContext, compileFeatureEdit, linkedMirrorIds } from "./feature-edit.js";
 import { inspectProtectedRegions } from "./inspection/region-inspection.js";
 import { validateRegionBox } from "../shared/edit-contracts.js";
 import { inspectNativePairs } from "./inspection/pair-inspection.js";
@@ -25,7 +25,8 @@ import { normalizeSectionNote } from "../shared/section-notes.js";
 import { sectionNotesSvg } from "../shared/section-note-render.js";
 import { modelNoteLocation, modelNoteView, notePointInWorld, surfaceNoteLocation, surfaceNoteText, SURFACE_NOTE_VIEW } from "../shared/model-notes.js";
 import { listSectionNotes, saveSectionNote } from "./section-notes.js";
-import { skippedStepError } from "./build-notes.js";
+import { skippedStepError, skippedStepIds } from "./build-notes.js";
+import { buildReloadDecision } from "./build-reload.js";
 import { initNotesWorkspace } from "./ui/model-notes.jsx";
 import { initAgentStatus, initAiSetupPanel, STATUS_HOLD_MS } from "./ui/ai-status.js";
 import { createViewportSelection, validateViewportModifier } from "./viewport-selection.js";
@@ -54,6 +55,7 @@ import { acceptanceFailure, createRevisionHistory, designRevision, fingerprint, 
 
 const BRIDGE = "/__mcp";
 const HEARTBEAT_MS = 5_000;
+const UPDATED_FLAG = "jumpstart-mcp-reloaded-for-update";
 const BUILD_TIMEOUT_MS = 24_000;
 const MAX_EXPORT_BYTES = 32 * 1024 * 1024;
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
@@ -156,6 +158,34 @@ function referencedSketchIds(body, document, visited = new Set(), ids = new Set(
   return ids;
 }
 
+// Why MCP edits would be refused right now, or null when the editor is ready.
+function editingBlocker(app) {
+  if (app.mode === "arch") return "Switch from Architect to Beginner or Advanced before using MCP edits";
+  if (app.floorPlanOpen) return "Close the Floor Planner before using MCP edits";
+  if (app.cam?.isOpen || app.voxel?.isOpen || app.cosforge?.isOpen) return "Close CAM, Voxel or CosForge before using MCP edits";
+  if (app.command || app.sketcher?.active) return "Finish or cancel the open Sketch or CAD command before using MCP edits";
+  if (store.preview) return "Finish or cancel the current preview before using MCP edits";
+  if (app.simLock) return "Leave Print Simulation before using MCP edits";
+  return null;
+}
+const editingState = (app) => { const blocker = editingBlocker(app); return blocker ? { ready: false, blocker } : { ready: true }; };
+
+// One line per body: enough to pick bodyIds for a detailed read without
+// spending context on sketches, bounds and viewport state.
+function compactSummary(app, editorId, revision, doc, bodies, wanted, existing) {
+  return {
+    editorId, revision, compact: true, editingState: editingState(app),
+    document: { id: doc.id, name: doc.name, mode: doc.mode ?? app.mode },
+    units: "mm",
+    selectedBodyIds: (app.sel || []).filter((id) => existing.some((body) => body.id === id)),
+    bodies: bodies.map((body) => {
+      const { id, name, role, feature, definitionBodyId, hidden, error, dimensions } = bodyInfo(body, app);
+      return { id, name, role, feature, ...(definitionBodyId ? { definitionBodyId } : {}), ...(hidden ? { hidden } : {}), ...(error ? { error } : {}), dimensions };
+    }),
+    ...(wanted ? { selection: { totalBodies: existing.length, returnedBodies: bodies.length } } : {}),
+  };
+}
+
 function documentSummary(app, editorId, revision, includeGeometry = false, options = {}) {
   const doc = store.doc;
   const existing = doc.bodies.filter(body => !body.cutPreview);
@@ -163,10 +193,12 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
   const bodies = existing.filter(body => !wanted || wanted.has(body.id));
   const sketchIds = new Set();
   if (wanted) for (const body of bodies) for (const id of referencedSketchIds(body, doc)) sketchIds.add(id);
+  if (options.compact) return compactSummary(app, editorId, revision, doc, bodies, wanted, existing);
   const x2d = loadStoredX2DProfiles(globalThis.localStorage);
   return {
     editorId,
     revision,
+    editingState: editingState(app),
     document: { id: doc.id, name: doc.name, mode: doc.mode ?? app.mode },
     units: "mm", displayUnits: getUnit(),
     selectedBodyIds: (app.sel || []).filter((id) => doc.bodies.some((body) => body.id === id && !body.cutPreview)),
@@ -246,7 +278,15 @@ function buildStl(app, bodies) {
   return { bytes: new Uint8Array(buffer, 0, offset), bodyTriangles };
 }
 
-function readyBodies(app, bodyIds) {
+// Steps each body already skipped in the committed document, read before a preview replaces it.
+function committedSkips(app, bodyIds) {
+  return new Map(bodyIds.map((bodyId) => {
+    const body = store.doc.bodies.find((entry) => entry.id === bodyId);
+    return [bodyId, skippedStepIds(body && app.scene.kernel?.get?.(body._key)?.notes)];
+  }));
+}
+
+function readyBodies(app, bodyIds, alreadySkipped = new Map()) {
   const document = store.view;
   const results = bodyIds.map((bodyId) => {
     const body = document.bodies.find((entry) => entry.id === bodyId);
@@ -255,7 +295,7 @@ function readyBodies(app, bodyIds) {
     const view = app.scene.views.get(bodyId);
     if (error) return { id: bodyId, error };
     if (!view?.data || view.pending) return { id: bodyId, pending: true };
-    const skipped = skippedStepError(app.scene.kernel?.get?.(body._key)?.notes);
+    const skipped = skippedStepError(app.scene.kernel?.get?.(body._key)?.notes, alreadySkipped.get(bodyId));
     if (skipped) return { id: bodyId, error: skipped };
     return { id: bodyId, body, view };
   });
@@ -404,6 +444,9 @@ export function initMcp(app) {
   let polling = false;
   let pollAbort = null;
   let retryTimer = null;
+  let runningCommand = false;
+  let knownBuild = null;
+  let reloading = false;
 
   const revisionHistory = createRevisionHistory(resolveNode);
   const currentRevision = () => revisionHistory.remember(store.doc);
@@ -463,12 +506,8 @@ export function initMcp(app) {
   }
 
   function assertIdle() {
-    if (app.mode === "arch") throw new Error("Switch from Architect to Beginner or Advanced before using MCP edits");
-    if (app.floorPlanOpen) throw new Error("Close the Floor Planner before using MCP edits");
-    if (app.cam?.isOpen || app.voxel?.isOpen || app.cosforge?.isOpen) throw new Error("Close CAM, Voxel or CosForge before using MCP edits");
-    if (app.command || app.sketcher.active) throw new Error("Finish or cancel the open Sketch or CAD command before using MCP edits");
-    if (store.preview) throw new Error("Finish or cancel the current preview before using MCP edits");
-    if (app.simLock) throw new Error("Leave Print Simulation before using MCP edits");
+    const blocker = editingBlocker(app);
+    if (blocker) throw new Error(blocker);
   }
 
   function checkRevision(expectedRevision) {
@@ -494,7 +533,8 @@ export function initMcp(app) {
     const { requirements, detail: requestedDetail, ...metadata } = extra;
     const detail = requestedDetail || (!section ? requirements?.intent?.changeRegion : undefined);
     if (detail) validateRegionBox(detail);
-    if (detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
+    // Both only frame images, so they conflict only when images are drawn.
+    if (includeImage && detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
     validateRequirements(requirements);
     const signatures = (document) => {
       const assets = new Map(Object.entries(document.assets || {}).map(([id, asset]) => [id, fingerprint(asset)]));
@@ -533,6 +573,12 @@ export function initMcp(app) {
       });
       ownedPreview = store.preview;
     };
+    const acceptedSkips = requirements?.acceptSkippedSteps || [];
+    const committedJson = JSON.stringify(store.doc.bodies.map((body) => body.node));
+    const unknownSkip = acceptedSkips.find((featureId) => !committedJson.includes(`"id":${JSON.stringify(featureId)}`));
+    if (unknownSkip) throw new Error(`acceptSkippedSteps lists ${unknownSkip}, which is not a step of the committed document`);
+    const baseSkips = committedSkips(app, compiled.affectedBodyIds);
+    for (const [bodyId, ids] of baseSkips) baseSkips.set(bodyId, [...ids, ...acceptedSkips]);
     setCompiledPreview();
     const assertOwned = () => {
       checkRevision(baseSnapshot);
@@ -550,11 +596,11 @@ export function initMcp(app) {
         let current;
         while (Date.now() < deadline) {
           assertOwned();
-          current = readyBodies(app, previewBodyIds);
+          current = readyBodies(app, previewBodyIds, baseSkips);
           if (current.every((result) => !result.pending)) return current;
           await sleep(50);
         }
-        return readyBodies(app, previewBodyIds);
+        return readyBodies(app, previewBodyIds, baseSkips);
       };
       let results = await waitForBuild();
       const holePatterns = [];
@@ -583,6 +629,7 @@ export function initMcp(app) {
       const errors = results.filter((entry) => entry.error || entry.pending).map((entry) => ({ id: entry.id, error: entry.error || "Geometry build timed out", category: entry.pending ? "timeout" : "cad_construction", cause: "unverified", nextChecks: [entry.pending ? "Read current build state before retrying with a smaller feature stage." : "Inspect the reported source feature and intermediate geometry before changing it."] }));
       const result = {
         previewId: id(), valid: !errors.length, errors, revision: currentRevision(),
+        ...(acceptedSkips.length ? { warnings: [`Accepted skipped steps that the current kernel cannot build: ${acceptedSkips.join(", ")}`] } : {}),
         validation: { schema: "passed", cadConstruction: errors.length ? "failed" : "passed", geometricRequirements: "not_requested", physicalFit: "unverified", manufacturingPerformance: "unverified" },
         document: { id: store.doc.id, name: compiled.document.name },
         ...(addedJoints.length ? { jointChanges: { added: addedJoints } } : {}),
@@ -972,10 +1019,10 @@ export function initMcp(app) {
         const body=store.doc.bodies.find(b=>b.id===p.edit.bodyId);
         if (body && (!app.scene.views.get(body.id)?.data || app.scene.views.get(body.id)?.pending || app.scene.errors.has(body.id))) throw new Error("Wait for valid current geometry before a feature edit");
         if (!body || bodyInfo(body,app,true,{includeSelectors:false,includeFeatureTree:false}).geometryFingerprint !== p.expectedFingerprint) throw new Error("Feature geometry fingerprint changed; reread the body before editing");
-        const targets = [p.edit.bodyId, ...store.doc.bodies.filter(b => b.node?.t === "instance" && b.node.definitionBodyId === p.edit.bodyId).map(b => b.id)];
+        const targets = [p.edit.bodyId, ...store.doc.bodies.filter(b => b.node?.t === "instance" && b.node.definitionBodyId === p.edit.bodyId).map(b => b.id), ...linkedMirrorIds(store.doc, p.edit.bodyId)];
         const declared = p.requirements?.intent?.targetBodyIds;
         if (declared?.length !== targets.length || targets.some(id => !declared.includes(id))) {
-          throw new Error("Feature edit intent must include the target body and all its linked instances");
+          throw new Error(`Feature edit intent must list exactly the target body, its linked instances and its linked mirrors: ${targets.join(", ")}`);
         }
         const compiled=compileFeatureEdit(store.doc,p.edit);
         return previewCompiled(compiled,{name:`Edit ${body.name}`.slice(0,80),mode:store.doc.mode},p.includeImage!==false,p.section,{requirements:p.requirements,featureEdit:compiled.edit,detail:p.detail});
@@ -1148,7 +1195,7 @@ export function initMcp(app) {
         const undone = store.undo();
         if (!undone) throw new Error("Nothing to undo");
         if (app.mode !== store.doc.mode) app.setMode(store.doc.mode || "beginner", true);
-        return { undone: true, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision()) };
+        return { undone: true, revision: currentRevision(), document: documentSummary(app, editorId, currentRevision(), false, { compact: true }) };
       }
       case "export_complete":
         checkRevision(p.expectedRevision);
@@ -1178,7 +1225,29 @@ export function initMcp(app) {
     bodyCount: store.doc.bodies.length,
     revision: currentRevision(),
     focused: document.visibilityState === "visible" && document.hasFocus(),
-  }, AbortSignal.timeout(3000)).then((response) => showStatus({ checking: false, online: true, connected: response.agent?.clientConnected === true, recent: response.agent?.recentClientActivity === true })).catch(() => showStatus({ checking: false, online: false, connected: false, recent: false }));
+  }, AbortSignal.timeout(3000)).then((response) => {
+    showStatus({ checking: false, online: true, connected: response.agent?.clientConnected === true, recent: response.agent?.recentClientActivity === true });
+    void reloadForNewBuild(response.build);
+  }).catch(() => showStatus({ checking: false, online: false, connected: false, recent: false }));
+
+  async function reloadForNewBuild(build) {
+    if (reloading) return;
+    const idle = !runningCommand && !store.preview && !app.command && !app.sketcher.active;
+    const decision = buildReloadDecision({ known: knownBuild, build, idle });
+    knownBuild = decision.known;
+    if (!decision.reload) return;
+    reloading = true;
+    try {
+      await app.projects.saveLocalMcp();
+      try { sessionStorage.setItem(UPDATED_FLAG, "1"); } catch {}
+      location.reload();
+    } catch (error) {
+      // Keep the open design rather than reload over unsaved work; stop asking for this build.
+      knownBuild = build;
+      reloading = false;
+      app.toast(`JumpStart was updated, but this design could not be saved first, so the tab was not reloaded: ${error.message}. Save and reload it yourself.`, "err");
+    }
+  }
 
   const submitResult = (commandId, ok, data, error) => post("/result", { editorId, commandId, ok, data, error }).catch(() => undefined);
   let commandQueue = Promise.resolve();
@@ -1261,6 +1330,7 @@ export function initMcp(app) {
         if (!reading) clearTimeout(statusTimer);
         showStatus({ action: command.action, checking: false, online: true, recent: true, ...(reading ? {} : { error: null, outcome: null }) });
         const before = currentRevision();
+        runningCommand = true;
         try {
           const result = await enqueue(command);
           const failed = result?.valid === false || ["failed", "unknown"].includes(result?.geometricRequirements);
@@ -1275,6 +1345,7 @@ export function initMcp(app) {
           finishStatus(null, message);
           await submitResult(command.id, false, undefined, message);
         }
+        finally { runningCommand = false; }
       }
     } catch (error) {
       showStatus({ checking: false, online: false, connected: false, recent: false });
@@ -1291,6 +1362,12 @@ export function initMcp(app) {
     }
   };
 
+  try {
+    if (sessionStorage.getItem(UPDATED_FLAG)) {
+      sessionStorage.removeItem(UPDATED_FLAG);
+      app.toast("JumpStart was updated: this design was saved and the tab reloaded.");
+    }
+  } catch {}
   void heartbeat().then(poll);
   const heartbeatTimer = setInterval(heartbeat, HEARTBEAT_MS);
   window.addEventListener("pagehide", () => {

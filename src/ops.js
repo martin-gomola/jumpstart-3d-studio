@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { store, IDENTITY, nextSeq, findBody, primName } from "./store.js";
 import { uid, clone, nextColor } from "./util.js";
 import { bodyRole, combinedRole } from "./bodyRoles.js";
+import { promoteOrphanedInstances } from "./components.js";
 
 export const M4 = (arr) => new THREE.Matrix4().fromArray(arr);
 export const arr = (m) => m.toArray();
@@ -77,6 +78,7 @@ export function deleteBodies(ids, label = "Delete") {
   if (!ids.length) return 0;
   let removed = 0;
   store.update((doc) => {
+    promoteOrphanedInstances(doc, ids);
     const gone = doc.bodies.filter((b) => ids.includes(b.id));
     doc.bodies = doc.bodies.filter((b) => !ids.includes(b.id));
     const usedByGone = new Set(), usedByKept = new Set();

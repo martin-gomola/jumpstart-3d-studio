@@ -12,7 +12,8 @@ export const editIntentSchema = object({ goal: { type: "string", minLength: 1, m
   changeRegion: { ...regionBoxSchema, description: "World AABB allowed to change. Native material outside it must remain unchanged; unsupported comparisons block apply." },
 }, ["goal", "targetBodyIds"]);
 export const featureEditSchema = object({ bodyId: id, featureId: id, action: { type: "string", enum: ["update", "remove"] },
-  values: object({ radius: number, distance: number, thickness: number, diameter: number, depth: number, position: vector }),
+  values: object({ radius: number, distance: number, thickness: number, diameter: number, depth: number, position: vector,
+    counterboreDiameter: number, counterboreDepth: number, countersinkDiameter: number, countersinkAngle: number }),
 }, ["bodyId", "featureId", "action"]);
 export function validateRegionBox(box) {
   if (!box || ![box.min, box.max].every(v => Array.isArray(v) && v.length === 3 && v.every(n => Number.isFinite(n) && Math.abs(n) <= 10000)) || box.min.some((n, i) => n >= box.max[i])) throw new Error("Region box requires bounded min coordinates strictly below max");

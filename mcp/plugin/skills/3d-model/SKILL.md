@@ -44,8 +44,8 @@ For a check-only request, use the inspection or fit reference below.
 ## Inspect
 
 1. Call `jumpstart_list_editors` and select an explicit `editorId`. Ask which editor when the target is ambiguous. If none are listed, open the MCP startup URL in connected Chrome (normally `http://localhost:3210/?mcp=1`) and relist. After reload or disconnect, verify the same document; do not switch targets automatically.
-2. Start with `jumpstart_get_document` and compact capabilities using
-   `jumpstart_get_capabilities({includeSchemas:false})`; `planVocabulary` lists type ids (holes and fillets are `modifier` operations).
+2. Start with `jumpstart_get_document({compact:true})` and compact capabilities using
+   `jumpstart_get_capabilities({includeSchemas:false})`; `planVocabulary` lists type ids and each primitive kind's parameters (holes and fillets are `modifier` operations).
    Read only the fields the task needs with `schemaPaths`, e.g. `["plan.operations.knurl"]`; generators list only their type in `tools/list`. Use current tool schemas rather than guessing fields or relying on a copied catalog.
 3. Read only the existing reference bodies relevant to the new model. Use
    `bodyIds` and omit selectors, feature trees or sketches when they are unnecessary.

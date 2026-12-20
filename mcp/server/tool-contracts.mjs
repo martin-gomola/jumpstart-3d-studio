@@ -68,6 +68,7 @@ export function extendMcpTools(tools, basePlan) {
   Object.assign(document.inputSchema.properties, {
     bodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Return these bodies by full id, unique id prefix of at least 6 characters, or unique exact body name; unknown, ambiguous and duplicate entries are rejected. With geometry enabled, include only their referenced sketches." },
     includeSketches: { type: "boolean", description: "Default true; set false to omit sketch details." },
+    compact: { type: "boolean", description: "Return only revision, selection and one line per body (id, name, role, feature, link, error, dimensions). Ignores geometry options. Use it to find bodyIds, then read those in detail." },
     includeSelectors: { type: "boolean", description: "With includeGeometry, defaults to true. Set false to omit edge/face arrays." },
     includeFeatureTree: { type: "boolean", description: "With includeGeometry, defaults to true. Set false to omit native feature trees." },
   });

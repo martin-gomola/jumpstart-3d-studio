@@ -28,6 +28,7 @@ export const requirementsSchema = { description: "Acceptance contract for this p
   pairs: { type: "array", minItems: 1, maxItems: 8, items: previewPairSchema, description: "Native/STEP body pairs measured within this preview; each pair needs a clearance and/or overlap requirement." },
   bodyCount: { type: "integer", minimum: 0, maximum: 128, description: "Total candidate document bodies, including hidden bodies and hole tools." },
   preserveBodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Existing bodies whose source definitions, resolved geometry inputs, and placements must remain unchanged. This is not an exact solid-volume comparison." },
+  acceptSkippedSteps: { type: "array", minItems: 1, maxItems: 16, items: id, description: "Feature ids already in the committed document that the kernel may skip without failing this preview, when the current kernel can no longer build an old step. New plan steps cannot be listed. Accepted skips are reported in warnings." },
   bodies: { type: "array", minItems: 1, maxItems: 16, items: object({
     target: { ...id, description: "Plan body reference or existing native body id. Must resolve to one body." },
     checks: { type: "array", minItems: 1, maxItems: 8, items: geometryCheckSchema },

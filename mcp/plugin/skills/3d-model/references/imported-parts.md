@@ -61,7 +61,11 @@ fillet history may still support cuts and intersections. Preview supported typed
 operations and inspect their material delta;
 an empty or unchanged Boolean result can also be a failed solid conversion.
 Do not declare a general capability limit from one failed operation or silently
-replace the source with an approximate reconstruction. Diagnose the reported
+replace the source with an approximate reconstruction. A mesh with no feature
+history still copies: a body pattern clones it with its asset, for example
+`{ "id": "copy", "type": "pattern", "source": "<mesh body id>", "mode": "linear", "axis": "X", "count": 2, "spacing": 30 }`,
+then a `transform` places the copy. Try copying, moving, resizing and Booleans
+separately before remodeling an imported part. Diagnose the reported
 failure through supported tools; application-code changes require their own scope.
 
 ## Preservation checklist

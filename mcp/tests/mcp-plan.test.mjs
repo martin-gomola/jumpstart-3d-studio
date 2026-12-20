@@ -298,6 +298,15 @@ test("rejects unsafe or ambiguous model plans before they reach the editor", () 
   assert.throws(() => normalizeModelPlan({ ...valid, features: [{ ...bad.features[0], operation: "cut", target: "missing" }] }), /earlier body/);
 });
 
+test("a body pattern copies an imported mesh with its asset and no feature history", () => {
+  const current = doc();
+  current.bodies = [{ id: "gem", name: "gem.stl", seq: 1, locked: false, m: [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1], node: { t: "mesh", asset: "gem.stl", mods: [] } }];
+  const result = buildModelPlan(current, { operations: [{ id: "copy", type: "pattern", source: "gem", mode: "linear", axis: "X", count: 2, spacing: 30 }] }, ids());
+  const copy = result.document.bodies.find((body) => body.id !== "gem");
+  assert.deepEqual(copy.node, current.bodies[0].node);
+  assert.equal(copy.m[12], 30);
+});
+
 test("revises the imported yogurt-lid STL size while preserving its mesh and bottom anchor", () => {
   const current = doc();
   current.bodies = [{ id: "imported-lid", name: "yogurt_lid_M.stl", seq: 1, locked: false, m: [], node: { t: "mesh", asset: "yogurt_lid_M.stl", keepPos: true, mods: [] } }];
@@ -582,6 +591,20 @@ test("a feature step the kernel skipped fails the preview instead of vanishing",
   const error = skippedStepError(["ℹskip:f-7", "Chamfer couldn't be made after an earlier change, so it is skipped for now."]);
   assert.match(error, /f-7/);
   assert.match(error, /skipped for now/);
+});
+
+test("a step the committed body already skipped does not block a preview, a newly skipped one does", async () => {
+  const { skippedStepError, skippedStepIds } = await import("../browser/build-notes.js");
+  const notes = ["ℹskip:old", "ℹskip:new", "Chamfer couldn't be made after an earlier change, so it is skipped for now."];
+  assert.deepEqual(skippedStepIds(notes), ["old", "new"]);
+  assert.equal(skippedStepError(["ℹskip:old"], ["old"]), null);
+  const error = skippedStepError(notes, ["old"]);
+  assert.match(error, /Feature step new could not/);
+  assert.doesNotMatch(error, /step old/);
+  const { requirementsSchema } = await import("../shared/requirements.js");
+  const { validateToolInput } = await import("../shared/schema.js");
+  assert.doesNotThrow(() => validateToolInput({ acceptSkippedSteps: ["f67"] }, requirementsSchema));
+  assert.throws(() => validateToolInput({ acceptSkippedSteps: [] }, requirementsSchema));
 });
 
 test("retired operations are absent and rejected by plan validation", () => {

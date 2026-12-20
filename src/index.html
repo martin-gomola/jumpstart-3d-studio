@@ -397,6 +397,11 @@ button { cursor: pointer; }
 .inspector header .insp-text { font-weight: 600; }
 .insp-fields { display: grid; gap: 2px; }
 .insp-fields h5 { margin: 0; color: var(--ink-2); font-size: 12px; font-weight: 600; }
+.insp-poses { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.insp-poses li { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-detail); }
+.insp-poses li[aria-current] { border-color: var(--accent, var(--line)); }
+.insp-poses .pose-face { color: var(--ink); font-size: 13px; }
+.insp-poses .pose-metrics { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .insp-fields .row3 { margin: 0; }
 .inspector .rot-btn button { min-height: var(--ai-status-target, 2rem); }
 @media (pointer: coarse) {

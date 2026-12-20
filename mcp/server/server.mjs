@@ -4,6 +4,7 @@ import { AR_TTL_MINUTES, createArShares, PUBLIC_AR_TTL_MINUTES } from "./ar-shar
 import { buildSlicerHandoffLinks, createSlicerHandoff } from "./slicer-handoff.mjs";
 import { createAgentTrace } from "./agent-trace.mjs";
 import { rackPrint } from "./rack-print.mjs";
+import { primitiveParameterKeys } from "../shared/primitives.js";
 
 import { createServer } from "node:http";
 import { createReadStream } from "node:fs";
@@ -97,7 +98,7 @@ const primitiveSchema = {
   properties: {
     id: { type: "string", minLength: 1, maxLength: 80 }, name: { type: "string", maxLength: 80 },
     kind: { type: "string", enum: ["box", "cylinder", "sphere", "cone", "pyramid", "wedge", "torus", "tube", "hemisphere", "prism", "text", "star", "heart", "roof", "roundroof", "paraboloid", "gem", "spring", "capsule", "arrow"] },
-    parameters: { type: "object", additionalProperties: false, properties: {
+    parameters: { type: "object", additionalProperties: false, description: `Keys valid for each kind; any other key is rejected. ${Object.entries(primitiveParameterKeys()).map(([kind, keys]) => `${kind}: ${keys.join(",")}`).join("; ")}. r and c round or chamfer box-like edges; w, d, h are the bounding size.`, properties: {
       w: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, d: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, h: { type: "number", exclusiveMinimum: 0, maximum: 10000 },
       r: { type: "number", minimum: 0, maximum: 10000 }, c: { type: "number", minimum: 0, maximum: 10000 }, top: { type: "number", minimum: 0, maximum: 10000 },
       sides: { type: "integer", minimum: 3, maximum: 64 }, tube: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, wall: { type: "number", exclusiveMinimum: 0, maximum: 10000 },
@@ -292,7 +293,7 @@ const tools = extendMcpTools([
   {
     name: "jumpstart_get_document",
     title: "Read the active CAD document",
-    description: "Read the revision, body geometry summaries, linked definition IDs and joints. For attached geometry use viewportSelection: a body attachment needs only bodyId. For an edge or face modifier pass viewportSelectionId and copy the body-local signature unchanged. includeGeometry adds capped selectors and feature data.",
+    description: "Read the revision, editingState (ready, or the open command that blocks edits), body geometry summaries, linked definition IDs and joints. For attached geometry use viewportSelection: a body attachment needs only bodyId. For an edge or face modifier pass viewportSelectionId and copy the body-local signature unchanged. includeGeometry adds capped selectors and feature data.",
     inputSchema: { type: "object", additionalProperties: false, properties: { ...commonEditor, includeGeometry: { type: "boolean", description: "Include sketch coordinates and feature nodes so an agent can revise the editable CAD model. Large sketches are capped." } } },
   },
   {
@@ -514,6 +515,14 @@ function allowedLocalRequest(req, allowNavigation = false) {
   return !fetchSite || fetchSite === "same-origin" || fetchSite === "none";
 }
 
+// Identifies the editor bundle being served, so an open tab can tell that it runs an older build.
+async function editorBuild() {
+  try {
+    const { size, mtimeMs } = await stat(join(DOCS, "app.js"));
+    return `${size.toString(16)}-${Math.floor(mtimeMs).toString(16)}`;
+  } catch { return undefined; }
+}
+
 async function handleBridge(req, res, pathname) {
   if (!allowedLocalRequest(req)) return json(res, 403, { error: "Only same-origin localhost requests are accepted" });
   if (req.method !== "POST") return json(res, 405, { error: "Use POST for the local bridge" });
@@ -537,7 +546,7 @@ async function handleBridge(req, res, pathname) {
     const editor = { editorId: body.editorId, documentId: body.documentId, documentName: body.documentName.slice(0, 120), mode: String(body.mode || "").slice(0, 30), bodyCount: Number.isFinite(body.bodyCount) ? body.bodyCount : 0, revision: String(body.revision || ""), focused: body.focused === true, lastSeen: Date.now() };
     editors.set(editor.editorId, editor);
     queues.set(editor.editorId, queues.get(editor.editorId) || []);
-    return json(res, 200, { ok: true, agent: presence.status() });
+    return json(res, 200, { ok: true, agent: presence.status(), build: await editorBuild() });
   }
 
   if (pathname === "/__mcp/poll") {
@@ -613,7 +622,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.104" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.106" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -1042,7 +1051,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.104" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.106" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1052,7 +1061,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.104" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.106" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

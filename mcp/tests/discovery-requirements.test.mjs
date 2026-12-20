@@ -26,7 +26,7 @@ test("focused discovery filters copies, rejects unknown names and keeps the full
   const compact = focusCapabilities(catalog, { includeSchemas: false });
   assert.equal(compact.toolSchemas, undefined);
   assert.equal(compact.availableTools.length, 2);
-  assert.deepEqual(compact.planVocabulary, { primitiveKinds: ["box"], profileTypes: ["circle"], featureTypes: ["extrude"], operationTypes: ["gear", "knurl", "modifier"], modifierTypes: ["fillet", "hole"], guide: compact.planVocabulary.guide });
+  assert.deepEqual(compact.planVocabulary, { primitiveKinds: ["box"], primitiveParameters: { box: ["w", "d", "h", "r", "c"] }, profileTypes: ["circle"], featureTypes: ["extrude"], operationTypes: ["gear", "knurl", "modifier"], modifierTypes: ["fillet", "hole"], guide: compact.planVocabulary.guide });
   assert.match(compact.planVocabulary.guide, /modifier/);
   const focused = focusCapabilities(catalog, { operationTypes: ["knurl"] });
   assert.equal(focused.toolSchemas.length, 1);

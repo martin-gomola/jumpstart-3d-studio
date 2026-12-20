@@ -146,6 +146,10 @@ MCP geometry is always millimetres; `displayUnits` is only the editor UI setting
 Hole positions are body-local millimetres, so resolve world requests into that
 frame before supplying a new location. Multi-location hole patterns require a
 separate edit; do not silently move only one of their holes.
+To seat a screw head deeper, raise `countersinkDiameter` on a `csink` hole or
+`counterboreDepth` on a `cbore` hole; the editing context lists the fields a
+hole kind supports. Take the head size from the actual screw, not its
+diameter and length, and check the material left under the seat.
 
 For local work, supply `detail` as a world AABB or use the intent's change region.
 For an existing target, the preview returns an overview and a detail for both

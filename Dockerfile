@@ -18,6 +18,7 @@ FROM node:22-alpine
 WORKDIR /app
 COPY --from=build /workspace/build/site ./build/site
 COPY mcp/server ./mcp/server
+COPY mcp/browser ./mcp/browser
 COPY mcp/shared ./mcp/shared
 
 ENV JUMPSTART_MCP_HOST=0.0.0.0

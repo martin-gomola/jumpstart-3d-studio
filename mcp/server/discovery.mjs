@@ -1,3 +1,4 @@
+import { primitiveParameterKeys } from "../shared/primitives.js";
 // Filter copies only: discovery must never alter the schemas used for validation.
 const isExpr = (node) => node?.type === "object" && node.properties?.$expr && Object.keys(node.properties).length === 1;
 function shareExpr(node, defs) {
@@ -35,6 +36,7 @@ function planVocabulary(model) {
   const operations = plan.operations.items.oneOf;
   return {
     primitiveKinds: plan.primitives.items.properties.kind.enum,
+    primitiveParameters: Object.fromEntries(Object.entries(primitiveParameterKeys()).filter(([kind]) => plan.primitives.items.properties.kind.enum.includes(kind))),
     profileTypes: constTypes(plan.sketches.items.properties.profile.oneOf),
     featureTypes: plan.features.items.properties.type.enum,
     operationTypes: constTypes(operations),
