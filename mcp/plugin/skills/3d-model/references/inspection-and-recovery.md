@@ -89,7 +89,7 @@ within `baseZone` (default 1 mm) of the bed are `base_overhang`, not overhang.
 Native pair queries also measure distance and intersection volume for supported
 single CAD/STEP solids. These checks do not recognize arbitrary holes or pockets,
 measure exact wall thickness everywhere, or certify continuous-motion interference.
-Read the focused schema before requesting a check. Requirements belong to one preview; resubmit them on every later revision.
+Read the focused schema before requesting a check. Persistent checks (`bodyCount`, `bodies`, `pairs`) save to `doc.designContract` on `apply_model`, appear in `jumpstart_get_document`, and merge into every later preview of the same document, so a retry cannot drop a settled constraint. Adding a check needs nothing more. Changing a settled check, waiving one (`contract.waive`: `bodyCount`, `body:<id>`, `body:<id>:<checkId>`, `pair:<id>`), replacing the set (`contract.mode: "replace"`) or clearing it (`contract.mode: "clear"`) needs `requirements.contract.reason`; the preview reports the change in `designContract` and `acceptance.contract`. `intent`, `preserveRegions`, `preserveBodyIds` and `acceptSkippedSteps` stay with one preview.
 Unknown or failed attached requirements block apply. A later optional inspection cannot replace them.
 
 ## Review the proposed change

@@ -1,3 +1,5 @@
+import { inheritedContractScope } from "../shared/design-contract.js";
+
 export function fingerprint(value) {
   const json = JSON.stringify(value);
   let first = 0x811c9dc5, second = 0x9e3779b9;
@@ -172,6 +174,12 @@ export function previewTouchedBodies(action, params, document, selected, previou
   }
   if (params.recipe?.id) visit(document.builderRecipes?.find(recipe => recipe.id === params.recipe.id)?.parts);
   if (params.requirements?.bodyCount !== undefined) for (const id of known) touched.add(id);
+  // Inherited contract checks are read by this preview too; the resolver's waiver rules decide which.
+  if (document.designContract && action !== "preview_new_document") {
+    const scope = inheritedContractScope(document.designContract, params.requirements?.contract);
+    if (scope.includeAll) for (const id of known) touched.add(id);
+    visit({ target: scope.targets });
+  }
   if (["preview_native_parameters", "preview_new_document"].includes(action)) for (const id of known) touched.add(id);
   // Definitions and live mirrors are read transitively, even when only their instance is targeted.
   for (const id of touched) visit(document.bodies.find(body => body.id === id)?.node);

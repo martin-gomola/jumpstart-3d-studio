@@ -5,6 +5,7 @@ import { inspectNativePairs } from "./inspection/pair-inspection.js";
 import { bodyRole, selectExportBodies } from "../../src/bodyRoles.js";
 import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
+import { resolveDesignContract } from "../shared/design-contract.js";
 import { matrixForTransform, matrixMultiply } from "./plans/plan-geometry.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { deleteBodies } from "../../src/ops.js";
@@ -183,6 +184,9 @@ function compactSummary(app, editorId, revision, doc, bodies, wanted, existing) 
       return { id, name, role, feature, ...(definitionBodyId ? { definitionBodyId } : {}), ...(hidden ? { hidden } : {}), ...(error ? { error } : {}), dimensions };
     }),
     ...(wanted ? { selection: { totalBodies: existing.length, returnedBodies: bodies.length } } : {}),
+    ...(doc.designContract ? { designContract: { version: doc.designContract.version, revision: doc.designContract.revision,
+      ...(doc.designContract.bodyCount !== undefined ? { bodyCount: doc.designContract.bodyCount } : {}),
+      bodyTargetCount: doc.designContract.bodies?.length || 0, pairCount: doc.designContract.pairs?.length || 0 } } : {}),
   };
 }
 
@@ -226,6 +230,7 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
     ...(wanted ? { selection: { bodyIds: [...wanted], totalBodies: doc.bodies.filter((body) => !body.cutPreview).length, returnedBodies: bodies.length } } : {}),
     parametricModels: (doc.mcpModels || []).filter((model) => !wanted || model.bodyIds.some((id) => wanted.has(id))).map(({ bodyState, sketchState, planeState, ...model }) => ({ ...clone(model), editedOutside: mcpModelEdited(doc, { bodyState, sketchState, planeState, ...model }), sourceState: "saved parameter template; native edits are checked before regeneration" })),
     ...(x2d.length ? { x2dProfiles: { printer: X2D_PRINTER, process: x2d[0].print_settings_id, filaments: x2d.map((profile) => ({ id: profile.filament_settings_id[0], label: x2dFilamentLabel(profile), bedType: profile.curr_bed_type })) } } : {}),
+    ...(doc.designContract ? { designContract: clone(doc.designContract) } : {}),
   };
 }
 
@@ -536,6 +541,10 @@ export function initMcp(app) {
     // Both only frame images, so they conflict only when images are drawn.
     if (includeImage && detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
     validateRequirements(requirements);
+    // Settled checks follow the same document; a new document starts without them.
+    const storedContract = compiled.document.id === store.doc.id ? store.doc.designContract : undefined;
+    const contractState = resolveDesignContract({ stored: storedContract, requirements, featureBodyIds: compiled.featureBodyIds });
+    const effectiveRequirements = contractState.effectiveRequirements;
     const signatures = (document) => {
       const assets = new Map(Object.entries(document.assets || {}).map(([id, asset]) => [id, fingerprint(asset)]));
       return new Map(document.bodies.map((body) => {
@@ -585,7 +594,7 @@ export function initMcp(app) {
       if (store.preview !== ownedPreview || app.command || app.sketcher.active) throw new Error("Another editor command replaced the MCP preview; finish it and retry");
     };
     try {
-      const requirementTargets = [...(requirements?.bodies || []).map(({ target }) => target), ...(requirements?.pairs || []).flatMap(({ a, b }) => [a, b]), ...(requirements?.preserveRegions || []).map(r=>r.bodyId), ...(requirements?.intent?.targetBodyIds || [])];
+      const requirementTargets = [...(effectiveRequirements?.bodies || []).map(({ target }) => target), ...(effectiveRequirements?.pairs || []).flatMap(({ a, b }) => [a, b]), ...(effectiveRequirements?.preserveRegions || []).map(r=>r.bodyId), ...(effectiveRequirements?.intent?.targetBodyIds || [])];
       const requirementBodyIds = requirementTargets.flatMap((target) => {
         const bodyId = compiled.featureBodyIds?.[target] ?? target;
         return typeof bodyId === "string" && compiled.document.bodies.some((body) => body.id === bodyId) ? [bodyId] : [];
@@ -670,17 +679,19 @@ export function initMcp(app) {
         const bytes = [...geometries.values()].reduce((sum, { mesh }) => sum + (mesh.vertices.byteLength || mesh.vertices.length * 8) + (mesh.triangles.byteLength || mesh.triangles.length * 8), 0);
         if (bytes > 32 * 1024 * 1024) throw new Error("Preview geometry exceeds the 32 MiB inspection cache budget");
         if (result.valid) {
-          const pairResults = requirements?.pairs ? await inspectNativePairs(requirements.pairs, geometries, compiled.featureBodyIds, app.kernel) : [];
-          const regionResults = await inspectProtectedRegions(requirements?.preserveRegions || [],beforeNative,geometries,app.kernel,requirements?.intent);
+          const pairResults = effectiveRequirements?.pairs ? await inspectNativePairs(effectiveRequirements.pairs, geometries, compiled.featureBodyIds, app.kernel) : [];
+          const regionResults = await inspectProtectedRegions(effectiveRequirements?.preserveRegions || [],beforeNative,geometries,app.kernel,effectiveRequirements?.intent);
           assertOwned();
-          const acceptance = evaluateRequirements(requirements, { document: compiled.document, featureBodyIds: compiled.featureBodyIds, geometries, beforeSignatures, afterSignatures, pairResults, regionResults });
+          const acceptance = evaluateRequirements(effectiveRequirements, { document: compiled.document, featureBodyIds: compiled.featureBodyIds, geometries, beforeSignatures, afterSignatures, pairResults, regionResults });
+          if (contractState.report) result.designContract = contractState.report;
           if (acceptance) {
+            if (contractState.report) acceptance.contract = contractState.report;
             result.acceptance = acceptance;
             result.validation.geometricRequirements = acceptance.status;
             result.valid = acceptance.passed;
             if (!acceptance.passed) result.errors.push({ error: acceptanceFailure(acceptance), category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
           }
-          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseMetadata, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints });
+          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseMetadata, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints, designContract: contractState.nextContract });
         }
         const cacheBytes = () => [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
         while (previews.size > 20 || cacheBytes() > 64 * 1024 * 1024) previews.delete(previews.keys().next().value);
@@ -842,6 +853,11 @@ export function initMcp(app) {
     if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts, preview.partKeys);
     // The design reopens in the mode it was applied in (app.js load).
     next.mode = preview.plan.mode || "advanced";
+    // undefined keeps the compiled document's contract; null clears it. Plain JS only (apply-mesh-gate runs this in a VM).
+    if (preview.designContract !== undefined) {
+      if (preview.designContract === null) delete next.designContract;
+      else next.designContract = clone(preview.designContract);
+    }
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);

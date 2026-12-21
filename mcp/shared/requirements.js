@@ -28,15 +28,21 @@ export const geometryCheckSchema = { oneOf: [
     minWall: { type: "number", exclusiveMinimum: 0, maximum: 100 },
     maxThinWallArea: { type: "number", minimum: 0, maximum: 100000000 } }, ["id", "kind"]) },
 ] };
-export const requirementsSchema = { description: "Acceptance contract for this preview. All attached checks must pass before apply; resubmit requirements on later revisions.", ...object({
+export const requirementsSchema = { description: "Must pass before apply; bodyCount, bodies, pairs persist to later previews.", ...object({
   intent: editIntentSchema,
-  preserveRegions: { type: "array", minItems: 1, maxItems: 8, items: protectedRegionSchema, description: "Compare baseline and candidate native material inside world AABB regions. Defaults to zero permitted changed volume. Failed or unknown blocks apply." },
-  pairs: { type: "array", minItems: 1, maxItems: 8, items: previewPairSchema, description: "Native/STEP body pairs measured within this preview; each pair needs a clearance and/or overlap requirement." },
-  bodyCount: { type: "integer", minimum: 0, maximum: 128, description: "Total candidate document bodies, including hidden bodies and hole tools." },
-  preserveBodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Existing bodies whose source definitions, resolved geometry inputs, and placements must remain unchanged. This is not an exact solid-volume comparison." },
-  acceptSkippedSteps: { type: "array", minItems: 1, maxItems: 16, items: id, description: "Feature ids already in the committed document that the kernel may skip without failing this preview, when the current kernel can no longer build an old step. New plan steps cannot be listed. Accepted skips are reported in warnings." },
+  preserveRegions: { type: "array", minItems: 1, maxItems: 8, items: protectedRegionSchema, description: "World AABB regions whose native material must not change." },
+  pairs: { type: "array", minItems: 1, maxItems: 8, items: previewPairSchema, description: "Each pair needs minimumClearance or maximumOverlapVolume." },
+  bodyCount: { type: "integer", minimum: 0, maximum: 128, description: "Total bodies incl. hidden and hole tools." },
+  preserveBodyIds: { type: "array", minItems: 1, maxItems: 128, items: id, description: "Bodies whose definitions, inputs and placement must not change." },
+  acceptSkippedSteps: { type: "array", minItems: 1, maxItems: 16, items: id, description: "Committed feature ids the kernel may skip; reported in warnings." },
   bodies: { type: "array", minItems: 1, maxItems: 16, items: object({
-    target: { ...id, description: "Plan body reference or existing native body id. Must resolve to one body." },
+    target: { ...id, description: "Plan body ref or native body id." },
     checks: { type: "array", minItems: 1, maxItems: 8, items: geometryCheckSchema },
   }, ["target", "checks"]) },
+  // Waive keys: bodyCount, body:<id>, body:<id>:<checkId>, pair:<id>. See shared/design-contract.js.
+  contract: { type: "object", additionalProperties: false, minProperties: 1, properties: {
+    mode: { type: "string", enum: ["merge", "replace", "clear"] },
+    waive: { type: "array", minItems: 1, maxItems: 32, items: id },
+    reason: { type: "string", minLength: 1, maxLength: 240 },
+  } },
 }, []), minProperties: 1 };

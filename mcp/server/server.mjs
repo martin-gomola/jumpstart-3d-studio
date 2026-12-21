@@ -465,7 +465,7 @@ async function dispatch(action, params) {
   const command = { id: randomUUID(), action, params: { ...params } };
   delete command.params.editorId;
 
-  const timeoutMs = ["export_model", "render_drawing", "render_note_view", "export_drawing"].includes(action) ? 60_000 : (action === "preview_model" || action.startsWith("preview_") && (params.requirements?.pairs?.length || params.requirements?.preserveRegions?.length || params.requirements?.intent?.changeRegion)) ? 60_000 : 30_000;
+  const timeoutMs = ["export_model", "render_drawing", "render_note_view", "export_drawing"].includes(action) || (action.startsWith("preview_") && action !== "preview_new_document") ? 60_000 : 30_000;
   const resultPromise = new Promise((resolve) => {
     const timer = setTimeout(() => {
       pending.delete(command.id);
@@ -622,7 +622,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.107" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.108" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -1051,7 +1051,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.107" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.108" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1061,7 +1061,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.107" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.108" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }
