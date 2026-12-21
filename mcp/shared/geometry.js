@@ -139,11 +139,29 @@ function nearestHit({root,order,tris},o,d,maxT,eps,budget) {
  * With minWall, four points per triangle are probed along the inward normal; material that ends
  * within minWall marks that share of the triangle as thin wall. Heuristic, not a print certification.
  */
-export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=1, tolerance=1e-5, maxRayTests=20000000 } = {}) {
+export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=1, tolerance=1e-5, maxRayTests=20000000, printPose, bedFlatness } = {}) {
   tolerance=toleranceOf(tolerance);
   if(!Number.isFinite(baseZone)||baseZone<0||baseZone>10)throw new Error('baseZone must be between 0 and 10 mm');
   if(!Number.isFinite(overhangAngle)||overhangAngle<0||overhangAngle>89)throw new Error('overhangAngle must be between 0 and 89 degrees');
   if(minWall!==undefined&&(!Number.isFinite(minWall)||minWall<=0||minWall>100))throw new Error('minWall must be between 0 and 100 mm');
+  let pose, flatness;
+  if(printPose!==undefined){
+    const down=bedDirectionFromPose(printPose),rotation=rotationToBed(down);
+    pose={down,rotation,current:dot(down,[0,0,-1])>0.999};
+    // Bake the existing world transform into fresh vertices, then rotate read-only about the origin.
+    const {points,triangles}=prepared(mesh);
+    mesh={vertices:points.flat(),triangles,matrix:rotation};
+  }
+  if(bedFlatness!==undefined){
+    if(bedFlatness!==true&&(!bedFlatness||typeof bedFlatness!=='object'||Array.isArray(bedFlatness)))throw new Error('bedFlatness must be true or an options object');
+    const {maxStep=0.05,grid=5,inset=0.2,probeDepth=Math.max(baseZone,2,maxStep*2)}=bedFlatness===true?{}:bedFlatness;
+    if(!Number.isFinite(maxStep)||maxStep<0||maxStep>5)throw new Error('bedFlatness maxStep must be between 0 and 5 mm');
+    if(!Number.isInteger(grid)||grid<2||grid>9)throw new Error('bedFlatness grid must be an integer between 2 and 9');
+    if(!Number.isFinite(inset)||inset<0||inset>10)throw new Error('bedFlatness inset must be between 0 and 10 mm');
+    if(!Number.isFinite(probeDepth)||probeDepth<=0||probeDepth>20)throw new Error('bedFlatness probeDepth must be greater than 0 and at most 20 mm');
+    if(probeDepth<=maxStep)throw new Error('bedFlatness probeDepth must be greater than maxStep');
+    flatness={maxStep,grid,inset,probeDepth};
+  }
   const validation=inspectTriangleMesh(mesh,{tolerance});
   if(!validation.triangleCount||validation.boundaryEdges||validation.nonManifoldEdges||validation.inconsistentWindingEdges)throw new Error('Printability needs a closed, consistently wound mesh');
   const {points,triangles}=prepared(mesh),outward=validation.signedVolume<0?-1:1,bed=validation.bounds.min[2],eps=tolerance*10;
@@ -157,18 +175,18 @@ export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=
   const grow=(box,tri)=>{for(const p of tri)for(let k=0;k<3;k++){box.min[k]=Math.min(box.min[k],p[k]);box.max[k]=Math.max(box.max[k],p[k]);}};
   const emptyBox=()=>({min:[Infinity,Infinity,Infinity],max:[-Infinity,-Infinity,-Infinity]});
   let surfaceArea=0,overhangArea=0,overhangTriangles=0,baseOverhangArea=0,bedContactArea=0,worstOverhangAngle=null,thinWallArea=0,thinWallTriangles=0,thinnestWall=null;
-  const overhangBox=emptyBox(),thinBox=emptyBox(),thinSamples=[],overhangFaces=[],budget={tests:maxRayTests};
-  const hierarchy=minWall===undefined?null:boundingHierarchy(tris);
+  const overhangBox=emptyBox(),thinBox=emptyBox(),bedBox=emptyBox(),thinSamples=[],overhangFaces=[],budget={tests:maxRayTests};
+  const hierarchy=minWall===undefined&&!flatness?null:boundingHierarchy(tris);
   for(const {tri,area,normal} of faces){
     surfaceArea+=area;
     const onBed=tri.every(p=>p[2]-bed<=eps);
-    if(onBed&&normal[2]< -0.999)bedContactArea+=area;
+    if(onBed&&normal[2]< -0.999){bedContactArea+=area;grow(bedBox,tri);}
     if(normal[2]<limit&&!onBed){
       // Downward faces within baseZone of the bed are a base fillet or chamfer that the first layers carry.
       if(Math.max(...tri.map(p=>p[2]))-bed<=baseZone)baseOverhangArea+=area;
       else{overhangArea+=area;overhangTriangles++;grow(overhangBox,tri);overhangFaces.push({tri,area});worstOverhangAngle=Math.max(worstOverhangAngle??0,Math.asin(Math.min(1,-normal[2]))*180/Math.PI);}
     }
-    if(!hierarchy)continue;
+    if(minWall===undefined)continue;
     const center=tri[0].map((v,k)=>(v+tri[1][k]+tri[2][k])/3),inward=normal.map(v=>-v);let hits=0;
     for(const point of [center,...tri.map(p=>p.map((v,k)=>(v+center[k])/2))]){
       const thickness=nearestHit(hierarchy,point,inward,minWall,eps,budget);
@@ -179,13 +197,47 @@ export function inspectPrintability(mesh, { overhangAngle=45, minWall, baseZone=
   }
   thinSamples.sort((a,b)=>a.thickness-b.thickness);
   const [width,depth,height]=validation.bounds.dimensions,overhangRegions=regionsOf(overhangFaces,bed,tolerance);
-  return {source:'generated triangle mesh',buildDirection:'+Z',bedZ:bed,overhangAngle,surfaceArea,overhangArea,overhangTriangles,overhangBounds:overhangTriangles?overhangBox:null,
+  let bedProbes;
+  if(flatness){
+    const {maxStep,grid,inset,probeDepth}=flatness;
+    bedProbes={maxStep,grid,probeDepth,sampleCount:0,onBedCount:0,recessedCount:0,aboveProbeDepthCount:0,maxObservedStep:null,stepSamples:[]};
+    if(bedContactArea>0){
+      const positions=k=>bedBox.max[k]-bedBox.min[k]<=2*inset?[(bedBox.min[k]+bedBox.max[k])/2]:Array.from({length:grid},(_,i)=>bedBox.min[k]+inset+(bedBox.max[k]-bedBox.min[k]-2*inset)*i/(grid-1));
+      for(const x of positions(0))for(const y of positions(1)){
+        const t=nearestHit(hierarchy,[x,y,bed-1],[0,0,1],height+1+tolerance,Math.min(eps,0.1),budget);
+        if(t===null)continue;
+        const hitZ=bed-1+t,step=Math.max(0,hitZ-bed);bedProbes.sampleCount++;
+        if(step<=maxStep+tolerance)bedProbes.onBedCount++;
+        else if(step<=probeDepth+tolerance){bedProbes.recessedCount++;bedProbes.maxObservedStep=Math.max(bedProbes.maxObservedStep??0,step);bedProbes.stepSamples.push({point:[x,y,hitZ],step});}
+        else bedProbes.aboveProbeDepthCount++;
+      }
+      bedProbes.stepSamples.sort((a,b)=>b.step-a.step);bedProbes.stepSamples=bedProbes.stepSamples.slice(0,5);
+    }
+  }
+  const result={source:'generated triangle mesh',buildDirection:'+Z',bedZ:bed,overhangAngle,surfaceArea,overhangArea,overhangTriangles,overhangBounds:overhangTriangles?overhangBox:null,
     overhangRegions:overhangRegions.slice(0,MAX_REGIONS),overhangRegionCount:overhangRegions.length,
     worstOverhangAngle,highestOverhangAboveBed:overhangTriangles?overhangBox.max[2]-bed:null,baseZone,baseOverhangArea,bedContactArea,
-    slenderness:height/Math.max(Math.min(width,depth),tolerance),thinnestDimension:Math.min(width,depth,height),
-    ...(hierarchy?{minWall,thinWallArea,thinWallTriangles,thinnestWall,thinWallBounds:thinWallArea?thinBox:null,thinnestSamples:thinSamples.slice(0,5),rayTests:maxRayTests-budget.tests}:{}),
-    limitations:['Assumes printing along world +Z with the bed at the lowest Z; inspect the intended print pose.','Overhangs use per-triangle normals; bridges, chamfered support and slicer settings are not modelled.','Slenderness and thinnest dimension use the axis-aligned bounds; a part lying diagonally reads wider than it is.',
-      ...(hierarchy?['Thin walls are probed at four points per triangle along the inward normal; walls thinner than minWall between probes or measured obliquely can be missed.']:[]),'Does not certify printability, strength or slicer success.']};
+    dimensions:[width,depth,height],slenderness:height/Math.max(Math.min(width,depth),tolerance),thinnestDimension:Math.min(width,depth,height),
+    ...(pose?{printPose:pose}:{}),...(bedProbes?{bedFlatness:bedProbes}:{}),
+    ...(minWall!==undefined?{minWall,thinWallArea,thinWallTriangles,thinnestWall,thinWallBounds:thinWallArea?thinBox:null,thinnestSamples:thinSamples.slice(0,5)}:{}),
+    ...(hierarchy?{rayTests:maxRayTests-budget.tests}:{}),
+    limitations:[pose?'Inspection runs in the declared print pose; reported locations and bounds are mapped back to input world coordinates. Dimensions, bedZ, heights above the bed, bed contact and areas remain measured in the inspected pose.':'Assumes printing along world +Z with the bed at the lowest Z; inspect the intended print pose.','Overhangs use per-triangle normals; bridges, chamfered support and slicer settings are not modelled.','Slenderness and thinnest dimension use the axis-aligned bounds; a part lying diagonally reads wider than it is.',
+      ...(minWall!==undefined?['Thin walls are probed at four points per triangle along the inward normal; walls thinner than minWall between probes or measured obliquely can be missed.']:[]),
+      ...(bedProbes?['Bed flatness uses bounded grid samples over the bed-contact footprint; misses are ignored and sampleCount counts solid hits. Features between probes can be missed; hits above probeDepth are upper geometry, not bed steps. Non-convex footprints, low bridges or inner edge chamfers inside the bed bounding box can be flagged as steps. Sampling does not certify continuous flatness or slicer printability.']:[]),'Does not certify printability, strength or slicer success.']};
+  if(pose){
+    const {rotation}=pose,back=p=>[0,1,2].map(k=>rotation[k*4]*p[0]+rotation[k*4+1]*p[1]+rotation[k*4+2]*p[2]);
+    const backBounds=box=>{
+      if(!box)return null;
+      const bounds=emptyBox();
+      for(const x of [box.min[0],box.max[0]])for(const y of [box.min[1],box.max[1]])for(const z of [box.min[2],box.max[2]])grow(bounds,[back([x,y,z])]);
+      return bounds;
+    };
+    result.overhangBounds=backBounds(result.overhangBounds);
+    result.overhangRegions=result.overhangRegions.map(region=>({...region,center:back(region.center),bounds:backBounds(region.bounds)}));
+    if(minWall!==undefined){result.thinWallBounds=backBounds(result.thinWallBounds);for(const sample of result.thinnestSamples)sample.point=back(sample.point);}
+    if(bedProbes)for(const sample of bedProbes.stepSamples)sample.point=back(sample.point);
+  }
+  return result;
 }
 
 // Overhanging triangles that touch (share a vertex position) form one region: one hole's bridge, one
@@ -207,13 +259,24 @@ function regionsOf(faces,bed,tolerance){
 }
 
 // Column-major rotation turning unit direction d onto -Z (the bed).
-function rotationToBed(d) {
+export function rotationToBed(d) {
   const c=-d[2];
   if(c>1-1e-9)return [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
   if(c<-1+1e-9)return [1,0,0,0,0,-1,0,0,0,0,-1,0,0,0,0,1];
   const [x,y,z]=cross(d,[0,0,-1]),k=1/(1+c);
   const r=[[1-k*(y*y+z*z),-z+k*x*y,y+k*x*z],[z+k*x*y,1-k*(x*x+z*z),-x+k*y*z],[-y+k*x*z,x+k*y*z,1-k*(x*x+y*y)]];
   return [r[0][0],r[1][0],r[2][0],0,r[0][1],r[1][1],r[2][1],0,r[0][2],r[1][2],r[2][2],0,0,0,0,1];
+}
+
+/** Outward bed-down direction in the input mesh's world coordinates. */
+export function bedDirectionFromPose(pose) {
+  const labels={'+X':[1,0,0],'-X':[-1,0,0],'+Y':[0,1,0],'-Y':[0,-1,0],'+Z':[0,0,1],'-Z':[0,0,-1]};
+  if(typeof pose==='string'&&Object.hasOwn(labels,pose))return labels[pose];
+  if(Array.isArray(pose)&&pose.length===3&&pose.every(Number.isFinite)){
+    const scale=Math.max(...pose.map(Math.abs));
+    if(scale>0){const scaled=pose.map(v=>v/scale),length=Math.hypot(...scaled);return scaled.map(v=>v/length);}
+  }
+  throw new Error('printPose must be an axis face (+X, -X, +Y, -Y, +Z, -Z) or a finite non-zero 3D vector');
 }
 
 /** Read-only print pose candidates: the six axis directions and the largest flat faces, each laid on the bed. */

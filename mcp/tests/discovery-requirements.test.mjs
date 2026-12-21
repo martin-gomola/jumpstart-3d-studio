@@ -100,6 +100,33 @@ test("acceptance independently measures geometry, world bounds and component cou
   assert.equal(evaluateRequirements({ preserveBodyIds: ["missing"] }, state()).passed, false);
 });
 
+test("printability requirements validate declared poses, printer envelopes and bounded bed probes", () => {
+  const contract = options => ({ bodies: [{ target: "block", checks: [{ id: "print", kind: "printability", ...options }] }] });
+  for (const printPose of ["+X", "-X", "+Y", "-Y", "+Z", "-Z", [0,0,1], [1,2,3]]) {
+    const requirements = contract({ printPose, printArea: { name: "Test bed", width: 10, depth: 10, height: 10, edgeMargin: 1 }, maxBedStep: 0.05, bedProbeGrid: 9, bedProbeDepth: 2 });
+    assert.doesNotThrow(() => validateRequirements(requirements));
+    const measured = evaluateRequirements(requirements, state());
+    assert.equal(measured.status, Array.isArray(printPose) && printPose[0] === 1 ? "failed" : "passed");
+  }
+  for (const options of [{ printArea: { width: 10, depth: 10, height: 10 } }, { maxBedStep: 0 }, { printPose: "+Z", maxOverhangArea: 0 }]) {
+    assert.doesNotThrow(() => validateRequirements(contract(options)));
+    assert.equal(evaluateRequirements(contract(options), state()).status, "passed");
+  }
+  for (const options of [
+    { printPose: "Z" }, { printPose: [0,1] }, { printPose: [0,0,1,2] }, { printPose: [0,NaN,1] }, { printPose: [0,"0",1] },
+    { printArea: { width: 0, depth: 10, height: 10 } }, { printArea: { width: 0.5, depth: 10, height: 10 } }, { printArea: { width: 2001, depth: 10, height: 10 } }, { printArea: { width: 10, depth: 10 } },
+    { printArea: { width: 10, depth: 10, height: 10, edgeMargin: 21 } }, { printArea: { width: 10, depth: 10, height: 10, name: "" } },
+    { printArea: { width: 10, depth: 10, height: 10, extra: true } },
+    { maxBedStep: -1 }, { maxBedStep: 5.1 }, { bedProbeGrid: 1 }, { bedProbeGrid: 10 }, { bedProbeGrid: 2.5 }, { bedProbeDepth: 0 }, { bedProbeDepth: 21 },
+  ]) assert.throws(() => validateRequirements(contract({ maxOverhangArea: 0, ...options })));
+  for (const options of [{ printPose: [0,0,0], maxOverhangArea: 0 }, { bedProbeGrid: 5, maxOverhangArea: 0 }, { bedProbeDepth: 2, maxOverhangArea: 0 }, { maxBedStep: 3, bedProbeDepth: 2 }, { printArea: { width: 3, depth: 3, height: 10 } }]) {
+    assert.equal(evaluateRequirements(contract(options), state()).status, "unknown");
+  }
+  const tooSmall = evaluateRequirements(contract({ printArea: { width: 5, depth: 5, height: 10 } }), state());
+  assert.equal(tooSmall.status, "failed");
+  assert.ok(tooSmall.checks[0].notes.some(note => note.code === "print_area" && note.severity === "error"));
+});
+
 test("unmeasured, ambiguous, malformed, duplicate and excessive acceptance contracts cannot pass", () => {
   for (const target of ["missing", "copies"]) assert.equal(evaluateRequirements({ bodies: [{ target, checks: [{ id: "size", kind: "dimension", axis: "X", expected: 2 }] }] }, state()).status, "unknown");
   const unsupportedSection = { bodies: [{ target: "block", checks: [{ id: "channels", kind: "channels", axis: "Y", crossAt: 100, expected: { count: 2 } }] }] };

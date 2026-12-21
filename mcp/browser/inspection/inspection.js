@@ -1,8 +1,9 @@
 import { failureGuidance } from "../../shared/failure-guidance.js";
+import { checkPrintFit, normalizePrintArea } from "../../shared/print-area.js";
 import { inspectPrintability, inspectTriangleMesh, rankPrintOrientations, sectionTriangleMesh, sampleSolidIntervals } from "../../shared/geometry.js";
 
 // Estimated triangle passes per check; printability also enforces its own ray-test budget.
-export const checkPasses = (check) => check.kind === "channels" ? 104 : check.kind === "printability" ? 4 : check.kind === "socketArray" ? (check.centers?.length || 0) * 6 : 2;
+export const checkPasses = (check) => check.kind === "channels" ? 104 : check.kind === "printability" ? (check.maxBedStep !== undefined ? 6 : 4) + (check.printPose !== undefined ? 2 : 0) : check.kind === "socketArray" ? (check.centers?.length || 0) * 6 : 2;
 
 // Advisory starting points for a 0.4 mm FDM nozzle; only the check's declared limits fail it.
 const SLENDER_RATIO = 4, MIN_BED_CONTACT_MM2 = 100, MIN_PART_DIMENSION_MM = 1.2;
@@ -28,6 +29,16 @@ export function printabilityNotes(measured, expected) {
   if (measured.thinnestDimension < MIN_PART_DIMENSION_MM) notes.push({ code: "thin_part", severity: "warn",
     message: `The thinnest overall dimension is ${measured.thinnestDimension.toFixed(2)} mm, only a few extrusion widths for a 0.4 mm nozzle.`,
     fix: `Thicken the part to at least ${MIN_PART_DIMENSION_MM} mm.` });
+  if (measured.printFit?.fit === false) notes.push({ code: "print_area", severity: "error", message: measured.printFit.error,
+    fix: "Resize or split the part, choose another print pose, or use a larger printer envelope." });
+  if (expected.maxBedStep !== undefined) {
+    if (measured.bedContactArea <= 0) notes.push({ code: "bed_flatness", severity: "error", message: "no flat bed contact in the inspected print pose",
+      fix: "Choose a pose with a flat bed face, or add a planar bed-contact pad." });
+    else if (measured.bedFlatness.recessedCount > 0) notes.push({ code: "bed_flatness", severity: "error",
+      message: `${measured.bedFlatness.recessedCount} bed-face probes exceed ${expected.maxBedStep} mm; worst step ${measured.bedFlatness.maxObservedStep.toFixed(3)} mm (see bedFlatness.stepSamples).`,
+      samples: measured.bedFlatness.stepSamples,
+      fix: "Fill the recesses at bedFlatness.stepSamples, move the chamfer with the bed face to remove step bands, or fill the full countersink diameter to remove crescents." });
+  }
   return notes;
 }
 
@@ -144,11 +155,24 @@ export function inspectGeometry(mesh, options = {}) {
         return { id: check.id, kind: check.kind, expected: { side: check.side, centers: check.centers, widthX: check.widthX, widthY: check.widthY, depth: check.depth }, measured, tolerance: threshold, pass: !errors.length, errors };
       }
       if (check.kind === "printability") {
-        if (check.maxOverhangArea === undefined && check.minWall === undefined) throw new Error("Printability check needs maxOverhangArea and/or minWall");
+        if (check.maxOverhangArea === undefined && check.minWall === undefined && check.printArea === undefined && check.maxBedStep === undefined) throw new Error("Printability check needs maxOverhangArea, minWall, printArea, or maxBedStep");
         if (check.maxThinWallArea !== undefined && check.minWall === undefined) throw new Error("maxThinWallArea requires minWall");
-        const measured = inspectPrintability(mesh, { overhangAngle: check.overhangAngle, minWall: check.minWall, baseZone: check.baseZone, tolerance });
-        const expected = { overhangAngle: measured.overhangAngle, maxOverhangArea: check.maxOverhangArea, minWall: check.minWall, maxThinWallArea: check.minWall === undefined ? undefined : check.maxThinWallArea ?? 0 };
+        if ((check.bedProbeGrid !== undefined || check.bedProbeDepth !== undefined) && check.maxBedStep === undefined) throw new Error("bedProbeGrid and bedProbeDepth require maxBedStep");
+        const measured = inspectPrintability(mesh, { overhangAngle: check.overhangAngle, minWall: check.minWall, baseZone: check.baseZone, tolerance, printPose: check.printPose,
+          ...(check.maxBedStep !== undefined ? { bedFlatness: { maxStep: check.maxBedStep, ...(check.bedProbeGrid !== undefined ? { grid: check.bedProbeGrid } : {}), ...(check.bedProbeDepth !== undefined ? { probeDepth: check.bedProbeDepth } : {}) } } : {}) });
+        const expected = { overhangAngle: measured.overhangAngle, maxOverhangArea: check.maxOverhangArea, minWall: check.minWall, maxThinWallArea: check.minWall === undefined ? undefined : check.maxThinWallArea ?? 0,
+          ...(check.printPose !== undefined ? { printPose: check.printPose } : {}), ...(check.printArea !== undefined ? { printArea: check.printArea } : {}), ...(check.maxBedStep !== undefined ? { maxBedStep: check.maxBedStep } : {}) };
         const errors = [];
+        if (check.printArea !== undefined) {
+          const printArea = normalizePrintArea(check.printArea);
+          try { measured.printFit = { fit: true, ...checkPrintFit(printArea, ...measured.dimensions, check.id) }; }
+          catch (error) { measured.printFit = { fit: false, error: error.message }; errors.push(error.message); }
+        }
+        if (check.maxBedStep !== undefined) {
+          if (measured.bedContactArea > 0 && measured.bedFlatness.sampleCount === 0) throw new Error("No bed-face flatness probe hit the solid; increase bedProbeGrid");
+          if (measured.bedContactArea <= 0) errors.push("no flat bed contact in the inspected print pose");
+          else if (measured.bedFlatness.recessedCount > 0) errors.push(`${measured.bedFlatness.recessedCount} bed-face probes exceed ${check.maxBedStep} mm; worst step ${measured.bedFlatness.maxObservedStep.toFixed(3)} mm`);
+        }
         if (expected.maxOverhangArea !== undefined && measured.overhangArea > expected.maxOverhangArea + 1e-9) errors.push(`overhang area ${measured.overhangArea.toFixed(2)} mm² exceeds ${expected.maxOverhangArea} mm²`);
         if (expected.minWall !== undefined && measured.thinWallArea > expected.maxThinWallArea + 1e-9) errors.push(`surface over walls thinner than ${expected.minWall} mm is ${measured.thinWallArea.toFixed(2)} mm², above ${expected.maxThinWallArea} mm²`);
         return { id: check.id, kind: check.kind, expected, measured, pass: !errors.length, errors, notes: printabilityNotes(measured, expected) };
