@@ -1,6 +1,8 @@
 import { validateToolInput } from "../shared/schema.js";
 import { featureEditSchema } from "../shared/edit-contracts.js";
 const fields = { fillet: { radius: "r" }, chamfer: { distance: "d" }, offset: { distance: "d" }, shell: { thickness: "th" }, hole: { diameter: "dia", depth: "depth", position: "position", counterboreDiameter: "cbDia", counterboreDepth: "cbDepth", countersinkDiameter: "csDia", countersinkAngle: "csAngle" } };
+// A stray UI scale has no fields to edit but must still be removable by an agent.
+const removeOnly = new Set(["scale"]);
 const seatFields = { cbore: ["counterboreDiameter", "counterboreDepth"], csink: ["countersinkDiameter", "countersinkAngle"] };
 function availableFields(mod) {
   const names=Object.keys(mod.sets?.length ? {} : fields[mod.t] || {});
@@ -24,7 +26,7 @@ export function featureEditContext(document, body) {
   const linkedMirrors = linkedMirrorIds(document, body.id);
   const blocked = body.locked || body.hidden || body.hole || mesh || special || expressions || model || dependents.some(id => !linkedMirrors.includes(id));
   const features = [{ id: "$base", kind: body.node?.t, fields: body.node?.t === "extrude" && body.node.mode === "one" ? ["distance"] : [], values: body.node?.t === "extrude" ? {distance:body.node.dist} : {}, removable: false },
-    ...(body.node?.mods || []).slice(0,128).map(m => ({ id: m.id, kind: m.t, fields: availableFields(m), values: Object.fromEntries(availableFields(m).map(name=>[name,name === "position" ? m.at?.[0]?.p || m.p : m[fields[m.t][name]]])), removable: !!fields[m.t] && !m.sets?.length }))];
+    ...(body.node?.mods || []).slice(0,128).map(m => ({ id: m.id, kind: m.t, fields: availableFields(m), values: Object.fromEntries(availableFields(m).map(name=>[name,name === "position" ? m.at?.[0]?.p || m.p : m[fields[m.t][name]]])), removable: (!!fields[m.t] || removeOnly.has(m.t)) && !m.sets?.length }))];
   return { representation: mesh ? "imported_or_mesh" : model ? "parameter_template" : special || expressions ? "managed_or_bound_native" : "native",
     preferredTool: model ? "jumpstart_preview_parameters" : expressions ? "jumpstart_preview_native_parameters" : body.mcpLathe ? "jumpstart_preview_lathe" : body.mcpGridfinity || body.mcpDrawerLayout ? "jumpstart_preview_model" : blocked ? "jumpstart_get_capabilities" : features.some(f=>f.fields.length && typeof f.id === "string") ? "jumpstart_preview_feature_edit" : "jumpstart_preview_resize_body",
     ...(model ? { modelId: model.id } : {}), editable: !blocked,
@@ -44,7 +46,7 @@ export function compileFeatureEdit(document, edit) {
   const matches = base ? [body.node] : (body.node.mods || []).filter(m => m.id === edit.featureId);
   if (matches.length !== 1) throw new Error("Feature id is missing or ambiguous; reread this body's feature context");
   const feature = matches[0], allowed = base && feature.t === "extrude" && feature.mode === "one" ? { distance: "dist" } : base ? {} : fields[feature.t] || {};
-  if (!Object.keys(allowed).length) throw new Error("This native feature is not supported for targeted editing");
+  if (!Object.keys(allowed).length && !(edit.action === "remove" && removeOnly.has(feature.t))) throw new Error("This native feature is not supported for targeted editing");
   if (feature.sets?.length) throw new Error("Variable-radius feature sets require a dedicated edit; a single radius cannot replace them");
   const before = structuredClone(feature);
   if (edit.action === "remove") {

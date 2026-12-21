@@ -26,6 +26,12 @@ test("a screw seat edit sinks a countersink deeper and changes only the fields i
  assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"hole",action:"update",values:{counterboreDepth:3}}),/requires a cbore hole/);
  assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"hole",action:"update",values:{countersinkAngle:180}}),/below 180/);
 });
+test("an agent removes a stray scale modifier, which has no fields to update",()=>{
+ const d=doc();d.bodies[0].node.mods.push({id:"sc",t:"scale",k:[3.75,1,1],o:[0,0,0]});
+ assert.equal(featureEditContext(d,d.bodies[0]).features.find(f=>f.id==="sc").editable,true);
+ assert.deepEqual(compileFeatureEdit(d,{bodyId:"a",featureId:"sc",action:"remove"}).document.bodies[0].node.mods.map(m=>m.id),["round","hole"]);
+ assert.throws(()=>compileFeatureEdit(d,{bodyId:"a",featureId:"sc",action:"update",values:{radius:1}}),/not supported/);
+});
 test("a live mirror follows its source, so it does not block a feature edit and is reported as linked",()=>{
  const d=doc();d.bodies.push({id:"m",node:{t:"mirror",srcBody:"a",plane:{o:[0,0,0],n:[1,0,0]},mods:[]}});
  assert.equal(featureEditContext(d,d.bodies[0]).editable,true);
