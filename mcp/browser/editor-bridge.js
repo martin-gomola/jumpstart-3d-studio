@@ -51,7 +51,7 @@ import { columnFiles, minirackPartPlan, planRack, PRINT, rackBodyColor, readRack
 import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
-import { acceptanceFailure, createRevisionHistory, designRevision, fingerprint, resolveBodyIds, summarizePreview, validateSummary } from "./agent-contracts.js";
+import { acceptanceFailure, applyMeshValidationError, applyMeshValidationSkip, createRevisionHistory, designRevision, evaluateApplyMeshValidation, evaluateBodyMeshValidation, fingerprint, resolveBodyIds, summarizePreview, validateSummary } from "./agent-contracts.js";
 
 const BRIDGE = "/__mcp";
 const HEARTBEAT_MS = 5_000;
@@ -830,16 +830,10 @@ export function initMcp(app) {
     }
     if (preview.viewportSelectionId) requireViewportSelection(preview.viewportSelectionId, preview.baseSnapshot);
     if (preview.acceptance && !preview.acceptance.passed) throw new Error(`${acceptanceFailure(preview.acceptance)}; correct the model and preview again before applying`);
-    const checkedCandidates = new Set([...(preview.compiled.createdBodyIds || []), ...(preview.compiled.affectedBodyIds || [])]);
+    const meshValidation = evaluateApplyMeshValidation(preview.compiled, preview.geometries, inspectGeometry, preview.acceptance);
+    const meshError = applyMeshValidationError(meshValidation);
+    if (meshError) throw meshError;
     if (preview.failedMesh || [...(preview.checks?.values() || [])].some((pass) => !pass)) throw new Error("Preview has failed requested geometry checks; correct the model or resolve the reported measurement before applying");
-    const bodies = {};
-    for (const bodyId of checkedCandidates) {
-      const geometry = preview.geometries.get(bodyId);
-      if (!geometry) continue;
-      try { bodies[bodyId] = inspectGeometry(geometry.mesh, {}).meshValidation; }
-      catch (error) { bodies[bodyId] = { valid: null, error: error.message }; }
-    }
-    const meshValidation = { source: "tessellation of the applied native document, built during preview", valid: Object.values(bodies).every((entry) => entry.valid === true), bodies };
     const next = clone(preview.compiled.document);
     if (next.id === store.doc.id) for (const key of ["name", "ver", "_updated"]) {
       if (store.doc[key] === preview.baseMetadata[key]) continue;
@@ -1050,7 +1044,13 @@ export function initMcp(app) {
           preview.checks ||= new Map();
           if (result.pair?.acceptance) preview.checks.set(`pair:${p.bodyId}:${p.againstBodyId}`, result.pair.acceptance.passed);
           for (const check of result.checks) preview.checks.set(`${p.bodyId}:${check.id}`, check.pass);
-          if (result.meshValidation) { preview.meshChecks ||= new Map(); preview.meshChecks.set(p.bodyId, result.meshValidation.valid); preview.failedMesh = [...preview.meshChecks.values()].some((pass) => !pass); }
+          const body = preview.compiled.document.bodies.find(body => body.id === p.bodyId);
+          const candidate = preview.compiled.createdBodyIds?.includes(p.bodyId) || preview.compiled.affectedBodyIds?.includes(p.bodyId);
+          if (result.meshValidation && candidate && body && body.hidden !== true && !applyMeshValidationSkip(body)) {
+            preview.meshChecks ||= new Map();
+            preview.meshChecks.set(p.bodyId, evaluateBodyMeshValidation(result.meshValidation, p.bodyId, preview.acceptance).valid);
+            preview.failedMesh = [...preview.meshChecks.values()].some((pass) => !pass);
+          }
         }
         return result;
       }

@@ -50,6 +50,67 @@ export function acceptanceFailure(acceptance) {
   return `Preview requirements did not pass${failures.length ? `: ${shortList(failures)}` : " (no passing checks)"}`;
 }
 
+const meshDefects = [["degenerateTriangles", "degenerate triangles"], ["boundaryEdges", "boundary edges"],
+  ["nonManifoldEdges", "non-manifold edges"], ["inconsistentWindingEdges", "inconsistent winding edges"]];
+
+export function applyMeshValidationSkip(body) {
+  if (body.hole === true) return "hole";
+  if (body.role === "reference" || body.role === "hardware") return body.role;
+  if (body.node?.t === "mesh" && !body.node.mods?.length) return "imported-mesh";
+}
+
+export function evaluateBodyMeshValidation(entry, bodyId, acceptance) {
+  if (!entry) return { valid: false, error: "Mesh validation result is missing" };
+  const components = acceptance?.checks?.find(check => check.kind === "components" && check.bodyId === bodyId &&
+    check.pass === true && check.expected === entry.disconnectedComponents && check.expected > 1);
+  const valid = !entry.error && entry.triangleCount > 0 &&
+    meshDefects.every(([key]) => Number.isFinite(entry[key]) && entry[key] === 0) &&
+    (entry.disconnectedComponents === 1 || !!components);
+  return { ...entry, valid, ...(valid && components ? { allowedComponents: components.expected } : {}) };
+}
+
+export function evaluateApplyMeshValidation(compiled, geometries, inspectGeometry, acceptance) {
+  const candidates = new Set([...(compiled.createdBodyIds || []), ...(compiled.affectedBodyIds || [])]);
+  const visible = new Map(compiled.document.bodies.filter(body => body.hidden !== true).map(body => [body.id, body]));
+  const bodies = {};
+  for (const bodyId of candidates) {
+    if (!visible.has(bodyId)) continue;
+    const skipped = applyMeshValidationSkip(visible.get(bodyId));
+    const geometry = geometries.get(bodyId);
+    let entry;
+    if (!geometry?.mesh) {
+      entry = { valid: false, error: "Preview geometry is missing for candidate body" };
+    } else {
+      try { entry = inspectGeometry(geometry.mesh, {}).meshValidation; }
+      catch (error) { entry = { valid: false, error: error.message }; }
+    }
+    bodies[bodyId] = skipped ? { ...entry, valid: true, skipped } : evaluateBodyMeshValidation(entry, bodyId, acceptance);
+  }
+  return { source: "tessellation of the applied native document, built during preview",
+    valid: Object.values(bodies).every(entry => entry.valid === true), bodies };
+}
+
+export function applyMeshValidationError(meshValidation) {
+  if (meshValidation.valid) return null;
+  const failures = Object.entries(meshValidation.bodies).filter(([, entry]) => entry.valid !== true).map(([bodyId, entry]) => {
+    const defects = [];
+    if (entry.error) defects.push(entry.error);
+    else {
+      if (!(entry.triangleCount > 0)) defects.push("empty mesh (no triangles)");
+      for (const [key, label] of meshDefects) {
+        if (!Number.isFinite(entry[key]) || entry[key] !== 0) defects.push(`${label}: ${entry[key] ?? "missing"}`);
+      }
+      if (entry.disconnectedComponents !== 1 && entry.allowedComponents !== entry.disconnectedComponents) {
+        const componentsOnly = !defects.length && entry.disconnectedComponents > 1;
+        defects.push(`disconnected components: ${entry.disconnectedComponents}`);
+        if (componentsOnly) defects.push(`if intentional, declare requirements.bodies[].checks with { kind: "components", expected: ${entry.disconnectedComponents} } and preview again`);
+      }
+    }
+    return `${bodyId}: ${defects.join(", ") || "mesh validation failed"}`;
+  });
+  return new Error(`Preview mesh validation failed: ${failures.join("; ")}; correct the model and preview again before applying`);
+}
+
 export function validateSummary(summary) {
   if (summary !== undefined && typeof summary !== "boolean") throw new Error("summary must be a boolean");
 }
