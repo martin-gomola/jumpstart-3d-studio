@@ -26,22 +26,10 @@ export function validateRequirements(requirements) {
     visits += body.checks.length;
   }
   if (visits > 64) throw new Error("Preview requirements exceed the 64-check limit");
-  const contract = requirements.contract;
-  if (contract) {
-    if (contract.reason !== undefined && !contract.reason.trim()) throw new Error("requirements.contract.reason must not be blank");
-    unique(contract.waive || [], "requirements.contract.waive");
-    if (contract.mode === "clear" && ["bodyCount", "bodies", "pairs"].some(key => requirements[key] !== undefined)) throw new Error("requirements.contract.mode clear cannot be combined with bodyCount, bodies or pairs");
-    if ((contract.mode === "clear" || contract.mode === "replace") && contract.waive) throw new Error(`requirements.contract.waive cannot be combined with mode ${contract.mode}`);
-  }
 }
 
 export function evaluateRequirements(requirements, { document, featureBodyIds = {}, geometries, beforeSignatures, afterSignatures, pairResults = [], regionResults = [] }) {
   validateRequirements(requirements);
-  if (requirements?.contract) {
-    // The contract control carries no checks of its own.
-    const { contract, ...checks } = requirements;
-    requirements = Object.keys(checks).length ? checks : undefined;
-  }
   if (requirements === undefined) return undefined;
   const checks = [];
   if (requirements.intent) {

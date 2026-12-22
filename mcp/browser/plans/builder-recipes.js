@@ -128,7 +128,7 @@ export function mergeRebuild(compiled, { replaced, kept }, { keepColor = true } 
   doc.joints = rewrite(doc.joints);
   // Hole and feature patterns are added after the bodies build; they follow the new ids, and a
   // dropped body's patterns go with it (the kept body already has its own).
-  for (const key of ["pendingHolePatterns", "pendingFeaturePatterns"]) if (compiled[key])
+  for (const key of ["pendingHolePatterns", "pendingFeaturePatterns", "pendingModifiers"]) if (compiled[key])
     compiled[key] = rewrite(compiled[key].filter((pattern) => !dropped.has(pattern.bodyId)));
   // The builder record owns these parts; a plan record for the same bodies would claim them twice.
   doc.mcpModels = (doc.mcpModels || []).filter((model) => model.id !== compiled.modelId);

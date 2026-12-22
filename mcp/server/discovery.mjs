@@ -72,6 +72,14 @@ export function publishTools(tools) {
         if (!DEFERRED_OPERATIONS[type]) return variant;
         return { type: "object", required: variant.required, properties: { type: variant.properties.type }, description: `${DEFERRED_OPERATIONS[type]} Read its fields first: jumpstart_get_capabilities with schemaPaths ["plan.operations.${type}"]. The server validates it in full.` };
       });
+      // Inline selector queries repeat one schema four times; list it once by reference to the select tool.
+      for (const variant of operations.oneOf.find((entry) => entry.properties?.type?.const === "modifier")?.properties.modifier.oneOf || []) {
+        for (const key of ["edgeQuery", "faceQuery"]) if (variant.properties[key]) variant.properties[key] = { type: "object", description: "select_geometry query minus kind; all matches used." };
+      }
+    }
+    // Spell apply out once, on jumpstart_preview_model.
+    if (tool.name.startsWith("jumpstart_preview_") && tool.name !== "jumpstart_preview_model" && inputSchema.properties?.apply) {
+      inputSchema.properties.apply = { type: "boolean", description: "As jumpstart_preview_model.apply." };
     }
     return { ...tool, inputSchema };
   });

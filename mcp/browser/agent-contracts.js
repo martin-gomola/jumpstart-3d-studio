@@ -1,5 +1,3 @@
-import { inheritedContractScope } from "../shared/design-contract.js";
-
 export function fingerprint(value) {
   const json = JSON.stringify(value);
   let first = 0x811c9dc5, second = 0x9e3779b9;
@@ -117,6 +115,19 @@ export function validateSummary(summary) {
   if (summary !== undefined && typeof summary !== "boolean") throw new Error("summary must be a boolean");
 }
 
+export function validateApply(apply) {
+  if (apply !== undefined && typeof apply !== "boolean") throw new Error("apply must be a boolean");
+}
+
+// preview_* with apply: true. applyModel runs the revision, acceptance and mesh gates; any failure
+// throws before the document changes.
+export function commitPreview(result, applyModel) {
+  if (!result.valid) throw new Error(`Preview did not pass, so nothing was applied: ${(result.errors || []).map((entry) => entry.error).filter(Boolean).join("; ") || "invalid preview"}`);
+  const applied = applyModel(result.previewId);
+  return Object.assign(result, { applied: true, revision: applied.revision, bodyIds: applied.bodyIds, featureBodyIds: applied.featureBodyIds, meshValidation: applied.meshValidation,
+    ...(applied.jointChanges ? { jointChanges: applied.jointChanges } : {}) });
+}
+
 export function summarizePreview(result) {
   const { images, imageDataUrl, imageData, ...summary } = result;
   const meshArrays = new Set(["vertices", "triangles", "normals", "positions", "indices", "uvs"]);
@@ -174,12 +185,6 @@ export function previewTouchedBodies(action, params, document, selected, previou
   }
   if (params.recipe?.id) visit(document.builderRecipes?.find(recipe => recipe.id === params.recipe.id)?.parts);
   if (params.requirements?.bodyCount !== undefined) for (const id of known) touched.add(id);
-  // Inherited contract checks are read by this preview too; the resolver's waiver rules decide which.
-  if (document.designContract && action !== "preview_new_document") {
-    const scope = inheritedContractScope(document.designContract, params.requirements?.contract);
-    if (scope.includeAll) for (const id of known) touched.add(id);
-    visit({ target: scope.targets });
-  }
   if (["preview_native_parameters", "preview_new_document"].includes(action)) for (const id of known) touched.add(id);
   // Definitions and live mirrors are read transitively, even when only their instance is targeted.
   for (const id of touched) visit(document.bodies.find(body => body.id === id)?.node);

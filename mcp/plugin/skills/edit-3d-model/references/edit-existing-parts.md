@@ -28,6 +28,16 @@ context lists supported ids, fields, dependency restrictions and preferred tool.
 within their document revision; geometric selectors still need fresh discovery
 when an upstream change makes them ambiguous or stale.
 
+For added modifiers, `fillet` and `chamfer` accept inline `edgeQuery` instead of
+explicit `edges`; `offset` and `shell` accept `faceQuery` instead of explicit
+`faces`. These use the same body-local predicates as `jumpstart_select_geometry`:
+`type`, `axis`, `extreme`, `coordinate`, `near`, `tolerance`, `unique`, `external`,
+`radius` and `normal`, as applicable to edges or faces. When a predicate uniquely
+or cleanly identifies the intended elements, use it directly in the modifier
+without a separate discovery/fingerprint round-trip. Resolve ambiguous targets
+before applying; inline queries do not make a stale viewport attachment valid.
+Combine an inline `edgeQuery` or `faceQuery` with `apply: true` only when the query sets `unique: true`; otherwise use the two-step preview path so multi-element matches are checked before applying.
+
 The initial feature-edit API supports top-level fillet radius, chamfer/offset
 distance, shell thickness, hole diameter/blind depth/single location, modifier
 removal and a one-sided base extrusion distance. It rejects managed generators,
@@ -167,8 +177,8 @@ joint closed. Use independent sections or probes of the old and new locations.
 
 On a CAD error, inspect the first failing stage and its input selectors. Do not
 repeat an identical preview, raise tolerances or strip failed requirements.
-Requery geometry after a revision/fingerprint change. Apply only the successful
-preview id, then read back the actual document. Follow the [shared inspection,
+Requery geometry after a revision/fingerprint change. For a separate preview,
+apply only the successful preview id, then read back the actual document. Follow the [shared inspection,
 save, export and undo workflow](../../3d-model/references/inspection-and-recovery.md);
 do not substitute development shell commands
 for ordinary MCP model edits.

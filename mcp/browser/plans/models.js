@@ -73,7 +73,8 @@ export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options 
   }
   const compiled = buildModelPlan(input, plan, undefined, replaceBodyIds, true);
   stampSource(compiled, plan);
-  const changedExisting = input.bodies.filter((body) => !replaceBodyIds.includes(body.id) && state(input, [body.id], "bodies") !== state(compiled.document, [body.id], "bodies"));
+  const pendingTargets = new Set([...(compiled.pendingModifiers || []), ...(compiled.pendingHolePatterns || []), ...(compiled.pendingFeaturePatterns || [])].map((entry) => entry.bodyId));
+  const changedExisting = input.bodies.filter((body) => !replaceBodyIds.includes(body.id) && (pendingTargets.has(body.id) || state(input, [body.id], "bodies") !== state(compiled.document, [body.id], "bodies")));
   if (changedExisting.some((body) => body.locked)) throw new Error("Unlock every affected body before editing it");
   if (template.parameters) {
     if (changedExisting.length) throw new Error("Named parameter models must own their bodies; external body edits require a separate plan");
@@ -95,7 +96,7 @@ export function compileMcpModel(document, rawPlan, replaceBodyIds = [], options 
         const original = document.bodies.find(entry => entry.id === body.id);
         if (original?.role !== undefined) body.role = original.role;
       }
-      for (const pattern of compiled.pendingHolePatterns || []) pattern.bodyId = remap.get(pattern.bodyId) || pattern.bodyId;
+      for (const pattern of [...(compiled.pendingHolePatterns || []), ...(compiled.pendingModifiers || [])]) pattern.bodyId = remap.get(pattern.bodyId) || pattern.bodyId;
       for (const key of ["createdBodyIds", "affectedBodyIds"]) compiled[key] = compiled[key].map((id) => remap.get(id) || id);
       for (const [feature, ids] of Object.entries(compiled.featureBodyIds)) compiled.featureBodyIds[feature] = Array.isArray(ids) ? ids.map((id) => remap.get(id) || id) : remap.get(ids) || ids;
     }

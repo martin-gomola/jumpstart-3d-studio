@@ -562,6 +562,7 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
   const affectedBodyIds = new Set();
   const pendingHolePatterns = [];
   const pendingFeaturePatterns = [];
+  const pendingModifiers = [];
   const featureMods = new Map();
   const remember = (modelId, bodyList) => bodies.set(modelId, bodyList);
   const bodyList = (modelId) => {
@@ -636,9 +637,29 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
     }
   }
 
-  const context = { doc, plan, idFactory, addBody, bodyList, remember, createdBodyIds, affectedBodyIds, featureMods, pendingHolePatterns, pendingFeaturePatterns };
-  for (const operation of plan.operations) OPERATION_TYPES[operation.type].build(operation, context);
+  const context = { doc, plan, idFactory, addBody, bodyList, remember, createdBodyIds, affectedBodyIds, featureMods, pendingHolePatterns, pendingFeaturePatterns, pendingModifiers };
+  // Deferred query modifiers resolve after synchronous ops, hole patterns and feature patterns build,
+  // so another geometry op on the same body cannot follow one without changing order or dropping it on copies.
+  const deferredBodyIds = new Set();
+  const allowsDeferred = (operation) => operation.type === "setRole" || operation.type === "addJoint" ||
+    (operation.type === "modifier" && Boolean(operation.modifier.edgeQuery || operation.modifier.faceQuery));
+  for (const operation of plan.operations) {
+    const allow = allowsDeferred(operation);
+    const opBodyList = (modelId) => {
+      const list = bodyList(modelId);
+      if (!allow && list.some((body) => deferredBodyIds.has(body.id))) {
+        fail(`Operation ${operation.id} (${operation.type}) cannot follow an edgeQuery/faceQuery modifier on the same body in one plan; place query modifiers last on a body or apply in a follow-up step`);
+      }
+      return list;
+    };
+    const before = pendingModifiers.length;
+    OPERATION_TYPES[operation.type].build(operation, { ...context, bodyList: opBodyList });
+    for (let i = before; i < pendingModifiers.length; i++) deferredBodyIds.add(pendingModifiers[i].bodyId);
+  }
 
+  for (const pattern of pendingModifiers) {
+    if (!doc.bodies.some((body) => body.id === pattern.bodyId)) fail(`Modifier ${pattern.id} targets a body that was consumed by a later operation`);
+  }
   for (const pattern of pendingHolePatterns) {
     if (!doc.bodies.some((body) => body.id === pattern.bodyId)) fail(`Hole pattern ${pattern.id} targets a body that was consumed by a later operation`);
   }
@@ -651,7 +672,7 @@ export function buildModelPlan(document, input, idFactory = newId, replaceBodyId
   if (!jointOnly && !document.bodies?.length) doc.name = plan.name;
   const featureBodyIds = Object.fromEntries([...bodies].map(([id, list]) => [id, list.length === 1 ? list[0].id : list.map((body) => body.id)]));
   const liveCreatedIds = [...new Set(createdBodyIds)].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId));
-  return { document: doc, plan, createdBodyIds: liveCreatedIds, featureBodyIds, affectedBodyIds: [...affectedBodyIds].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId)), pendingHolePatterns, pendingFeaturePatterns };
+  return { document: doc, plan, createdBodyIds: liveCreatedIds, featureBodyIds, affectedBodyIds: [...affectedBodyIds].filter((bodyId) => doc.bodies.some((body) => body.id === bodyId)), pendingHolePatterns, pendingFeaturePatterns, pendingModifiers };
 }
 
 export function resizeBodyDocument(document, bodyId, bounds, requestedSize, anchor = "base", idFactory = newId) {

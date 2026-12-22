@@ -56,7 +56,8 @@ export function extendMcpTools(tools, basePlan) {
   for (const tool of all.filter(tool => tool.name.startsWith("jumpstart_preview_"))) Object.assign(tool.inputSchema.properties,{requirements:requirementsSchema,detail:regionBoxSchema,
     summary:{type:"boolean",description:"True keeps checks, body dimensions, changes and mesh validation; omits images, selectors, trees and meshes."},
     includeSelectors:{type:"boolean",description:"Default true; false omits body geometrySelectors."},
-    includeFeatureTree:{type:"boolean",description:"Default true; false omits body featureTree."}});
+    includeFeatureTree:{type:"boolean",description:"Default true; false omits body featureTree."},
+    apply:{type:"boolean"}});
   const inspector = all.find(tool => tool.name === "jumpstart_inspect_geometry");
   Object.assign(inspector.inputSchema.properties, {
     sections: { type: "array", minItems: 1, maxItems: 4, description: "Named sections cut from the same world-space mesh and revision.", items: object({ id, label: id, axis, offset: number }, ["id", "label", "axis", "offset"]) },
@@ -87,6 +88,7 @@ export function extendMcpTools(tools, basePlan) {
 const PARAMETER_DESCRIPTIONS = {
   editorId: "From jumpstart_list_editors; optional with one open editor.",
   expectedRevision: "Design revision; previews may rebase untouched bodies.",
+  apply: "Default false. True commits a passing preview in one undoable step after revision, acceptance, and mesh validation checks; failed checks leave the document unchanged.",
   previewId: "From a successful jumpstart_preview_* call in the same editor.",
   bodyId: "Body id from jumpstart_get_document, or from the preview's bodies when previewId is set.",
   expectedFingerprint: "geometryFingerprint of the body from jumpstart_get_document with includeGeometry true; changed geometry is rejected.",
@@ -119,7 +121,9 @@ const PARAMETER_DESCRIPTIONS = {
 const READ_ONLY = { readOnlyHint: true };
 function annotationsFor(name) {
   if (name === "jumpstart_get_filament_reference") return { readOnlyHint: true, openWorldHint: true };
-  if (/^jumpstart_(list_|get_|inspect_|select_|preview_)/.test(name)) return READ_ONLY;
+  // apply: true commits the preview; Undo reverts it.
+  if (name.startsWith("jumpstart_preview_")) return { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
+  if (/^jumpstart_(list_|get_|inspect_|select_)/.test(name)) return READ_ONLY;
   return {
     jumpstart_apply_model: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     jumpstart_undo: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },

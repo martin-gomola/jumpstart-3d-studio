@@ -30,7 +30,9 @@ function mayRetry(message) {
   if (["initialize", "ping", "tools/list", "server/discover"].includes(message.method)) return true;
   if (message.method !== "tools/call") return false;
   const name = message.params?.name;
-  return safeTools.has(name) || (typeof name === "string" && name.startsWith("jumpstart_preview_"));
+  // A preview with apply: true mutates the document, so its outcome is unknown after a failure.
+  if (typeof name === "string" && name.startsWith("jumpstart_preview_")) return message.params?.arguments?.apply !== true;
+  return safeTools.has(name);
 }
 async function forward(line) {
   let message;

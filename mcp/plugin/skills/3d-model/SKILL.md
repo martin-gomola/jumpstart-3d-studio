@@ -43,7 +43,7 @@ For a check-only request, use the inspection or fit reference below.
 
 ## Inspect
 
-1. Call `jumpstart_list_editors` and select an explicit `editorId`. Ask which editor when the target is ambiguous. If none are listed, open the MCP startup URL in connected Chrome (normally `http://localhost:3210/?mcp=1`) and relist. After reload or disconnect, verify the same document; do not switch targets automatically.
+1. Omit `editorId` when only one editor tab is open. Call `jumpstart_list_editors` only when multiple tabs may be open or none is connected; select an explicit `editorId` when needed. Ask which editor when the target is ambiguous. If none are listed, open the MCP startup URL in connected Chrome (normally `http://localhost:3210/?mcp=1`) and relist. After reload or disconnect, verify the same document; do not switch targets automatically.
 2. Start with `jumpstart_get_document({compact:true})` and compact capabilities using
    `jumpstart_get_capabilities({includeSchemas:false})`; `planVocabulary` lists type ids and each primitive kind's parameters (holes and fillets are `modifier` operations).
    Read only the fields the task needs with `schemaPaths`, e.g. `["plan.operations.knurl"]`; generators list only their type in `tools/list`. Use current tool schemas rather than guessing fields or relying on a copied catalog.
@@ -73,10 +73,9 @@ For a check-only request, use the inspection or fit reference below.
    separate printable parts separate. Native parameters and MCP template
    parameters are separate systems. Use the matching workflow reference. The `plan`
    schema description gives build order and body ids; hole `through` defaults to true. Design every printed part to the companion `print-design` skill, loaded first.
-2. Pass the current revision as `expectedRevision` to previews (not to `jumpstart_apply_model`). Preview without
-   changing the saved document. Use a new-document preview only when a fresh
-   document or replacement is requested or authorized.
-3. Inspect complete preview views, dimensions, acceptance results and `changes`; the section image cuts X mid-part unless `section` names the critical cut.
+2. Pass the current revision as `expectedRevision` to previews (not to `jumpstart_apply_model`). For straightforward authorized edits whose pre-apply checks are covered by attached requirements and mesh validation, set `apply: true` on `jumpstart_preview_*` for a one-step commit with revision, acceptance, and mesh validation checks, undoable in one step.
+   `apply` defaults to `false`: keep separate preview then apply for proposals, comparisons or inspecting images and independent measurements before committing. Use a new-document preview only when a fresh document or replacement is requested or authorized.
+3. In the two-step path, inspect complete preview views, dimensions, acceptance results and `changes`; the section image cuts X mid-part unless `section` names the critical cut.
    Use `jumpstart_inspect_geometry` with the `previewId` to independently measure geometry and require `meshValidation.valid: true` for every created or changed body before apply.
 4. Correct the plan and preview again when measurements or orientation disagree.
    Stop on critical validation failures or unsupported operations. Failed or
@@ -84,8 +83,8 @@ For a check-only request, use the inspection or fit reference below.
 
 ## Apply and deliver
 
-1. Apply only the successful `previewId` using `jumpstart_apply_model` against the same editor.
-   An authorized creation or edit includes applying the validated result; honor requests for a proposal, comparison or preview only.
+1. For the two-step path: Apply only the successful `previewId` using `jumpstart_apply_model` against the same editor.
+   A successful `apply: true` call already commits the edit. An authorized creation or edit includes applying the validated result; honor requests for a proposal, comparison or preview only.
    After a disconnect or revision change, verify the same document and refresh stale previews. Inspect state before retrying and reuse the same preview id when appropriate.
    If still offline, report an unsent apply as unapplied and an unconfirmed apply as outcome unknown.
 2. Confirm the final document, measured dimensions, and intended assembly pose.

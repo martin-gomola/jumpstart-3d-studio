@@ -28,7 +28,7 @@ export const geometryCheckSchema = { oneOf: [
     minWall: { type: "number", exclusiveMinimum: 0, maximum: 100 },
     maxThinWallArea: { type: "number", minimum: 0, maximum: 100000000 } }, ["id", "kind"]) },
 ] };
-export const requirementsSchema = { description: "Must pass before apply; bodyCount, bodies, pairs persist to later previews.", ...object({
+export const requirementsSchema = { description: "Optional acceptance checks evaluated on this preview; failed or unknown checks block apply.", ...object({
   intent: editIntentSchema,
   preserveRegions: { type: "array", minItems: 1, maxItems: 8, items: protectedRegionSchema, description: "World AABB regions whose native material must not change." },
   pairs: { type: "array", minItems: 1, maxItems: 8, items: previewPairSchema, description: "Each pair needs minimumClearance or maximumOverlapVolume." },
@@ -39,10 +39,4 @@ export const requirementsSchema = { description: "Must pass before apply; bodyCo
     target: { ...id, description: "Plan body ref or native body id." },
     checks: { type: "array", minItems: 1, maxItems: 8, items: geometryCheckSchema },
   }, ["target", "checks"]) },
-  // Waive keys: bodyCount, body:<id>, body:<id>:<checkId>, pair:<id>. See shared/design-contract.js.
-  contract: { type: "object", additionalProperties: false, minProperties: 1, properties: {
-    mode: { type: "string", enum: ["merge", "replace", "clear"] },
-    waive: { type: "array", minItems: 1, maxItems: 32, items: id },
-    reason: { type: "string", minLength: 1, maxLength: 240 },
-  } },
 }, []), minProperties: 1 };

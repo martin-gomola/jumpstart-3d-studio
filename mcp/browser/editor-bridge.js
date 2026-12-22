@@ -5,7 +5,6 @@ import { inspectNativePairs } from "./inspection/pair-inspection.js";
 import { bodyRole, selectExportBodies } from "../../src/bodyRoles.js";
 import { evaluatePairChecks, validatePairThresholds } from "../shared/pairs.js";
 import { validateRequirements, evaluateRequirements, comparePreviewBodies } from "./inspection/preview-requirements.js";
-import { resolveDesignContract } from "../shared/design-contract.js";
 import { matrixForTransform, matrixMultiply } from "./plans/plan-geometry.js";
 import { store, resolveNode, newDoc } from "../../src/store.js";
 import { deleteBodies } from "../../src/ops.js";
@@ -43,6 +42,7 @@ import { summarizeDrawerLayouts } from "./plans/drawer-layout.js";
 import { reviseNativeParameters } from "./native-parameters.js";
 import { compileLathePlan } from "./plans/lathe-plan.js";
 import { buildHolePattern } from "./plans/hole-pattern.js";
+import { resolvePendingModifier } from "./plans/operations/modifier.js";
 import { fitPreviewCamera } from "./preview-camera.js";
 import { tutorialSession } from "./tutorial-session.js";
 import { MAX_IMPORTS_PER_PLAN } from "../shared/import-limits.js";
@@ -52,7 +52,7 @@ import { columnFiles, minirackPartPlan, planRack, PRINT, rackBodyColor, readRack
 import { minirackDigest, partAsset } from "./minirack-assets.js";
 import { fromB64, isZip, packMesh, readMeshFile, simplify, toB64, MESH_LIMIT } from "../../src/meshimport.js";
 import { loadStoredX2DProfiles, selectX2DProfile, x2dFilamentLabel, X2D_PRINTER } from "../../src/bambu-project.js";
-import { acceptanceFailure, applyMeshValidationError, applyMeshValidationSkip, createRevisionHistory, designRevision, evaluateApplyMeshValidation, evaluateBodyMeshValidation, fingerprint, resolveBodyIds, summarizePreview, validateSummary } from "./agent-contracts.js";
+import { acceptanceFailure, commitPreview, validateApply, applyMeshValidationError, applyMeshValidationSkip, createRevisionHistory, designRevision, evaluateApplyMeshValidation, evaluateBodyMeshValidation, fingerprint, resolveBodyIds, summarizePreview, validateSummary } from "./agent-contracts.js";
 
 const BRIDGE = "/__mcp";
 const HEARTBEAT_MS = 5_000;
@@ -184,9 +184,6 @@ function compactSummary(app, editorId, revision, doc, bodies, wanted, existing) 
       return { id, name, role, feature, ...(definitionBodyId ? { definitionBodyId } : {}), ...(hidden ? { hidden } : {}), ...(error ? { error } : {}), dimensions };
     }),
     ...(wanted ? { selection: { totalBodies: existing.length, returnedBodies: bodies.length } } : {}),
-    ...(doc.designContract ? { designContract: { version: doc.designContract.version, revision: doc.designContract.revision,
-      ...(doc.designContract.bodyCount !== undefined ? { bodyCount: doc.designContract.bodyCount } : {}),
-      bodyTargetCount: doc.designContract.bodies?.length || 0, pairCount: doc.designContract.pairs?.length || 0 } } : {}),
   };
 }
 
@@ -230,7 +227,6 @@ function documentSummary(app, editorId, revision, includeGeometry = false, optio
     ...(wanted ? { selection: { bodyIds: [...wanted], totalBodies: doc.bodies.filter((body) => !body.cutPreview).length, returnedBodies: bodies.length } } : {}),
     parametricModels: (doc.mcpModels || []).filter((model) => !wanted || model.bodyIds.some((id) => wanted.has(id))).map(({ bodyState, sketchState, planeState, ...model }) => ({ ...clone(model), editedOutside: mcpModelEdited(doc, { bodyState, sketchState, planeState, ...model }), sourceState: "saved parameter template; native edits are checked before regeneration" })),
     ...(x2d.length ? { x2dProfiles: { printer: X2D_PRINTER, process: x2d[0].print_settings_id, filaments: x2d.map((profile) => ({ id: profile.filament_settings_id[0], label: x2dFilamentLabel(profile), bedType: profile.curr_bed_type })) } } : {}),
-    ...(doc.designContract ? { designContract: clone(doc.designContract) } : {}),
   };
 }
 
@@ -541,10 +537,6 @@ export function initMcp(app) {
     // Both only frame images, so they conflict only when images are drawn.
     if (includeImage && detail && section) throw new Error("Choose a detail comparison or section images in one preview, within the four-image budget");
     validateRequirements(requirements);
-    // Settled checks follow the same document; a new document starts without them.
-    const storedContract = compiled.document.id === store.doc.id ? store.doc.designContract : undefined;
-    const contractState = resolveDesignContract({ stored: storedContract, requirements, featureBodyIds: compiled.featureBodyIds });
-    const effectiveRequirements = contractState.effectiveRequirements;
     const signatures = (document) => {
       const assets = new Map(Object.entries(document.assets || {}).map(([id, asset]) => [id, fingerprint(asset)]));
       return new Map(document.bodies.map((body) => {
@@ -594,7 +586,7 @@ export function initMcp(app) {
       if (store.preview !== ownedPreview || app.command || app.sketcher.active) throw new Error("Another editor command replaced the MCP preview; finish it and retry");
     };
     try {
-      const requirementTargets = [...(effectiveRequirements?.bodies || []).map(({ target }) => target), ...(effectiveRequirements?.pairs || []).flatMap(({ a, b }) => [a, b]), ...(effectiveRequirements?.preserveRegions || []).map(r=>r.bodyId), ...(effectiveRequirements?.intent?.targetBodyIds || [])];
+      const requirementTargets = [...(requirements?.bodies || []).map(({ target }) => target), ...(requirements?.pairs || []).flatMap(({ a, b }) => [a, b]), ...(requirements?.preserveRegions || []).map(r=>r.bodyId), ...(requirements?.intent?.targetBodyIds || [])];
       const requirementBodyIds = requirementTargets.flatMap((target) => {
         const bodyId = compiled.featureBodyIds?.[target] ?? target;
         return typeof bodyId === "string" && compiled.document.bodies.some((body) => body.id === bodyId) ? [bodyId] : [];
@@ -635,6 +627,26 @@ export function initMcp(app) {
         setCompiledPreview();
         results = await waitForBuild();
       }
+      // edgeQuery/faceQuery modifiers resolve against built topology. Each round takes at most one per
+      // body and rebuilds, so a later query on the same body sees the earlier modifier's result.
+      const resolvedModifiers = [];
+      let pendingModifiers = [...(compiled.pendingModifiers || [])];
+      while (pendingModifiers.length) {
+        const round = pendingModifiers.filter((entry, index) => pendingModifiers.findIndex((other) => other.bodyId === entry.bodyId) === index);
+        pendingModifiers = pendingModifiers.filter((entry) => !round.includes(entry));
+        for (const entry of round) {
+          const built = results.find((result) => result.id === entry.bodyId);
+          if (!built?.view || built.error || built.pending) throw new Error(built?.error || `Modifier ${entry.id} target ${entry.bodyId} did not build`);
+          const { mod, count } = resolvePendingModifier(entry, bodyInfo(built.body, app, true).geometrySelectors, selectGeometry);
+          const target = compiled.document.bodies.find((body) => body.id === entry.bodyId);
+          target.node.mods = target.node.mods || [];
+          target.node.mods.push(mod);
+          resolvedModifiers.push({ id: entry.id, bodyId: entry.bodyId, featureId: entry.featureId, matched: count });
+        }
+        refreshMcpModelBodyState(compiled.document, compiled.modelId);
+        setCompiledPreview();
+        results = await waitForBuild();
+      }
       const errors = results.filter((entry) => entry.error || entry.pending).map((entry) => ({ id: entry.id, error: entry.error || "Geometry build timed out", category: entry.pending ? "timeout" : "cad_construction", cause: "unverified", nextChecks: [entry.pending ? "Read current build state before retrying with a smaller feature stage." : "Inspect the reported source feature and intermediate geometry before changing it."] }));
       const result = {
         previewId: id(), valid: !errors.length, errors, revision: currentRevision(),
@@ -644,6 +656,7 @@ export function initMcp(app) {
         ...(addedJoints.length ? { jointChanges: { added: addedJoints } } : {}),
         modelId: compiled.modelId, parameters: compiled.parameters, diff: compiled.diff, designContext: compiled.designContext,
         ...(holePatterns.length ? { holePatterns } : {}),
+        ...(resolvedModifiers.length ? { resolvedModifiers } : {}),
         ...(featurePatterns.length ? { featurePatterns } : {}),
         bodies: results.filter((entry) => entry.view).map(({ body, view }) => ({ ...bodyInfo(body, app, true), volume: view.data.volume, area: meshArea(view.data.vertices, view.data.triangles), triangleCount: view.data.triangles.length / 3 })),
         ...metadata,
@@ -679,19 +692,17 @@ export function initMcp(app) {
         const bytes = [...geometries.values()].reduce((sum, { mesh }) => sum + (mesh.vertices.byteLength || mesh.vertices.length * 8) + (mesh.triangles.byteLength || mesh.triangles.length * 8), 0);
         if (bytes > 32 * 1024 * 1024) throw new Error("Preview geometry exceeds the 32 MiB inspection cache budget");
         if (result.valid) {
-          const pairResults = effectiveRequirements?.pairs ? await inspectNativePairs(effectiveRequirements.pairs, geometries, compiled.featureBodyIds, app.kernel) : [];
-          const regionResults = await inspectProtectedRegions(effectiveRequirements?.preserveRegions || [],beforeNative,geometries,app.kernel,effectiveRequirements?.intent);
+          const pairResults = requirements?.pairs ? await inspectNativePairs(requirements.pairs, geometries, compiled.featureBodyIds, app.kernel) : [];
+          const regionResults = await inspectProtectedRegions(requirements?.preserveRegions || [],beforeNative,geometries,app.kernel,requirements?.intent);
           assertOwned();
-          const acceptance = evaluateRequirements(effectiveRequirements, { document: compiled.document, featureBodyIds: compiled.featureBodyIds, geometries, beforeSignatures, afterSignatures, pairResults, regionResults });
-          if (contractState.report) result.designContract = contractState.report;
+          const acceptance = evaluateRequirements(requirements, { document: compiled.document, featureBodyIds: compiled.featureBodyIds, geometries, beforeSignatures, afterSignatures, pairResults, regionResults });
           if (acceptance) {
-            if (contractState.report) acceptance.contract = contractState.report;
             result.acceptance = acceptance;
             result.validation.geometricRequirements = acceptance.status;
             result.valid = acceptance.passed;
             if (!acceptance.passed) result.errors.push({ error: acceptanceFailure(acceptance), category: "acceptance", nextChecks: ["Inspect the acceptance checks and correct the plan before applying."] });
           }
-          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseMetadata, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints, designContract: contractState.nextContract });
+          previews.set(result.previewId, { plan, compiled, baseSnapshot, baseMetadata, baseDocumentId: store.doc.id, revision: currentRevision(), geometries, bytes, acceptance, viewportSelectionId: metadata.viewportSelectionId, addedJoints });
         }
         const cacheBytes = () => [...previews.values()].reduce((sum, entry) => sum + entry.bytes, 0);
         while (previews.size > 20 || cacheBytes() > 64 * 1024 * 1024) previews.delete(previews.keys().next().value);
@@ -853,11 +864,6 @@ export function initMcp(app) {
     if (preview.recipe) attachRecipe(next, preview.recipe, preview.compiled.createdBodyIds, preview.keptParts, preview.partKeys);
     // The design reopens in the mode it was applied in (app.js load).
     next.mode = preview.plan.mode || "advanced";
-    // undefined keeps the compiled document's contract; null clears it. Plain JS only (apply-mesh-gate runs this in a VM).
-    if (preview.designContract !== undefined) {
-      if (preview.designContract === null) delete next.designContract;
-      else next.designContract = clone(preview.designContract);
-    }
     store.update((doc) => {
       for (const key of Object.keys(doc)) delete doc[key];
       Object.assign(doc, next);
@@ -936,20 +942,24 @@ export function initMcp(app) {
     if (!command.action.startsWith("preview_")) return executeCurrent(command);
     const params = command.params || {};
     validateSummary(params.summary);
+    validateApply(params.apply);
     assertIdle();
     const rebased = revisionHistory.check(params.expectedRevision, store.doc, { action: command.action, params, selected: viewportSelection && viewportSelection.read() });
-    const result = await executeCurrent({ ...command, params: { ...params,
+    const { apply, ...previewParams } = params;
+    const result = await executeCurrent({ ...command, params: { ...previewParams,
       ...(rebased ? { expectedRevision: rebased.to } : {}), ...(params.summary ? { includeImage: false } : {}),
     } });
     if (rebased) result.rebased = rebased;
-    if (!params.summary) return result;
-    const bodies = {};
-    for (const [bodyId, geometry] of previews.get(result.previewId)?.geometries || []) {
-      try { bodies[bodyId] = inspectGeometry(geometry.mesh, {}).meshValidation; }
-      catch (error) { bodies[bodyId] = { valid: null, error: error.message }; }
+    if (params.summary) {
+      const bodies = {};
+      for (const [bodyId, geometry] of previews.get(result.previewId)?.geometries || []) {
+        try { bodies[bodyId] = inspectGeometry(geometry.mesh, {}).meshValidation; }
+        catch (error) { bodies[bodyId] = { valid: null, error: error.message }; }
+      }
+      result.meshValidation = { valid: Object.keys(bodies).length ? Object.values(bodies).every(body => body.valid === true) : null, bodies };
     }
-    result.meshValidation = { valid: Object.keys(bodies).length ? Object.values(bodies).every(body => body.valid === true) : null, bodies };
-    return summarizePreview(result);
+    if (apply === true) commitPreview(result, applyModel);
+    return params.summary ? summarizePreview(result) : result;
   }
 
   async function executeCurrent(command) {

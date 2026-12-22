@@ -5,9 +5,12 @@ description: Revises existing CAD parts in JumpStart through local MCP. Use for 
 
 # Edit an existing part in JumpStart
 
-Use the local `jumpstart` MCP with a running editor. If the request begins by
-creating a part, start with [3d-model](../3d-model/SKILL.md) and switch here once the
-part exists. Read only the references needed for the edit:
+## Contents
+
+[Identify](#identify-the-edit-and-its-evidence) · [Notes](#interpret-saved-notes) · [Preview](#preview-the-smallest-suitable-change) · [Deliver](#verify-and-deliver)
+
+Use the local `jumpstart` MCP with a running editor. For creation, start with
+[3d-model](../3d-model/SKILL.md) and switch here once the part exists. Read only the references needed for the edit:
 
 - [Local edits and preservation](references/edit-existing-parts.md) for target
   identity, supported edits, local booleans and preservation requirements.
@@ -20,8 +23,8 @@ part exists. Read only the references needed for the edit:
 
 ## Identify the edit and its evidence
 
-1. List editors, choose an explicit `editorId` and read the document and current
-   revision. If none is connected, open the local MCP editor and relist.
+1. Read the document and current revision; omit `editorId` with one editor tab.
+   List editors when multiple tabs may be open or none is connected, and select the target. If none is connected, open the local MCP editor and relist.
    Verify the document again after reconnecting. Resolve named targets or a clear user selection. Ask which target
    when several fit the request. Apply may select its resulting bodies
    automatically. For “this part”, “this edge” or “this face”, read `viewportSelection`;
@@ -57,6 +60,10 @@ it again on every preview before apply, as `print-design` describes under
 Re-check the bed face after every edit: an offset, plug, fill or mirror made
 for another reason can leave a step or recess there.
 
+For straightforward authorized edits whose pre-apply checks are covered by attached requirements and mesh validation, use `apply: true` on `jumpstart_preview_*` for one undoable edit with revision, acceptance, and mesh validation checks.
+It defaults to `false`; keep preview then `jumpstart_apply_model` for proposals,
+comparisons or inspecting images and independent measurements before applying.
+
 - **Regenerate existing parameters.** Prefer changing the independent inputs
   of the same saved model. Use `jumpstart_preview_parameters` for a template
   model or `jumpstart_preview_native_parameters` for native document parameters.
@@ -73,6 +80,10 @@ for another reason can leave a step or recess there.
   For a single attached fillet edge, set `chain: false`. If the attachment expires
   after regeneration, ask for a fresh pick. Never reuse the old signature or
   silently choose the nearest edge.
+  Without an attachment, `fillet`/`chamfer` accept inline `edgeQuery` and
+  `offset`/`shell` accept `faceQuery` when body-local predicates identify the intended
+  edges/faces cleanly, avoiding a separate `jumpstart_select_geometry` round-trip.
+  Combine an inline `edgeQuery` or `faceQuery` with `apply: true` only when the query sets `unique: true`; otherwise use the two-step preview path so multi-element matches are checked before applying.
 - **Resize an imported body.** Use `jumpstart_preview_resize_body` if the request
   is a change to its overall size. Inspect the result in its actual representation.
 - **Edit a linked mirror family.** Change the source body, never a mirror.
@@ -85,8 +96,8 @@ for another reason can leave a step or recess there.
 
 Use the shared inspection and recovery reference for completion. Measure both
 the requested change and what must be preserved, including neighboring edges
-for a local fillet. Check the current preview's mesh and required acceptance
-results before applying. Read back the edited bodies and confirm that the
+for a local fillet. In the two-step path, check the current preview's mesh and
+required acceptance results before applying. Read back the edited bodies and confirm that the
 intended ids and placement remain correct. For a proposal-only request, leave
 the verified preview unapplied.
 
@@ -95,5 +106,4 @@ before adding or removing reinforcement. Follow the [load-bearing FDM
 workflow](../3d-model/references/fit-and-print-checks.md) and export a native project
 backup when the user asks for an editable handoff.
 
-[Sources](../3d-model/sources.yaml) and [grounding](../3d-model/grounding.yaml)
-cover both workflows. The local MCP is the only runtime dependency.
+[Sources](../3d-model/sources.yaml) and [grounding](../3d-model/grounding.yaml) cover both workflows. The local MCP is the only runtime dependency.

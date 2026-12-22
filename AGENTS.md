@@ -11,8 +11,11 @@ update policy.
   repository. `mcp/browser/` adapts the editor document and scene APIs;
   `mcp/shared/` owns input and geometry contracts; `mcp/server/` owns local
   transport and tool validation.
-- Use typed plans and native editor feature nodes. Keep preview, inspection,
-  explicit apply, revision checks, idempotency, and undo in the MCP workflow.
+- Use typed plans and native editor feature nodes. For authorized edits, use
+  `apply: true` on `jumpstart_preview_*` tools for one undoable edit with revision,
+  acceptance, and mesh validation checks, or preview and inspect a proposal before
+  explicit `jumpstart_apply_model`. Preserve revision checks and undo in both paths,
+  and idempotency for `jumpstart_apply_model`.
 - Bind the MCP server to loopback for local use. Do not add arbitrary script
   execution to MCP tools.
 - Use signed-in MCP clients for model access. Do not add API-key collection to

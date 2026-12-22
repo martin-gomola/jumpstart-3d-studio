@@ -43,7 +43,7 @@ const EDITOR_STALE_MS = 15_000;
 const POLL_TIMEOUT_MS = 25_000;
 const PROTOCOL_VERSION = "2026-07-28";
 const SUPPORTED_VERSIONS = [PROTOCOL_VERSION, "2025-11-25"];
-const SERVER_INSTRUCTIONS = "Local JumpStart CAD editor; all dimensions are millimetres. Workflow: jumpstart_list_editors when more than one tab may be open; jumpstart_get_document for the current revision; jumpstart_get_capabilities with includeSchemas false for planVocabulary, then schemaPaths for the exact subschemas you need; a jumpstart_preview_* call with expectedRevision; check its errors, dimensions, images and requirements, and measure with jumpstart_inspect_geometry; jumpstart_apply_model with only previewId; jumpstart_export_model. Previews never change the document. Undo needs the current revision. Dimensions and mesh checks do not prove physical fit or printability.";
+const SERVER_INSTRUCTIONS = "Local JumpStart CAD editor; all dimensions are millimetres. Workflow: omit editorId with one editor tab open (jumpstart_list_editors only when several may be open); jumpstart_get_document for the current revision; jumpstart_get_capabilities with includeSchemas false for planVocabulary, then schemaPaths for the exact subschemas you need; a jumpstart_preview_* call with expectedRevision. Pass apply: true to commit a passing edit in one undoable step, or omit it to check errors, dimensions, images and requirements (measure with jumpstart_inspect_geometry) and then call jumpstart_apply_model with only previewId. Fillet, chamfer, offset and shell modifiers take edgeQuery or faceQuery directly, without a jumpstart_select_geometry round-trip. Revision, acceptance and mesh checks gate every commit; jumpstart_undo needs the current revision. Dimensions and mesh checks do not prove physical fit or printability.";
 
 const axes = ["X", "Y", "Z"];
 const commonEditor = {
@@ -109,11 +109,17 @@ const primitiveSchema = {
   },
 };
 const edgeSignatureSchema = { type: "object", additionalProperties: false, required: ["m", "n", "t"], description: "Copy an edge from geometry selectors (preview or inspect_document includeGeometry): m is the body-local midpoint in mm, n the midpoint scaled to the body bounds (0 to 1 per axis), t the curve type such as LINE or CIRCLE, a and b the optional endpoints.", properties: { index: { type: "integer", minimum: 0 }, a: point3, b: point3, m: point3, n: point3, t: { type: "string", maxLength: 40 } } };
+// jumpstart_select_geometry.query without kind; resolved against the built body inside the preview.
+const selectorQuerySchema = { type: "object", additionalProperties: false, minProperties: 1, description: "Resolved on the built body like jumpstart_select_geometry; every match is used, 0 matches fail, unique: true needs exactly one.", properties: {
+  type: { type: "string", maxLength: 30 }, axis: { type: "string", enum: ["X", "Y", "Z"] }, extreme: { type: "string", enum: ["min", "max"] }, coordinate: { type: "number" },
+  near: point3, tolerance: { type: "number", minimum: 1e-8, maximum: 1 }, unique: { type: "boolean" }, external: { type: "boolean" }, radius: { type: "number", exclusiveMinimum: 0 }, normal: point3 } };
+// Exactly one of the explicit list or the query.
+const oneOfKeys = (a, b) => [{ type: "object", required: [a] }, { type: "object", required: [b] }];
 const modifierSchema = { oneOf: [
-  { type: "object", additionalProperties: false, required: ["type", "radius", "edges"], properties: { type: { const: "fillet" }, radius: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, edges: { type: "array", minItems: 1, maxItems: 512, items: edgeSignatureSchema }, chain: { type: "boolean" } } },
-  { type: "object", additionalProperties: false, required: ["type", "distance", "edges"], properties: { type: { const: "chamfer" }, distance: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, edges: { type: "array", minItems: 1, maxItems: 512, items: edgeSignatureSchema }, chain: { type: "boolean" } } },
-  { type: "object", additionalProperties: false, required: ["type", "distance", "faces"], properties: { type: { const: "offset" }, distance: { oneOf: [{ type: "number", exclusiveMinimum: 0, maximum: 10000 }, { type: "number", minimum: -10000, exclusiveMaximum: 0 }], description: "Signed face offset in mm. Positive adds material; negative removes material." }, faces: { type: "array", minItems: 1, maxItems: 256, items: { type: "object", additionalProperties: false, required: ["c", "t"], properties: { c: point3, t: { type: "string", enum: ["PLANE", "CYLINDRE", "SPHERE"] }, n: point3 } } } } },
-  { type: "object", additionalProperties: false, required: ["type", "thickness", "faces"], properties: { type: { const: "shell" }, thickness: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, faces: { type: "array", maxItems: 256, items: { type: "object", additionalProperties: false, required: ["c"], properties: { index: { type: "integer", minimum: 0 }, c: point3, n: point3, t: { type: "string" }, r: { type: "number" }, ext: { type: "boolean" }, o: point3, d: point3, ax: point3 } } }, direction: { type: "string", enum: ["in", "out", "both"] } } },
+  { type: "object", additionalProperties: false, required: ["type", "radius"], oneOf: oneOfKeys("edges", "edgeQuery"), properties: { type: { const: "fillet" }, radius: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, edges: { type: "array", minItems: 1, maxItems: 512, items: edgeSignatureSchema }, edgeQuery: selectorQuerySchema, chain: { type: "boolean" } } },
+  { type: "object", additionalProperties: false, required: ["type", "distance"], oneOf: oneOfKeys("edges", "edgeQuery"), properties: { type: { const: "chamfer" }, distance: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, edges: { type: "array", minItems: 1, maxItems: 512, items: edgeSignatureSchema }, edgeQuery: selectorQuerySchema, chain: { type: "boolean" } } },
+  { type: "object", additionalProperties: false, required: ["type", "distance"], oneOf: oneOfKeys("faces", "faceQuery"), properties: { type: { const: "offset" }, distance: { oneOf: [{ type: "number", exclusiveMinimum: 0, maximum: 10000 }, { type: "number", minimum: -10000, exclusiveMaximum: 0 }], description: "Signed face offset in mm. Positive adds material; negative removes material." }, faces: { type: "array", minItems: 1, maxItems: 256, items: { type: "object", additionalProperties: false, required: ["c", "t"], properties: { c: point3, t: { type: "string", enum: ["PLANE", "CYLINDRE", "SPHERE"] }, n: point3 } } }, faceQuery: selectorQuerySchema } },
+  { type: "object", additionalProperties: false, required: ["type", "thickness"], oneOf: oneOfKeys("faces", "faceQuery"), properties: { type: { const: "shell" }, thickness: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, faces: { type: "array", maxItems: 256, items: { type: "object", additionalProperties: false, required: ["c"], properties: { index: { type: "integer", minimum: 0 }, c: point3, n: point3, t: { type: "string" }, r: { type: "number" }, ext: { type: "boolean" }, o: point3, d: point3, ax: point3 } } }, faceQuery: selectorQuerySchema, direction: { type: "string", enum: ["in", "out", "both"] } } },
   { type: "object", additionalProperties: false, required: ["type", "at", "diameter"], properties: { type: { const: "hole" }, at: { type: "array", minItems: 1, maxItems: 64, description: "Body-local hole positions; one modifier cuts every listed hole.", items: { type: "object", additionalProperties: false, required: ["p", "n"], properties: { p: { ...point3, description: "Point on the entry face." }, n: { ...point3, description: "Outward normal of the entry face; the hole is drilled along -n." } } } }, diameter: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, kind: { type: "string", enum: ["simple", "cbore", "csink", "tapped"] }, through: { type: "boolean", description: "Defaults to true, even when depth is set. Set false for a blind hole." }, depth: { type: "number", exclusiveMinimum: 0, maximum: 10000, description: "Blind depth from the entry point in mm when through is false; defaults to 10." }, counterboreDiameter: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, counterboreDepth: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, countersinkDiameter: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, countersinkAngle: { type: "number", minimum: 1, maximum: 179 }, tip: { type: "boolean" }, pitch: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, clearance: { type: "number", minimum: 0, maximum: 10000 } } },
   { type: "object", additionalProperties: false, required: ["type", "face", "pitch"], properties: { type: { const: "thread" }, face: { type: "object", additionalProperties: false, required: ["c", "t"], properties: { index: { type: "integer", minimum: 0 }, c: point3, t: { const: "CYLINDRE" }, n: point3, r: { type: "number" }, ext: { type: "boolean" }, o: point3, d: point3, ax: point3 } }, pitch: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, length: { type: "number", minimum: 0, maximum: 10000 }, flip: { type: "boolean" }, left: { type: "boolean" }, clearance: { type: "number", minimum: 0, maximum: 10000 } } },
   { type: "object", additionalProperties: false, required: ["type", "geo", "text", "size", "depth"], properties: { type: { const: "emboss" }, geo: { type: "object", additionalProperties: false, required: ["kind", "p", "n", "x"], properties: { kind: { const: "plane" }, p: point3, n: point3, x: point3 } }, text: { type: "string", minLength: 1, maxLength: 256 }, font: { type: "string", maxLength: 80 }, size: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, depth: { type: "number", exclusiveMinimum: 0, maximum: 10000 }, mode: { type: "string", enum: ["emboss", "deboss"] }, angle: { type: "number", minimum: -360, maximum: 360 } } },
@@ -377,7 +383,13 @@ const tools = extendMcpTools([
     },
   },
 ], planSchema);
-const publishedTools = publishTools(tools);
+// Niche tools stay callable but are listed only on request.
+const HIDDEN_TOOLS = {
+  jumpstart_start_tutorial: "JUMPSTART_MCP_TUTORIALS", jumpstart_get_tutorial_status: "JUMPSTART_MCP_TUTORIALS",
+  jumpstart_list_minirack_parts: "JUMPSTART_MCP_MINIRACK", jumpstart_preview_minirack_part: "JUMPSTART_MCP_MINIRACK",
+};
+const listed = (name) => !HIDDEN_TOOLS[name] || process.env.JUMPSTART_MCP_ALL_TOOLS === "1" || process.env[HIDDEN_TOOLS[name]] === "1";
+const publishedTools = publishTools(tools.filter((tool) => listed(tool.name)));
 
 const editors = new Map();
 const queues = new Map();
@@ -622,7 +634,7 @@ async function handleHttpRpc(req, res) {
     result = {
       protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
       capabilities: { tools: {} },
-      serverInfo: { name: "jumpstart-3d", version: "0.1.108" },
+      serverInfo: { name: "jumpstart-3d", version: "0.1.109" },
       instructions: SERVER_INSTRUCTIONS,
     };
   } else if (method === "ping") {
@@ -905,9 +917,9 @@ async function executeTool(name, args) {
       const imports = [...new Set((args.plan.operations || []).filter((operation) => operation.type === "import").map((operation) => operation.assetId))];
       if (imports.length > MAX_IMPORTS_PER_PLAN) throw new Error(`A model plan can import at most ${MAX_IMPORTS_PER_PLAN} distinct assets`);
       const importAssets = await resolveManagedImports(IMPORTS, imports);
-      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId });
+      return await run("preview_model", { editorId: host(args), plan: args.plan, importAssets, replaceBodyIds: args.replaceBodyIds || [], includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, viewportSelectionId: args.viewportSelectionId, apply: args.apply });
     }
-    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements });
+    case "jumpstart_preview_resize_body": return await run("preview_resize_body", { editorId: host(args), bodyId: args.bodyId, size: args.size, anchor: args.anchor, includeImage: args.includeImage !== false, summary: args.summary, section: args.section, detail: args.detail, expectedRevision: args.expectedRevision, requirements: args.requirements, apply: args.apply });
     case "jumpstart_preview_feature_edit": return await run("preview_feature_edit", { ...args, editorId: host(args) });
     case "jumpstart_preview_parameters": return await run("preview_parameters", { ...args, editorId: host(args) });
     case "jumpstart_inspect_geometry": return await run("inspect_geometry", { ...args, editorId: host(args) });
@@ -1051,7 +1063,7 @@ async function handleMessage(message) {
         resultType: "complete",
         supportedVersions: SUPPORTED_VERSIONS,
         capabilities: { tools: {} },
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.108" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "jumpstart-3d", version: "0.1.109" } },
         instructions: SERVER_INSTRUCTIONS,
         ttlMs: 300_000,
         cacheScope: "public",
@@ -1061,7 +1073,7 @@ async function handleMessage(message) {
       return response(requestId, {
         protocolVersion: SUPPORTED_VERSIONS.includes(params.protocolVersion) ? params.protocolVersion : "2025-11-25",
         capabilities: { tools: {} },
-        serverInfo: { name: "jumpstart-3d", version: "0.1.108" },
+        serverInfo: { name: "jumpstart-3d", version: "0.1.109" },
         instructions: SERVER_INSTRUCTIONS,
       });
     }

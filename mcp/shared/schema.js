@@ -6,6 +6,7 @@ export function validateToolInput(value, schema, path = "arguments") {
     const passed = candidates.filter((candidate) => {
       try { validateToolInput(value, candidate, path); return true; } catch { return false; }
     });
+    if (schema.type && schema.oneOf && passed.length !== 1) fail(`needs exactly one of ${candidates.map((candidate) => candidate.required.join("+")).join(" or ")}`);
     if (!passed.length) {
       const { variant, label, hint } = explainShape(value, candidates);
       if (variant) {
@@ -16,7 +17,8 @@ export function validateToolInput(value, schema, path = "arguments") {
       fail(`does not match an allowed input shape${hint || ""}`);
     }
     if (schema.oneOf && passed.length !== 1) fail("does not match an allowed input shape");
-    return;
+    // A typed schema with oneOf constrains which keys appear; its own fields are checked below.
+    if (!schema.type) return;
   }
   if (schema.const !== undefined && value !== schema.const) fail(`must equal ${schema.const}`);
   if (schema.enum && !schema.enum.includes(value)) fail(`must be one of ${schema.enum.join(", ")}`);

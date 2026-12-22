@@ -307,8 +307,9 @@ docker exec -i jumpstart-3d node mcp/server/stdio-proxy.mjs
 
 A container restart closes that legacy transport. The host proxy instead
 returns JSON-RPC errors with request ids during outages and stays available.
-Discovery, reads, and previews may retry once; uncertain apply, undo, save, and
-other mutations are never replayed automatically. Inspect the document before
+Discovery, reads, and previews with `apply: false` may retry once.
+`stdio-proxy.mjs` never auto-retries `apply: true` calls; uncertain apply, undo,
+save, and other mutations are never replayed automatically. Inspect the document before
 retrying an uncertain edit. `JUMPSTART_MCP_PROXY_TIMEOUT_MS` controls the bounded
 request deadline (70 seconds by default, clamped to 100 ms through 120 seconds).
 
@@ -363,8 +364,16 @@ the matching `http://127.0.0.1:<port>/__mcp/rpc` endpoint.
 
 ## Tool reference
 
-The MCP exposes these tools. Model previews leave the document unchanged;
-apply commits a successful preview as one undoable edit.
+The MCP exposes these tools. `jumpstart_preview_*` tools default to `apply: false`
+and leave the document unchanged. Optional `apply: true` previews and commits in
+one call, with revision, acceptance, and mesh validation checks before one
+undoable edit. Separate `jumpstart_apply_model` commits a successful cached preview.
+
+Default `tools/list` hides `jumpstart_start_tutorial` and
+`jumpstart_get_tutorial_status` unless `JUMPSTART_MCP_TUTORIALS=1`, and hides
+`jumpstart_list_minirack_parts` and `jumpstart_preview_minirack_part` unless
+`JUMPSTART_MCP_MINIRACK=1`. `JUMPSTART_MCP_ALL_TOOLS=1` exposes both groups.
+All 30 tools remain callable through `tools/call` regardless of discovery flags.
 
 | Tool | Purpose |
 | --- | --- |
@@ -524,11 +533,11 @@ remain visible briefly, including through follow-up reads. Editor errors and
 bridge loss are explicit; opening the setup panel does not grant editing
 permissions.
 
-1. Call `jumpstart_list_editors`; specify `editorId` if more than one editor is open, even if one reports focus. Listings include `lastSeenAt`, `connectionState`, and the number of tabs sharing a document id. After a tab reload or disconnect, relist and verify its document before editing.
+1. Omit `editorId` with one editor tab. Call `jumpstart_list_editors` when multiple tabs may be open or none is connected; specify `editorId` if more than one editor is open, even if one reports focus. Listings include `lastSeenAt`, `connectionState`, and the number of tabs sharing a document id. After a tab reload or disconnect, relist and verify its document before editing.
 2. Call `jumpstart_get_document({ includeGeometry: true })` to read the current revision, world bounds, body-local dimensions, sketches, feature nodes, and capped edge/face selectors.
 3. Call `jumpstart_preview_model` with a typed plan. Plans support JumpStart primitives, circle/polygon/rounded-rectangle/line-arc-spline contour profiles, reusable line/arc path sketches, extrude/revolve/loft/sweep/pipe/coil features, native spur, straight bevel, and rack gears, axial knurled knobs, body transforms, linked or joined body mirrors, linear/circular body patterns, patterns of editable hole, emboss, and sketch-backed boolean features, plane-based body splits, groups, booleans, metric/inch fasteners, fitted planar hole patterns, and native fillet/chamfer/offset/shell/hole/thread/emboss/scale modifiers. They can add bodies or edit existing bodies by id. For a direct imported-body size change, `jumpstart_preview_resize_body` remains the shortest form.
-4. Inspect preview validity, errors, dimensions, and the returned image before applying.
-5. Call `jumpstart_apply_model` with the returned `previewId`. Applying the same id twice does not duplicate the edit.
+4. For straightforward authorized edits whose pre-apply checks are covered by attached requirements and mesh validation, set `apply: true` on the preview tool to commit with revision, acceptance, and mesh validation checks as one undoable edit. Read back the result. The proxy never auto-retries these calls.
+5. For proposals, comparisons, or inspecting images and independent measurements before applying, keep `apply: false` (the default), inspect preview validity, errors, dimensions and images, then call `jumpstart_apply_model` with the successful `previewId`. Applying the same id twice does not duplicate the edit.
 6. Read the new revision before calling `jumpstart_undo`. The revision check prevents undoing a later user edit.
 7. Call `jumpstart_export_model` with `format: "stl"`, `"step"` or `"3mf"`. Files are written under `exports/` with a content hash in the name. A multi-body STL reports `meshValidation.bodies` per body; `valid` requires every body to pass, while `combinedValid` checks the merged file, where touching bodies share edges.
 
@@ -722,9 +731,20 @@ operation names that path. Schemas returned by `jumpstart_get_capabilities`
 use the same `$defs.expr` reference and are serialized without indentation.
 `tools/call` still validates every argument against the full schema.
 
-Every tool carries `annotations` (`readOnlyHint` for reads and previews;
-`destructiveHint`/`idempotentHint` for apply, undo, export, save and reopen;
-`openWorldHint: false`). `jumpstart_list_editors`, `jumpstart_apply_model`,
+Every tool carries `annotations`. Reads, inspections, selections and renders use
+`readOnlyHint: true`. All `jumpstart_preview_*` tools use `readOnlyHint: false`,
+`destructiveHint: false` and `idempotentHint: false`, since `apply: true` can
+mutate the document.
+
+Apply, export, undo, save and reopen use `readOnlyHint: false`. Apply and export
+use `destructiveHint: false` and `idempotentHint: true`; undo uses
+`destructiveHint: true` and `idempotentHint: false`; save uses
+`destructiveHint: true` and `idempotentHint: true`; reopen uses
+`destructiveHint: false` and `idempotentHint: false`.
+All tools use `openWorldHint: false` except `jumpstart_get_filament_reference`,
+which uses `openWorldHint: true`.
+
+`jumpstart_list_editors`, `jumpstart_apply_model`,
 `jumpstart_undo`, `jumpstart_save_document` and `jumpstart_export_model` declare an
 `outputSchema` and return `structuredContent` beside the JSON text; export also
 returns a `resource_link` to the written file. Rejected arguments name the failing
@@ -1002,6 +1022,14 @@ or `external: false` for an inner cylindrical face. They return candidates and
 `selected`, `ambiguous`, `not_found`, or `incomplete`; ambiguous or capped data
 never silently selects an element. Reselect after regeneration. These queries
 do not provide persistent topological naming or infer design intent.
+
+Modifiers can resolve these predicates inline: `fillet` and `chamfer` accept
+`edgeQuery` instead of explicit `edges`; `offset` and `shell` accept `faceQuery`
+instead of explicit `faces`. Use the same body-local predicates as
+`jumpstart_select_geometry`: `type`, `axis`, `extreme`, `coordinate`, `near`,
+`tolerance`, `unique`, `external`, `radius` and `normal`, as applicable. When
+they identify the intended elements cleanly, no separate geometry-selection
+discovery/fingerprint round-trip is needed. Resolve ambiguity before applying.
 
 ### Local save and reopen
 

@@ -5,7 +5,7 @@
 - Find product dimensions
 - Attach acceptance requirements
 - Review the proposed change
-- Preview, inspect, then apply
+- Preview and apply
 - Save and hand off
 - Failure recovery
 
@@ -89,7 +89,11 @@ within `baseZone` (default 1 mm) of the bed are `base_overhang`, not overhang.
 Native pair queries also measure distance and intersection volume for supported
 single CAD/STEP solids. These checks do not recognize arbitrary holes or pockets,
 measure exact wall thickness everywhere, or certify continuous-motion interference.
-Read the focused schema before requesting a check. Persistent checks (`bodyCount`, `bodies`, `pairs`) save to `doc.designContract` on `apply_model`, appear in `jumpstart_get_document`, and merge into every later preview of the same document, so a retry cannot drop a settled constraint. Adding a check needs nothing more. Changing a settled check, waiving one (`contract.waive`: `bodyCount`, `body:<id>`, `body:<id>:<checkId>`, `pair:<id>`), replacing the set (`contract.mode: "replace"`) or clearing it (`contract.mode: "clear"`) needs `requirements.contract.reason`; the preview reports the change in `designContract` and `acceptance.contract`. `intent`, `preserveRegions`, `preserveBodyIds` and `acceptSkippedSteps` stay with one preview.
+Read the focused schema before requesting a check. All `requirements` are scoped
+to the single preview they accompany, including `bodyCount`, `bodies`, `pairs`,
+`intent`, `preserveRegions`, `preserveBodyIds` and `acceptSkippedSteps`. They are
+not persisted or merged into later previews; resubmit the requested checks on
+every new preview or parameter revision.
 Unknown or failed attached requirements block apply. A later optional inspection cannot replace them.
 
 ## Review the proposed change
@@ -101,7 +105,18 @@ or bounding box alone does not establish unchanged geometry. Preservation checks
 compare source definitions and resolved geometry inputs, not exact 3D regions.
 Do not center or align reference geometry in a way that hides a placement error.
 
-## Preview, inspect, then apply
+## Preview and apply
+
+For straightforward authorized edits whose pre-apply checks are covered by attached
+requirements and mesh validation, set `apply: true` on `jumpstart_preview_*` to
+preview and commit in one call. Revision, acceptance, and mesh validation checks
+still run before the one undoable edit. Failed or unknown attached requirements
+or invalid mesh validation block apply in either path. Confirm the resulting
+document and measurements after a successful inline apply.
+
+`apply` defaults to `false`. Use the following two-step path for proposals,
+comparisons, or when images or independent measurements need inspection before
+applying:
 
 1. Read the current revision and pass `expectedRevision` to preview operations
    that accept it. Use `jumpstart_preview_new_document` only when a fresh document

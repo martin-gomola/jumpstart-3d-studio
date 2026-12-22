@@ -16,7 +16,7 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
   await writeFile(join(imports, "test-project.3mf"), Buffer.from(await project.arrayBuffer()));
   const child = spawn(process.execPath, [entry], {
     cwd: new URL("../..", import.meta.url),
-    env: { ...process.env, JUMPSTART_MCP_PORT: "0", JUMPSTART_MCP_IMPORT_DIR: imports },
+    env: { ...process.env, JUMPSTART_MCP_PORT: "0", JUMPSTART_MCP_IMPORT_DIR: imports, JUMPSTART_MCP_ALL_TOOLS: "1" },
     stdio: ["pipe", "pipe", "pipe"],
   });
   const lines = createInterface({ input: child.stdout });
@@ -138,7 +138,9 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.equal(listing.result.tools.length, 30);
     const toolListBytes = Buffer.byteLength(JSON.stringify(listing.result.tools), "utf8");
     t.diagnostic(`Entire tools/list: ${listing.result.tools.length} tools, ${toolListBytes} UTF-8 bytes`);
-    assert.ok(toolListBytes < 94_000, `Entire tools/list payload is ${toolListBytes} bytes; budget is 94,000`);
+    // The 94,000-byte budget applies to the default 26-tool listing (see the default tools/list test);
+    // the opt-in JUMPSTART_MCP_ALL_TOOLS listing only has to stay bounded.
+    assert.ok(toolListBytes < 100_000, `Opt-in tools/list payload is ${toolListBytes} bytes; ceiling is 100,000`);
     for (const type of ["phoneCradle", "pathPattern", "pocket"]) {
       assert.equal(operationVariants.some(operation => operation.properties.type.const === type), false);
       const rejected = await send({ jsonrpc: "2.0", id: 45, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: { expectedRevision: "test", plan: { operations: [{ id: "removed", type }] } } } });
@@ -147,7 +149,32 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     assert.equal(Object.hasOwn(listing.result.tools.find(tool => tool.name === "jumpstart_inspect_geometry").inputSchema.properties, "frame"), false);
     const byName = Object.fromEntries(listing.result.tools.map((tool) => [tool.name, tool]));
     assert.ok(listing.result.tools.every((tool) => tool.annotations?.openWorldHint === (tool.name === "jumpstart_get_filament_reference") && typeof tool.annotations.readOnlyHint === "boolean"));
-    assert.equal(byName.jumpstart_preview_model.annotations.readOnlyHint, true);
+    // apply: true lets a preview commit, so previews are no longer read-only.
+    for (const name of Object.keys(byName).filter((name) => name.startsWith("jumpstart_preview_"))) {
+      assert.deepEqual(byName[name].annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }, name);
+      assert.equal(byName[name].inputSchema.properties.apply.type, "boolean", name);
+      assert.match(byName[name].inputSchema.properties.apply.description, name === "jumpstart_preview_model" ? /^Default false/ : /jumpstart_preview_model\.apply/, name);
+    }
+    assert.equal(byName.jumpstart_select_geometry.annotations.readOnlyHint, true);
+    const fillet = byName.jumpstart_preview_model.inputSchema.properties.plan.properties.operations.items.oneOf.find((operation) => operation.properties.type.const === "modifier").properties.modifier.oneOf.find((variant) => variant.properties.type.const === "fillet");
+    assert.deepEqual(fillet.oneOf.map((entry) => entry.required), [["edges"], ["edgeQuery"]]);
+    assert.equal(fillet.properties.edgeQuery.type, "object");
+    const modifierCall = (modifier) => send({ jsonrpc: "2.0", id: 46, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: { expectedRevision: "test", plan: { primitives: [{ id: "b", kind: "box" }], operations: [{ id: "m", type: "modifier", target: "b", modifier }] } } } });
+    const edge = { m: [0, 0, 0], n: [0, 0, 0], t: "LINE" };
+    for (const [modifier, pattern] of [
+      [{ type: "fillet", radius: 1, edges: [edge], edgeQuery: { axis: "Z" } }, /exactly one of edges or edgeQuery/],
+      [{ type: "chamfer", distance: 1 }, /exactly one of edges or edgeQuery/],
+      [{ type: "offset", distance: 1, faces: [{ c: [0, 0, 0], t: "PLANE" }], faceQuery: { type: "PLANE" } }, /exactly one of faces or faceQuery/],
+      [{ type: "shell", thickness: 1, faceQuery: {} }, /property count outside limits/],
+      [{ type: "fillet", radius: 1, edgeQuery: { kind: "edge" } }, /unknown property kind/],
+    ]) {
+      const rejected = await modifierCall(modifier);
+      assert.equal(rejected.result.isError, true, JSON.stringify(modifier));
+      assert.match(rejected.result.content[0].text, pattern, JSON.stringify(modifier));
+    }
+    const contract = await send({ jsonrpc: "2.0", id: 47, method: "tools/call", params: { name: "jumpstart_preview_model", arguments: { expectedRevision: "test", plan: { name: "Contract", primitives: [{ id: "b", kind: "box", parameters: { w: 10, d: 10, h: 10 } }] }, requirements: { bodyCount: 1, contract: { mode: "clear" } } } } });
+    assert.equal(contract.result.isError, true);
+    assert.match(contract.result.content[0].text, /unknown property contract/);
     assert.deepEqual(byName.jumpstart_apply_model.annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     assert.equal(byName.jumpstart_undo.annotations.destructiveHint, true);
     const primitive = byName.jumpstart_preview_model.inputSchema.properties.plan.properties.primitives.items.properties;
@@ -324,4 +351,35 @@ test("stdio MCP discovery and localhost registration work through mcp/server/ser
     if (child.exitCode === null) child.kill("SIGTERM");
     await rm(imports, { recursive: true, force: true });
   }
+});
+
+const HIDDEN = { tutorial: ["jumpstart_start_tutorial", "jumpstart_get_tutorial_status"], minirack: ["jumpstart_list_minirack_parts", "jumpstart_preview_minirack_part"] };
+async function listTools(flags) {
+  const env = { ...process.env, JUMPSTART_MCP_PORT: "0", ...flags };
+  for (const key of ["JUMPSTART_MCP_ALL_TOOLS", "JUMPSTART_MCP_TUTORIALS", "JUMPSTART_MCP_MINIRACK"]) if (!flags[key]) delete env[key];
+  const child = spawn(process.execPath, ["mcp/server/server.mjs"], { cwd: new URL("../..", import.meta.url), env, stdio: ["pipe", "pipe", "pipe"] });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  const send = async (message) => { child.stdin.write(`${JSON.stringify(message)}\n`); return JSON.parse((await lines.next()).value); };
+  try {
+    await send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+    const { tools } = (await send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })).result;
+    const hiddenCall = await send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "jumpstart_list_minirack_parts", arguments: {} } });
+    return { names: tools.map((tool) => tool.name), bytes: Buffer.byteLength(JSON.stringify(tools), "utf8"), hiddenCall };
+  } finally { child.stdin.end(); child.kill("SIGKILL"); await once(child, "exit"); }
+}
+
+test("default tools/list hides tutorial and minirack tools; env flags list them; tools/call still works", { timeout: 15000 }, async () => {
+  const plain = await listTools({});
+  assert.equal(plain.names.length, 26);
+  assert.ok(plain.bytes < 94_000, `Default tools/list payload is ${plain.bytes} bytes; budget is 94,000`);
+  for (const name of [...HIDDEN.tutorial, ...HIDDEN.minirack]) assert.equal(plain.names.includes(name), false, name);
+  assert.notEqual(plain.hiddenCall.result.isError, true);
+  assert.ok(JSON.parse(plain.hiddenCall.result.content[0].text).parts.length > 0);
+  assert.equal((await listTools({ JUMPSTART_MCP_ALL_TOOLS: "1" })).names.length, 30);
+  const tutorials = (await listTools({ JUMPSTART_MCP_TUTORIALS: "1" })).names;
+  assert.equal(tutorials.length, 28);
+  assert.ok(HIDDEN.tutorial.every((name) => tutorials.includes(name)) && !tutorials.includes(HIDDEN.minirack[0]));
+  const minirack = (await listTools({ JUMPSTART_MCP_MINIRACK: "1" })).names;
+  assert.equal(minirack.length, 28);
+  assert.ok(HIDDEN.minirack.every((name) => minirack.includes(name)) && !minirack.includes(HIDDEN.tutorial[0]));
 });
